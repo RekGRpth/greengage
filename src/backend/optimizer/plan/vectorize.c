@@ -551,7 +551,7 @@ region_subtree_has_subplan_and_motion(Plan *plan)
 	RegionSubplanContext ctx = {false, 0};
 
 	region_subplan_walk_plan(plan, &ctx);
-	return ctx.has_subplan && ctx.motion_count >= 2;
+	return ctx.has_subplan && ctx.motion_count >= 1;
 }
 
 static bool

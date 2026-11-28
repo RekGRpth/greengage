@@ -147,6 +147,7 @@ typedef struct
 static Node *fix_outer_query_motions_mutator(Node *node, decorate_subplans_with_motions_context *context);
 static Plan *fix_subplan_motion(PlannerInfo *root, Plan *subplan, Flow *outer_query_flow);
 static bool build_slice_table_walker(Node *node, build_slice_table_context *context);
+static bool region_carries_subplan_over_motion(PlannerInfo *root, Plan *plan);
 static void adjust_top_path_for_parallel_retrieve_cursor(Path *path, PlanSlice *slice);
 
 /*
@@ -1648,6 +1649,119 @@ motion_sanity_check(PlannerInfo *root, Plan *plan)
 
 	if (sanity_result.flags & SANITY_DEADLOCK)
 		elog(ERROR, "Post-planning sanity check detected motion deadlock.");
+
+	/*
+	 * A vector region interleaving a SubPlan with the region's own input
+	 * Motions gang-deadlocks at shallow interconnect queues regardless of
+	 * the join-branch arrangement checked above.  Reject the shape cleanly
+	 * instead of hanging.
+	 */
+	if (region_carries_subplan_over_motion(root, plan))
+		elog(ERROR, "vector region with a SubPlan over inter-slice motion "
+					"is not supported");
+}
+
+/*
+ * A vector region whose subtree interleaves a SubPlan (a correlated count
+ * with a Broadcast input, for example) with the region's own input Motions
+ * can gang-deadlock at shallow interconnect queues: the subplan's read
+ * trickles one chunk at a time to the segments that are still waiting for
+ * the other motion's data, while the broadcast sender holds its window on
+ * the segment that is waiting for the subplan to finish.  The row executor
+ * escapes the same arrangement through per-row pacing; a region's batch
+ * pulls do not.  Reject such plans cleanly instead of hanging.
+ */
+typedef struct
+{
+	plan_tree_base_prefix base;
+	bool		has_motion;
+	bool		has_subplan;
+	int			subplan_depth;
+} RegionSubplanMotionContext;
+
+static bool
+region_subplan_motion_expr_walker(Node *node, void *context)
+{
+	RegionSubplanMotionContext *ctx = (RegionSubplanMotionContext *) context;
+	SubPlan    *subplan;
+	Plan	   *subplan_plan;
+
+	if (node == NULL)
+		return false;
+
+	/*
+	 * expression_tree_walker() does not visit SubPlan nodes nor descend
+	 * into their plan trees, so handle them directly: the SubPlan marks the
+	 * region, and its own plan is walked at the next subplan depth.
+	 */
+	if (!IsA(node, SubPlan))
+		return expression_tree_walker(node, region_subplan_motion_expr_walker,
+									  ctx);
+
+	subplan = (SubPlan *) node;
+	ctx->has_subplan = true;
+	ctx->subplan_depth++;
+
+	subplan_plan = plan_tree_base_subplan_get_plan(context, subplan);
+	if (subplan_plan != NULL)
+	{
+		if (region_subplan_motion_expr_walker((Node *) subplan_plan, context))
+		{
+			ctx->subplan_depth--;
+			return true;
+		}
+	}
+
+	ctx->subplan_depth--;
+	return false;
+}
+
+static bool
+region_subplan_motion_plan_walker(Plan *plan, RegionSubplanMotionContext *ctx)
+{
+	if (plan == NULL)
+		return false;
+
+	if (IsA(plan, Motion) && ctx->subplan_depth == 0)
+		ctx->has_motion = true;
+
+	if (plan->initPlan != NIL &&
+		region_subplan_motion_expr_walker((Node *) plan->initPlan, ctx))
+		return true;
+	if (plan->qual != NIL &&
+		region_subplan_motion_expr_walker((Node *) plan->qual, ctx))
+		return true;
+	if (plan->targetlist != NIL &&
+		region_subplan_motion_expr_walker((Node *) plan->targetlist, ctx))
+		return true;
+
+	if (IsA(plan, CustomScan))
+	{
+		ListCell   *lc;
+
+		foreach(lc, ((CustomScan *) plan)->custom_plans)
+		{
+			if (region_subplan_motion_plan_walker((Plan *) lfirst(lc), ctx))
+				return true;
+		}
+		return false;
+	}
+
+	if (region_subplan_motion_plan_walker(plan->lefttree, ctx))
+		return true;
+	return region_subplan_motion_plan_walker(plan->righttree, ctx);
+}
+
+static bool
+region_carries_subplan_over_motion(PlannerInfo *root, Plan *plan)
+{
+	RegionSubplanMotionContext ctx;
+
+	memset(&ctx, 0, sizeof(ctx));
+	planner_init_plan_tree_base(&ctx.base, root);
+
+	(void) region_subplan_motion_plan_walker(plan, &ctx);
+	return ctx.has_motion && ctx.has_subplan;
 }
 
 static void
