@@ -462,33 +462,96 @@ leaf_has_expensive_byref(VectorizeContext *ctx, Plan *leaf)
  * wait on each other in a circle the row executor's per-row pacing avoids.
  * Subtree candidates carrying one stay row-wise.
  */
+typedef struct
+{
+	bool		has_subplan;	/* a SubPlan expression in the subtree */
+	int			motion_count;	/* Motion plan nodes in the subtree */
+} RegionSubplanContext;
+
+/*
+ * SubPlan expressions are visited as nodes, but their plan trees are not
+ * descended into: a Motion found anywhere else in the region subtree is
+ * one the region's own execution interleaves with the subplan reads.
+ */
 static bool
-region_subtree_has_subplan_walker(Node *node, void *context)
+region_subplan_walk_expr(Node *node, RegionSubplanContext *ctx)
 {
 	if (node == NULL)
 		return false;
-
-	/*
-	 * The SubPlan node itself is the marker: plan_tree_walker descends into
-	 * its plan tree too, but finding the node is enough.
-	 */
+	elog(DEBUG1, "walk_expr: %d", (int) nodeTag(node));
 	if (IsA(node, SubPlan))
 	{
-		*((bool *) context) = true;
+		ctx->has_subplan = true;
 		return true;
 	}
-
-	return plan_tree_walker(node, region_subtree_has_subplan_walker,
-							context, true);
+	return expression_tree_walker(node, region_subplan_walk_expr, ctx);
 }
 
-static bool
-region_subtree_has_subplan(Plan *plan)
+static void
+region_subplan_walk_expr_list(List *exprs, RegionSubplanContext *ctx)
 {
-	bool		found = false;
+	ListCell   *lc;
 
-	(void) region_subtree_has_subplan_walker((Node *) plan, &found);
-	return found;
+	foreach(lc, exprs)
+		region_subplan_walk_expr((Node *) lfirst(lc), ctx);
+}
+
+/*
+ * Motion nodes mark the region's inter-slice inputs: the gang-deadlock
+ * combination needs one of those PLUS a SubPlan (whose own slice's
+ * broadcast the region reads between input pulls), so both are collected
+ * over the whole subtree - an early exit would miss the second marker.
+ */
+static void
+region_subplan_walk_plan(Plan *plan, RegionSubplanContext *ctx)
+{
+	if (plan == NULL)
+		return;
+
+	elog(DEBUG1, "walk_plan: %s initPlan=%d qual=%d left=%d right=%d custom=%d",
+		 plan_node_name(plan),
+		 plan->initPlan != NIL, plan->qual != NIL,
+		 plan->lefttree != NULL, plan->righttree != NULL,
+		 IsA(plan, CustomScan));
+
+	if (IsA(plan, Motion))
+	{
+		ctx->motion_count++;
+		return;
+	}
+
+	if (IsA(plan, CustomScan))
+	{
+		ListCell   *lc;
+
+		foreach(lc, ((CustomScan *) plan)->custom_plans)
+			region_subplan_walk_plan((Plan *) lfirst(lc), ctx);
+		return;
+	}
+
+	if (plan->initPlan != NIL)
+		region_subplan_walk_expr_list(plan->initPlan, ctx);
+	if (plan->qual != NIL)
+		region_subplan_walk_expr_list(plan->qual, ctx);
+	if (plan->targetlist != NIL)
+		region_subplan_walk_expr_list(plan->targetlist, ctx);
+
+	region_subplan_walk_plan(plan->lefttree, ctx);
+	region_subplan_walk_plan(plan->righttree, ctx);
+}
+
+/*
+ * The gang-deadlock combination: a SubPlan the region evaluates between
+ * its input motions, plus those input motions themselves.  Either alone
+ * is safe.
+ */
+static bool
+region_subtree_has_subplan_and_motion(Plan *plan)
+{
+	RegionSubplanContext ctx = {false, 0};
+
+	region_subplan_walk_plan(plan, &ctx);
+	return ctx.has_subplan && ctx.motion_count >= 1;
 }
 
 static bool
@@ -498,7 +561,7 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	double		vector_cost;
 	double		quota;
 
-	if (region_subtree_has_subplan(plan))
+	if (region_subtree_has_subplan_and_motion(plan))
 	{
 		decision(ctx, plan, "the subtree carries a SubPlan whose motion "
 				 "can gang-deadlock the region");
