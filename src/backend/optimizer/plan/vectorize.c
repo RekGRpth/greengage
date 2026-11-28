@@ -465,7 +465,7 @@ leaf_has_expensive_byref(VectorizeContext *ctx, Plan *leaf)
 typedef struct
 {
 	bool		has_subplan;	/* a SubPlan expression in the subtree */
-	bool		has_motion;		/* a Motion plan node in the subtree */
+	int			motion_count;	/* Motion plan nodes in the subtree */
 } RegionSubplanContext;
 
 /*
@@ -516,7 +516,7 @@ region_subplan_walk_plan(Plan *plan, RegionSubplanContext *ctx)
 
 	if (IsA(plan, Motion))
 	{
-		ctx->has_motion = true;
+		ctx->motion_count++;
 		return;
 	}
 
@@ -548,13 +548,10 @@ region_subplan_walk_plan(Plan *plan, RegionSubplanContext *ctx)
 static bool
 region_subtree_has_subplan_and_motion(Plan *plan)
 {
-	RegionSubplanContext ctx = {false, false};
+	RegionSubplanContext ctx = {false, 0};
 
 	region_subplan_walk_plan(plan, &ctx);
-	if (ctx.has_subplan || ctx.has_motion)
-		elog(DEBUG1, "vectorize gate debug: %s has_subplan=%d has_motion=%d",
-			 plan_node_name(plan), ctx.has_subplan, ctx.has_motion);
-	return ctx.has_subplan && ctx.has_motion;
+	return ctx.has_subplan && ctx.motion_count >= 2;
 }
 
 static bool
