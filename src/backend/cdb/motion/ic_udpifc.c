@@ -763,6 +763,9 @@ static inline uint64 computeExpirationPeriod(MotionConn *conn, uint32 retry);
 
 static ICBuffer *getSndBuffer(MotionConn *conn);
 static void initSndBufferPool();
+static bool HaveUnflushedPeerConns(ChunkTransportStateEntry *pEntry, MotionConn *conn);
+static void FlushPeerConns(ChunkTransportState *transportStates, ChunkTransportStateEntry *pEntry, MotionConn *conn);
+static void AcquireSndBuffer(ChunkTransportState *transportStates, ChunkTransportStateEntry *pEntry, MotionConn *conn, int *retryp, bool *gotStopsp);
 
 static void putIntoUnackQueueRing(UnackQueueRing *uqr, ICBuffer *buf, uint64 expTime, uint64 now);
 static void initUnackQueueRing(UnackQueueRing *uqr);
@@ -2666,8 +2669,18 @@ startOutgoingUDPConnections(ChunkTransportState *transportStates,
 			icBufferListInit(&conn->unackQueue, ICBufferListType_Primary);
 			conn->capacity = Gp_interconnect_queue_depth;
 
-			/* send buffer pool must be initialized before this. */
-			snd_buffer_pool.maxCount += Gp_interconnect_snd_queue_depth;
+			/*
+			 * Size the per-process send-buffer pool past the sum of the
+			 * per-connection flow-control windows: a route whose receiver
+			 * stalls (e.g. a join slice that will not pull a SubPlan's
+			 * broadcast until its outer input drains) would otherwise hold
+			 * the pool's last buffers and freeze the whole sender, leaving
+			 * the peer connections' accumulated data hostage.  The margin
+			 * lets the sender keep accumulating and transmitting to routes
+			 * whose receivers are still consuming.  FlushPeerConns drains
+			 * such hostage data explicitly when the pool still runs out.
+			 */
+			snd_buffer_pool.maxCount += Gp_interconnect_snd_queue_depth + 2;
 			snd_control_info.cwnd += 1;
 			conn->curBuff = getSndBuffer(conn);
 
@@ -4720,7 +4733,16 @@ handleStopMsgs(ChunkTransportState *transportStates, ChunkTransportStateEntry *p
 		 * were sending) ... empty it first so the outbound buffer is empty
 		 * when we get here.
 		 */
-		if (conn->stillActive && conn->stopRequested)
+		/*
+		 * A courtesy flush in AcquireSndBuffer may have left this
+		 * connection bufferless.  Re-arm it here; if the pool is exhausted,
+		 * leave it for a later pass - SendEosUDPIFC guarantees at least one
+		 * more pass over still-active connections before the sender exits.
+		 */
+		if (conn->stillActive && conn->stopRequested && conn->curBuff == NULL)
+			conn->curBuff = getSndBuffer(conn);
+
+		if (conn->stillActive && conn->stopRequested && conn->curBuff != NULL)
 		{
 
 			/* mark buffer empty */
@@ -5483,6 +5505,136 @@ computeTimeout(MotionConn *conn, int retry)
  *	 tcItem - message to be sent.
  *	 motionId - Node Motion Id.
  */
+
+/*
+ * Return true if a still-active peer connection of this motion holds data in
+ * its accumulating buffer that has not been flushed to the send queue.  That
+ * is the head-of-line hostage state: the caller is stalled waiting for a
+ * send buffer while a peer's accumulated data cannot leave.
+ */
+static bool
+HaveUnflushedPeerConns(ChunkTransportStateEntry *pEntry, MotionConn *conn)
+{
+	int			i;
+
+	for (i = 0; i < pEntry->numConns; i++)
+	{
+		MotionConn *peer = pEntry->conns + i;
+
+		if (peer == conn || !peer->stillActive || peer->stopRequested)
+			continue;
+
+		if (peer->curBuff != NULL &&
+			peer->msgSize > (int) sizeof(peer->conn_info))
+			return true;
+	}
+
+	return false;
+}
+
+/*
+ * Flush the accumulating buffers of all peer connections of this motion and
+ * let sendBuffers transmit them if their flow-control window allows.  Called
+ * while this sender is stalled waiting for a buffer: without this, the first
+ * stalled route holds the peers' accumulated data hostage in their buffers,
+ * which at a shallow gp_interconnect_queue_depth can gang-deadlock the slice
+ * (the stalled route's receiver is itself waiting on a slice that only the
+ * hostage routes can feed).
+ *
+ * A flushed peer is immediately re-armed with a fresh buffer when the pool
+ * has room; otherwise it is left bufferless, and its next SendChunkUDPIFC
+ * call re-arms it.  SendEosUDPIFC and handleStopMsgs tolerate the bufferless
+ * state.
+ */
+static void
+FlushPeerConns(ChunkTransportState *transportStates,
+			   ChunkTransportStateEntry *pEntry,
+			   MotionConn *conn)
+{
+	int			i;
+
+	for (i = 0; i < pEntry->numConns; i++)
+	{
+		MotionConn *peer = pEntry->conns + i;
+
+		if (peer == conn || !peer->stillActive || peer->stopRequested ||
+			peer->curBuff == NULL ||
+			peer->msgSize <= (int) sizeof(peer->conn_info))
+			continue;
+
+		prepareXmit(peer);
+		icBufferListAppend(&peer->sndQueue, peer->curBuff);
+		sendBuffers(transportStates, pEntry, peer);
+
+		peer->curBuff = getSndBuffer(peer);
+		if (peer->curBuff != NULL)
+			peer->pBuff = (uint8 *) peer->curBuff->pkt;
+		else
+			peer->pBuff = NULL;
+
+		peer->tupleCount = 0;
+		peer->msgSize = sizeof(peer->conn_info);
+	}
+}
+
+/*
+ * Wait until conn has a fresh send buffer, courtesy-flushing peer
+ * connections and processing acks while waiting.  *gotStopsp is set when
+ * stop messages were seen for this motion and must be handled by the caller.
+ */
+static void
+AcquireSndBuffer(ChunkTransportState *transportStates,
+				 ChunkTransportStateEntry *pEntry,
+				 MotionConn *conn,
+				 int *retryp,
+				 bool *gotStopsp)
+{
+	bool		doCheckExpiration;
+	uint64		now = getCurrentTime();
+
+	if (Gp_interconnect_fc_method == INTERCONNECT_FC_METHOD_CAPACITY)
+		doCheckExpiration = false;
+	else
+		doCheckExpiration = (now - ic_control_info.lastExpirationCheckTime) > MAX_TIME_NO_TIMER_CHECKING ? true : false;
+
+	while (doCheckExpiration || (conn->curBuff = getSndBuffer(conn)) == NULL)
+	{
+		int			timeout = (doCheckExpiration ? 0 : computeTimeout(conn, *retryp));
+
+		/*
+		 * Give the peer connections a chance to release their accumulated
+		 * data before this sender blocks on the buffer pool.
+		 */
+		FlushPeerConns(transportStates, pEntry, conn);
+
+		/*
+		 * Testing aid: fires only when a peer still holds unflushed data
+		 * after the courtesy flush above, i.e. the head-of-line hostage
+		 * state that FlushPeerConns exists to prevent.  Arm it with
+		 * gp_inject_fault(..., 'error', ...) to turn the gang-deadlock
+		 * shape into a fast query failure instead of a hang.
+		 */
+		if (HaveUnflushedPeerConns(pEntry, conn))
+			SIMPLE_FAULT_INJECTOR("interconnect_send_hol_wait");
+
+		if (pollAcks(transportStates, pEntry->txfd, timeout))
+		{
+			if (handleAcks(transportStates, pEntry))
+			{
+				/*
+				 * We make sure that we deal with the stop messages only after
+				 * we get a buffer. Otherwise, if the stop message is not for
+				 * this connection, this will lead to an error for the
+				 * following data sending of this connection.
+				 */
+				*gotStopsp = true;
+			}
+		}
+		checkExceptions(transportStates, pEntry, conn, (*retryp)++, timeout);
+		doCheckExpiration = false;
+	}
+}
+
 static bool
 SendChunkUDPIFC(ChunkTransportState *transportStates,
 				ChunkTransportStateEntry *pEntry,
@@ -5493,7 +5645,6 @@ SendChunkUDPIFC(ChunkTransportState *transportStates,
 
 	int			length = tcItem->chunk_length;
 	int			retry = 0;
-	bool		doCheckExpiration = false;
 	bool		gotStops = false;
 
 	Assert(conn->msgSize > 0);
@@ -5502,6 +5653,28 @@ SendChunkUDPIFC(ChunkTransportState *transportStates,
 	elog(DEBUG3, "sendChunk: msgSize %d this chunk length %d conn seq %d",
 		 conn->msgSize, tcItem->chunk_length, conn->conn_info.seq);
 #endif
+
+	/*
+	 * A peer connection's courtesy flush (or earlier stop handling) may have
+	 * left this connection without a buffer.  Re-arm it before touching
+	 * pBuff; this also processes acks while waiting.
+	 */
+	if (conn->curBuff == NULL)
+	{
+		AcquireSndBuffer(transportStates, pEntry, conn, &retry, &gotStops);
+
+		conn->pBuff = (uint8 *) conn->curBuff->pkt;
+		conn->tupleCount = 0;
+		conn->msgSize = sizeof(conn->conn_info);
+
+		if (gotStops)
+		{
+			/* handling stop message will make some connection not active anymore */
+			handleStopMsgs(transportStates, pEntry, motionId);
+			if (!conn->stillActive)
+				return true;
+		}
+	}
 
 	if (conn->msgSize + length <= Gp_max_packet_size)
 	{
@@ -5524,40 +5697,14 @@ SendChunkUDPIFC(ChunkTransportState *transportStates,
 	icBufferListAppend(&conn->sndQueue, conn->curBuff);
 	sendBuffers(transportStates, pEntry, conn);
 
-	uint64		now = getCurrentTime();
-
-	if (Gp_interconnect_fc_method == INTERCONNECT_FC_METHOD_CAPACITY)
-		doCheckExpiration = false;
-	else
-		doCheckExpiration = (now - ic_control_info.lastExpirationCheckTime) > MAX_TIME_NO_TIMER_CHECKING ? true : false;
-
 	/* get a new buffer */
 	conn->curBuff = NULL;
 	conn->pBuff = NULL;
 
 	ic_control_info.lastPacketSendTime = 0;
-	conn->deadlockCheckBeginTime = now;
+	conn->deadlockCheckBeginTime = getCurrentTime();
 
-	while (doCheckExpiration || (conn->curBuff = getSndBuffer(conn)) == NULL)
-	{
-		int			timeout = (doCheckExpiration ? 0 : computeTimeout(conn, retry));
-
-		if (pollAcks(transportStates, pEntry->txfd, timeout))
-		{
-			if (handleAcks(transportStates, pEntry))
-			{
-				/*
-				 * We make sure that we deal with the stop messages only after
-				 * we get a buffer. Otherwise, if the stop message is not for
-				 * this connection, this will lead to an error for the
-				 * following data sending of this connection.
-				 */
-				gotStops = true;
-			}
-		}
-		checkExceptions(transportStates, pEntry, conn, retry++, timeout);
-		doCheckExpiration = false;
-	}
+	AcquireSndBuffer(transportStates, pEntry, conn, &retry, &gotStops);
 
 	conn->pBuff = (uint8 *) conn->curBuff->pkt;
 

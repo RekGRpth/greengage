@@ -735,6 +735,78 @@ drop table t_motion_deadlock_1;
 drop table t_motion_deadlock_2;
 drop table t_motion_deadlock_3;
 -- ==============================================
+-- sender-side head-of-line hostage
+-- ==============================================
+-- join keys b in {1, 2} hash to only two of the three segments, so the
+-- third join slice gets no probe rows and never consumes the subplan's
+-- broadcast.  A sender whose receiver stalls that way must not freeze
+-- its whole process: the stalled route's unacknowledged packet plus the
+-- peers' unflushed accumulating buffers used to exhaust the per-process
+-- send-buffer pool, starving the consuming slices and hanging the gang.
+-- The interconnect_send_hol_wait fault point fires only in that
+-- head-of-line hostage state, so arming it as an error turns any
+-- regression of the courtesy flush into a fast failure instead of a hang.
+create table t_motion_deadlock_1(a int, b int);
+create table t_motion_deadlock_2(a int, b int);
+create table t_motion_deadlock_3(a int, b int);
+-- all rows on seg1, join keys spread over seg0 and seg1 only
+insert into t_motion_deadlock_1 select i, (case when i % 2 = 0 then 1 else 2 end) from generate_series(1, 30000) i;
+delete from t_motion_deadlock_1 where gp_segment_id <> 1;
+-- distributed by the join key a: co-located with the redistributed probe
+insert into t_motion_deadlock_2 select i, i from generate_series(1, 100000) i;
+-- spread over all segments: the broadcast senders sit on all of them
+insert into t_motion_deadlock_3 select i, i from generate_series(1, 10000) i;
+select gp_inject_fault('interconnect_send_hol_wait', 'error', 2);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+select gp_inject_fault('interconnect_send_hol_wait', 'error', 3);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+select gp_inject_fault('interconnect_send_hol_wait', 'error', 4);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+select count(1)
+from
+  t_motion_deadlock_1 x join t_motion_deadlock_2 y
+  on x.b = y.a and
+     x.b + y.a > (select count(1) from t_motion_deadlock_3 z
+                  where z.b < x.a + y.b);
+ count 
+-------
+     1
+(1 row)
+
+select gp_inject_fault('interconnect_send_hol_wait', 'reset', 2);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+select gp_inject_fault('interconnect_send_hol_wait', 'reset', 3);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+select gp_inject_fault('interconnect_send_hol_wait', 'reset', 4);
+ gp_inject_fault 
+-----------------
+ Success:
+(1 row)
+
+drop table t_motion_deadlock_1;
+drop table t_motion_deadlock_2;
+drop table t_motion_deadlock_3;
+-- ==============================================
 -- Test case for Github Issue 15719
 -- SubPlan in Check Option of Upatable View
 -- ==============================================
