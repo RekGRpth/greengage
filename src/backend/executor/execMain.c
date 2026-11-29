@@ -4720,6 +4720,29 @@ count_plan_nodes_walker(Node *node, int *count)
 		return false;
 	if (is_plan_node(node))
 		(*count)++;
+
+	/*
+	 * A SubPlan node must not be handed to plan_tree_walker: its T_SubPlan
+	 * case resolves the subplan's plan through the walker context, which here
+	 * is the plain int *count, not a plan_tree_base_prefix, and dereferences
+	 * it as one. An initPlan SubPlan (e.g. a volatile expression extracted
+	 * from INSERT ... VALUES) lives in ModifyTable's initPlan list and reaches
+	 * this walker through walk_plan_node_fields, which used to crash the QD
+	 * in plan_tree_base_subplan_get_plan. The subplans' plans are counted
+	 * separately from stmt->subplans, so only the test expression and the
+	 * args need walking here.
+	 */
+	if (IsA(node, SubPlan))
+	{
+		SubPlan    *subplan = (SubPlan *) node;
+
+		if (expression_tree_walker((Node *) subplan->testexpr,
+								   count_plan_nodes_walker, count))
+			return true;
+		return expression_tree_walker((Node *) subplan->args,
+									  count_plan_nodes_walker, count);
+	}
+
 	return plan_tree_walker(node, count_plan_nodes_walker, count);
 }
 
