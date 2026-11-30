@@ -77,6 +77,43 @@ max_plan_node_id_walker(Node *node, VectorizeContext *ctx)
 	return plan_tree_walker(node, max_plan_node_id_walker, ctx, true);
 }
 
+/*
+ * A cross-slice ShareInputScan synchronizes its producer and consumer
+ * slices through the shared tuplestore: the producer's fill must run to
+ * completion before the consumers can read.  When the producer is one
+ * arm of a Sequence and another arm's subtree pulls a motion fed by the
+ * consumer slice, the region machinery reorders those pulls - the join
+ * region drains its motion input while the Sequence has not driven the
+ * share producer - and the gang deadlocks: the producer slice waits for
+ * the consumers' motion output while the consumers wait for the store.
+ * Plans combining a cross-slice share with a Sequence (the shape whose
+ * producer/consumer handshake the region pull order breaks) stay
+ * row-wise.
+ */
+typedef struct
+{
+	plan_tree_base_prefix base; /* required prefix for plan_tree_walker */
+	bool		has_cross_slice_share;
+	bool		has_sequence;
+} CrossSliceShareContext;
+
+static bool
+plan_has_cross_slice_share_walker(Node *node, void *context)
+{
+	CrossSliceShareContext *ctx = (CrossSliceShareContext *) context;
+
+	if (node == NULL)
+		return false;
+	if (IsA(node, ShareInputScan) && ((ShareInputScan *) node)->cross_slice)
+		ctx->has_cross_slice_share = true;
+	if (IsA(node, Sequence))
+		ctx->has_sequence = true;
+	if (ctx->has_cross_slice_share)
+		return true;
+	return plan_tree_walker(node, plan_has_cross_slice_share_walker,
+							context, true);
+}
+
 static bool
 slice_runs_on_segments(VectorizeContext *ctx)
 {
@@ -1201,6 +1238,18 @@ VectorizePlan(PlannedStmt *stmt)
 	ctx.stmt = stmt;
 	ctx.next_plan_node_id = 1;
 	max_plan_node_id_walker((Node *) stmt->planTree, &ctx);
+
+	/* cross-slice shares deadlock under the region pull order */
+	{
+		CrossSliceShareContext sharectx;
+
+		memset(&sharectx, 0, sizeof(sharectx));
+		exec_init_plan_tree_base(&sharectx.base, stmt);
+		plan_has_cross_slice_share_walker((Node *) stmt->planTree, &sharectx);
+		if (sharectx.has_cross_slice_share)
+			return stmt;
+	}
+
 	/*
 	 * set_plan_references assigns ids from one shared counter, main tree
 	 * first and subplans after, so subplan ids start right where the main
