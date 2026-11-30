@@ -1971,3 +1971,26 @@ RESET optimizer_force_multistage_agg;
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_agg_spill;
+-- ---- Cross-slice shared scans stay row-wise ----
+-- A cross-slice ShareInputScan synchronizes its producer and consumer
+-- slices through the shared tuplestore: the producer's fill must finish
+-- before the consumers read.  The region pull order broke that
+-- handshake - a region over the join drained its motion input while the
+-- Sequence had not driven the share producer - and the gang deadlocked
+-- (the producer slice waited for the consumers' motion output, the
+-- consumers waited for the store).  Plans carrying a cross-slice share
+-- are left row-wise, so the plan below must show no VectorRegion.
+CREATE TABLE vector_xshare (i1 int, i2 int, i3 int);
+INSERT INTO vector_xshare SELECT i, i, i FROM generate_series(1, 10000) i;
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+EXPLAIN (costs off)
+SELECT count(*) FROM (
+  WITH cte AS (SELECT * FROM vector_xshare ORDER BY i2)
+  SELECT t1.i3 FROM cte t1, cte t2 WHERE t1.i1 = t2.i2) s;
+SELECT count(*) FROM (
+  WITH cte AS (SELECT * FROM vector_xshare ORDER BY i2)
+  SELECT t1.i3 FROM cte t1, cte t2 WHERE t1.i1 = t2.i2) s;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_xshare;
