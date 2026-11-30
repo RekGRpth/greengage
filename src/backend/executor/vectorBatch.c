@@ -7,6 +7,7 @@
  */
 #include "postgres.h"
 
+#include "fmgr.h"
 #include "executor/vectorBatch.h"
 #include "catalog/pg_type_d.h"
 #include "utils/datum.h"
@@ -327,13 +328,16 @@ VectorBatchEncodeRows(StringInfo buf, const VectorBatch *batch,
 				else
 				{
 					/*
-					 * Flatten expanded objects for the measurement only;
-					 * the fill pass flattens again, matching the previous
-					 * behavior.  The flat copy is palloc'd in the caller's
-					 * short-lived context.
+					 * Flatten out-of-line values for the measurement
+					 * only; the fill pass flattens again, matching the
+					 * previous behavior.  An on-disk toast pointer must
+					 * not go on the wire: the receiving segment cannot
+					 * resolve it against its local toast table.  The
+					 * copy is palloc'd in the caller's short-lived
+					 * context.
 					 */
-					if (VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(v)))
-						v = datumCopy(v, false, -1);
+					if (VARATT_IS_EXTENDED(DatumGetPointer(v)))
+						v = PointerGetDatum(pg_detoast_datum((struct varlena *) DatumGetPointer(v)));
 					sz = VARSIZE_ANY(DatumGetPointer(v));
 				}
 				offs[row] = bloblen;
@@ -442,8 +446,8 @@ VectorBatchEncodeRows(StringInfo buf, const VectorBatch *batch,
 					Size		sz;
 
 					if (!fixed_ref && c->typlen != -2 &&
-						VARATT_IS_EXTERNAL_EXPANDED(DatumGetPointer(v)))
-						v = datumCopy(v, false, -1);
+						VARATT_IS_EXTENDED(DatumGetPointer(v)))
+						v = PointerGetDatum(pg_detoast_datum((struct varlena *) DatumGetPointer(v)));
 					sz = fixed_ref ? (Size) c->typlen :
 						c->typlen == -2 ? strlen((char *) DatumGetPointer(v)) + 1 :
 						VARSIZE_ANY(DatumGetPointer(v));

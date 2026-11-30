@@ -1927,3 +1927,26 @@ ORDER BY k;
 SELECT k, a[:] AS whole, b[:] AS bwhole FROM vector_slice_lb ORDER BY k;
 RESET gp_vectorized_execution;
 DROP TABLE vector_slice_lb;
+-- ---- Toasted values across a vectorized motion ----
+-- The batch wire encoder flattened only expanded objects, so an
+-- on-disk toast pointer crossed the motion as-is and the receiving
+-- segment failed to resolve it against its local toast table
+-- ("missing chunk number 0 for toast value ...").  The encoder now
+-- detoasts out-of-line values, like the row serializer always did.
+-- 4000 md5 hex chunks compress to well above the out-of-line
+-- threshold, so every value is stored externally toasted.
+CREATE TABLE vector_toast_wire (id int, t text);
+INSERT INTO vector_toast_wire
+  SELECT i, string_agg(md5(i::text || g::text), '')
+  FROM generate_series(1, 3) i, generate_series(1, 4000) g
+  GROUP BY i;
+SET gp_vectorized_execution = force;
+-- gather: the full toasted value crosses to the coordinator
+SELECT id, octet_length(t), md5(t) FROM vector_toast_wire ORDER BY id;
+-- redistribute: GROUP BY the toasted column ships it between segments
+SELECT md5(t) FROM (SELECT t FROM vector_toast_wire GROUP BY t) s ORDER BY 1;
+-- the ALTER rewrite redistributes the whole table by the toasted column
+ALTER TABLE vector_toast_wire SET DISTRIBUTED BY (t);
+SELECT count(*) FROM vector_toast_wire;
+RESET gp_vectorized_execution;
+DROP TABLE vector_toast_wire;
