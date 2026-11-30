@@ -6286,3 +6286,29 @@ SELECT count(*) FROM vector_toast_wire;
 
 RESET gp_vectorized_execution;
 DROP TABLE vector_toast_wire;
+-- ---- Spilled vectorized hash aggregate streaming groups over a motion ----
+-- The batch-wise retrieval of a spilled hash aggregate ran with a batch
+-- output memory context current; the spill batch bookkeeping allocated
+-- there died at the next output-batch reset, and refilling the hash
+-- table walked freed list cells (SIGSEGV in pfree).  The multistage
+-- aggregate spills 90000 groups on every segment and streams them into
+-- the motion in many batches; the LIMIT variant drives the batch-wise
+-- pull that trips over the freed cells.
+CREATE TABLE vector_agg_spill (i1 int, i2 int, i3 int, i4 int);
+INSERT INTO vector_agg_spill SELECT i, i, i, i FROM generate_series(1, 90000) i;
+ANALYZE vector_agg_spill;
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SET optimizer_force_multistage_agg = on;
+SET statement_mem = '1800';
+SELECT count(*) FROM (SELECT max(i1) FROM vector_agg_spill GROUP BY i2 LIMIT 90000) s;
+ count 
+-------
+ 90000
+(1 row)
+
+RESET statement_mem;
+RESET optimizer_force_multistage_agg;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_agg_spill;
