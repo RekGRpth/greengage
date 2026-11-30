@@ -49,9 +49,10 @@ explain (costs off) execute q1(4);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
          One-Time Filter: ($1 <> $1)
-         ->  Seq Scan on t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 execute q1(4);
  a | b 
@@ -123,9 +124,10 @@ explain (costs off) execute q1(4,5);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
          One-Time Filter: ($1 = $2)
-         ->  Seq Scan on t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 execute q1(4,5);
  a | b 
@@ -215,13 +217,14 @@ explain (costs off) execute q1(4);
 ------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: a
+         Merge Key: vector_region.a
          ->  Limit
-               ->  Sort
-                     Sort Key: a
-                     ->  Seq Scan on t1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: t1.a
+                           ->  Seq Scan on t1
  Optimizer: Postgres-based planner
-(8 rows)
+(9 rows)
 
 execute q1(4);
  a | b 
@@ -239,15 +242,17 @@ explain (verbose, costs off) execute q1(4,1);
                              QUERY PLAN                              
 ---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((count(*) + $1) + $2)), a
+   Output: (((count(*) + $1) + $2)), vector_region.c1
    ->  HashAggregate
-         Output: ((count(*) + $1) + $2), a
-         Group Key: t1.a
-         ->  Seq Scan on qp_query_params.t1
-               Output: a, b
+         Output: ((count(*) + $1) + $2), vector_region.c1
+         Group Key: vector_region.c1
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.c1, vector_region.c2
+               ->  Seq Scan on qp_query_params.t1
+                     Output: t1.a, t1.b
  Optimizer: Postgres-based planner
  Settings: optimizer = 'off', plan_cache_mode = 'force_generic_plan'
-(9 rows)
+(11 rows)
 
 execute q1(4,1);
  ?column? 
@@ -342,10 +347,10 @@ explain (verbose, costs off) execute q1(4);
 execute q1(4);
  int4 | b 
 ------+---
+    4 |  
+    4 |  
+    4 |  
     4 | 1
-    4 |  
-    4 |  
-    4 |  
 (4 rows)
 
 deallocate q1;

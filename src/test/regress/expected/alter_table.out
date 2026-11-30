@@ -546,11 +546,14 @@ CREATE FUNCTION boo(int) RETURNS int IMMUTABLE STRICT LANGUAGE plpgsql AS $$ BEG
 INSERT INTO attmp7 VALUES (8, 18);
 ALTER TABLE attmp7 ADD CONSTRAINT identity CHECK (b = boo(b));
 NOTICE:  boo: 18
+NOTICE:  boo: 18
 ALTER TABLE attmp3 ADD CONSTRAINT IDENTITY check (b = boo(b)) NOT VALID;
 NOTICE:  merging constraint "identity" with inherited definition
 ALTER TABLE attmp3 VALIDATE CONSTRAINT identity;
-NOTICE:  boo: 20
 NOTICE:  boo: 16
+NOTICE:  boo: 16
+NOTICE:  boo: 20
+NOTICE:  boo: 20
 -- A NO INHERIT constraint should not be looked for in children during VALIDATE CONSTRAINT
 create table parent_noinh_convalid (a int);
 create table child_noinh_convalid () inherits (parent_noinh_convalid);
@@ -599,65 +602,69 @@ create table nv_child_2011 () inherits (nv_parent);
 alter table nv_child_2010 add check (d between '2010-01-01'::date and '2010-12-31'::date) not valid;
 alter table nv_child_2011 add check (d between '2011-01-01'::date and '2011-12-31'::date) not valid;
 explain (costs off) select * from nv_parent where d between '2011-08-01' and '2011-08-31';
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on nv_parent
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
-         ->  Seq Scan on nv_child_2010
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
-         ->  Seq Scan on nv_child_2011
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on nv_parent
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+               ->  Seq Scan on nv_child_2010
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+               ->  Seq Scan on nv_child_2011
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 create table nv_child_2009 (check (d between '2009-01-01'::date and '2009-12-31'::date)) inherits (nv_parent);
 explain (costs off) select * from nv_parent where d between '2011-08-01'::date and '2011-08-31'::date;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on nv_parent
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
-         ->  Seq Scan on nv_child_2010
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
-         ->  Seq Scan on nv_child_2011
-               Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on nv_parent
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+               ->  Seq Scan on nv_child_2010
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
+               ->  Seq Scan on nv_child_2011
+                     Filter: ((d >= '08-01-2011'::date) AND (d <= '08-31-2011'::date))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from nv_parent where d between '2009-08-01'::date and '2009-08-31'::date;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on nv_parent
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
-         ->  Seq Scan on nv_child_2010
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
-         ->  Seq Scan on nv_child_2011
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
-         ->  Seq Scan on nv_child_2009
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on nv_parent
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+               ->  Seq Scan on nv_child_2010
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+               ->  Seq Scan on nv_child_2011
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+               ->  Seq Scan on nv_child_2009
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 -- after validation, the constraint should be used
 alter table nv_child_2011 VALIDATE CONSTRAINT nv_child_2011_d_check;
 explain (costs off) select * from nv_parent where d between '2009-08-01'::date and '2009-08-31'::date;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on nv_parent
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
-         ->  Seq Scan on nv_child_2010
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
-         ->  Seq Scan on nv_child_2009
-               Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on nv_parent
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+               ->  Seq Scan on nv_child_2010
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
+               ->  Seq Scan on nv_child_2009
+                     Filter: ((d >= '08-01-2009'::date) AND (d <= '08-31-2009'::date))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- add an inherited NOT VALID constraint
 alter table nv_parent add check (d between '2001-01-01'::date and '2099-12-31'::date) not valid;
@@ -1258,9 +1265,9 @@ insert into def_test default values;
 select * from def_test;
  c1 |       c2        
 ----+-----------------
-  5 | initial_default
     | initial_default
     | 
+  5 | initial_default
  10 | new_default
 (4 rows)
 
@@ -1286,13 +1293,13 @@ insert into def_view_test default values;
 select * from def_view_test;
  c1 |       c2        
 ----+-----------------
-  5 | initial_default
     | initial_default
     | 
- 10 | new_default
     | 
  45 | 
  45 | view_default
+  5 | initial_default
+ 10 | new_default
 (7 rows)
 
 drop rule def_view_test_ins on def_view_test;
@@ -1605,8 +1612,8 @@ alter table parent drop c;
 select * from parent;
  b  
 ----
-  2
  12
+  2
 (2 rows)
 
 select * from child;
@@ -1661,8 +1668,8 @@ copy attest from stdin;
 select * from attest;
  b  | c  
 ----+----
-  2 |  3
  21 | 22
+  2 |  3
 (2 rows)
 
 copy attest(a) from stdin;
@@ -1673,8 +1680,8 @@ copy attest(b,c) from stdin;
 select * from attest;
  b  | c  
 ----+----
-  2 |  3
  21 | 22
+  2 |  3
  31 | 32
 (3 rows)
 
@@ -1894,8 +1901,8 @@ insert into c1 values(11,'xyz',33,22);
 select * from p1;
  f1 | a1 | f2  
 ----+----+-----
-  1 |  2 | abc
  11 | 22 | xyz
+  1 |  2 | abc
 (2 rows)
 
 update p1 set a1 = a1 + 1, f2 = upper(f2);
@@ -2107,9 +2114,9 @@ insert into another values(3, 'three');
 select * from another;
  f1 |  f2   
 ----+-------
-  1 | one
   2 | two
   3 | three
+  1 | one
 (3 rows)
 
 alter table another
@@ -2119,9 +2126,9 @@ ERROR:  cannot alter type of a column used in a distribution policy
 select * from another;
  f1 |  f2   
 ----+-------
-  1 | one
   2 | two
   3 | three
+  1 | one
 (3 rows)
 
 drop table another;
@@ -2587,8 +2594,8 @@ View definition:
    FROM at_view_1 v1;
 
 explain (verbose, costs off) select * from at_view_2;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: bt.id, bt.stuff, (to_json(ROW(bt.id, bt.stuff)))
    ->  Seq Scan on public.at_base_table bt
@@ -2914,7 +2921,7 @@ SELECT check_ddl_rewrite('rewrite_test', $$
         ALTER COLUMN notempty6_norewrite SET DEFAULT 43;
 $$);
  check_ddl_rewrite 
-------------
+-------------------
  f
 (1 row)
 
@@ -2923,7 +2930,7 @@ SELECT check_ddl_rewrite('rewrite_test_ao', $$
         ALTER COLUMN notempty6_norewrite SET DEFAULT 43;
 $$);
  check_ddl_rewrite 
-------------
+-------------------
  f
 (1 row)
 
@@ -2932,7 +2939,7 @@ SELECT check_ddl_rewrite('rewrite_test_co', $$
         ALTER COLUMN notempty6_norewrite SET DEFAULT 43;
 $$);
  check_ddl_rewrite 
-------------
+-------------------
  f
 (1 row)
 
@@ -3276,18 +3283,18 @@ select * from alter2.t1;
  f1 | f2 
 ----+----
   1 | 11
-  2 | 12
  21 | 13
+  2 | 12
  22 | 14
 (4 rows)
 
 select * from alter2.v1;
  f1 | f2 
 ----+----
-  1 | 11
   2 | 12
- 21 | 13
  22 | 14
+  1 | 11
+ 21 | 13
 (4 rows)
 
 select alter2.plus1(41);
@@ -4670,8 +4677,8 @@ create trigger trig_part_attach before insert on tab_part_attach
   for each statement execute procedure func_part_attach();
 ERROR:  Triggers for statements are not yet supported
 insert into tab_part_attach values (1);
-DETAIL:  Partition key of the failing row contains (a) = (1).
 ERROR:  no partition of relation "tab_part_attach" found for row
+DETAIL:  Partition key of the failing row contains (a) = (1).
 drop table tab_part_attach;
 drop function func_part_attach();
 -- test case where the partitioning operator is a SQL function whose
@@ -4860,7 +4867,9 @@ DROP TABLE float2double_table;
 -- start_ignore
 DROP TABLE IF EXISTS dist_replicated;
 DROP FUNCTION IF EXISTS fn_vol CASCADE;
+NOTICE:  function fn_vol() does not exist, skipping
 DROP FUNCTION IF EXISTS fn_val CASCADE;
+NOTICE:  function fn_val() does not exist, skipping
 -- end_ignore
 CREATE TABLE dist_replicated(a int) DISTRIBUTED REPLICATED;
 INSERT INTO dist_replicated(a) SELECT v FROM generate_series(1,10) v;
@@ -4896,8 +4905,8 @@ ERROR:  volatile expressions are not supported as default values for columns in 
 ALTER TABLE dist_replicated ALTER COLUMN x SET DEFAULT fn_val();
 CREATE TABLE dist_by_key(x int DEFAULT fn_vol()) DISTRIBUTED BY (x);
 ALTER TABLE dist_by_key SET DISTRIBUTED REPLICATED;
-DETAIL:  Cannot change policy as some of the columns have volatile expressions as defaults.
 ERROR:  volatile expressions are not supported as default values for columns in replicated tables
+DETAIL:  Cannot change policy as some of the columns have volatile expressions as defaults.
 ALTER TABLE dist_by_key ALTER COLUMN x SET DEFAULT fn_val();
 ALTER TABLE dist_by_key SET DISTRIBUTED REPLICATED;
 DROP TABLE dist_replicated;

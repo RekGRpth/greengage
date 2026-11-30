@@ -32,16 +32,17 @@ create index foo_id_idx on co_nestloop_idxscan.foo(id);
 explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
                                      QUERY PLAN                                      
 -------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..499.13 rows=1 width=8)
-   ->  Nested Loop  (cost=0.00..499.13 rows=1 width=8)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..818.96 rows=1 width=8)
+   ->  Nested Loop  (cost=0.00..818.96 rows=1 width=8)
          Join Filter: true
-         ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
-         ->  Bitmap Heap Scan on foo f  (cost=0.00..68.13 rows=1 width=8)
-               Recheck Cond: (id = b.id)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+               ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
+         ->  Bitmap Heap Scan on foo f  (cost=0.00..387.96 rows=1 width=8)
+               Recheck Cond: (id = vector_region.id)
                ->  Bitmap Index Scan on foo_id_idx  (cost=0.00..0.00 rows=0 width=0)
-                     Index Cond: (id = b.id)
+                     Index Cond: (id = vector_region.id)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.72.0
-(9 rows)
+(10 rows)
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -56,16 +57,17 @@ set enable_nestloop=on;
 explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
                                      QUERY PLAN                                      
 -------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..499.13 rows=1 width=8)
-   ->  Nested Loop  (cost=0.00..499.13 rows=1 width=8)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..818.96 rows=1 width=8)
+   ->  Nested Loop  (cost=0.00..818.96 rows=1 width=8)
          Join Filter: true
-         ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
-         ->  Bitmap Heap Scan on foo f  (cost=0.00..68.13 rows=1 width=8)
-               Recheck Cond: (id = b.id)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+               ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
+         ->  Bitmap Heap Scan on foo f  (cost=0.00..387.96 rows=1 width=8)
+               Recheck Cond: (id = vector_region.id)
                ->  Bitmap Index Scan on foo_id_idx  (cost=0.00..0.00 rows=0 width=0)
-                     Index Cond: (id = b.id)
+                     Index Cond: (id = vector_region.id)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.72.0
-(9 rows)
+(10 rows)
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -81,16 +83,17 @@ set enable_seqscan = off;
 explain select f.id from co_nestloop_idxscan.bar b, co_nestloop_idxscan.foo f where f.id = b.id;
                                      QUERY PLAN                                      
 -------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..499.13 rows=1 width=8)
-   ->  Nested Loop  (cost=0.00..499.13 rows=1 width=8)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..818.96 rows=1 width=8)
+   ->  Nested Loop  (cost=0.00..818.96 rows=1 width=8)
          Join Filter: true
-         ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
-         ->  Bitmap Heap Scan on foo f  (cost=0.00..68.13 rows=1 width=8)
-               Recheck Cond: (id = b.id)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+               ->  Seq Scan on bar b  (cost=0.00..431.00 rows=1 width=8)
+         ->  Bitmap Heap Scan on foo f  (cost=0.00..387.96 rows=1 width=8)
+               Recheck Cond: (id = vector_region.id)
                ->  Bitmap Index Scan on foo_id_idx  (cost=0.00..0.00 rows=0 width=0)
-                     Index Cond: (id = b.id)
+                     Index Cond: (id = vector_region.id)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.72.0
-(9 rows)
+(10 rows)
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -118,15 +121,16 @@ set enable_hashagg=off;
 explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000049.99 rows=3 width=8)
-   ->  Nested Loop Semi Join  (cost=10000000000.14..10000000049.95 rows=1 width=8)
-         Join Filter: (b.id = f.id)
-         ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
-               Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
-         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..48.91 rows=2 width=8)
-               Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000010.54 rows=3 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+         ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+               Join Filter: (b.id = f.id)
+               ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
+                     Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+               ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..9.45 rows=2 width=8)
+                     Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
  id 
@@ -142,15 +146,16 @@ reset enable_hashagg;
 explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000049.99 rows=3 width=8)
-   ->  Nested Loop Semi Join  (cost=10000000000.14..10000000049.95 rows=1 width=8)
-         Join Filter: (b.id = f.id)
-         ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
-               Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
-         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..48.91 rows=2 width=8)
-               Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000010.54 rows=3 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+         ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+               Join Filter: (b.id = f.id)
+               ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
+                     Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+               ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..9.45 rows=2 width=8)
+                     Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
  id 

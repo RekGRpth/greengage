@@ -99,9 +99,9 @@ drop table if exists toy;
 drop type if exists ema_type cascade;
 NOTICE:  type "ema_type" does not exist, skipping
 drop function if exists ema_adv(t ema_type, v float, x float) cascade;
-ERROR:  type "ema_type" does not exist
+NOTICE:  type "ema_type" does not exist, skipping
 drop function if exists ema_fin(t ema_type) cascade;
-ERROR:  type "ema_type" does not exist
+NOTICE:  type "ema_type" does not exist, skipping
 drop aggregate if exists ema(float, float);
 NOTICE:  aggregate ema(pg_catalog.float8,pg_catalog.float8) does not exist, skipping
 drop table if exists ema_test cascade;
@@ -417,31 +417,31 @@ insert into test1 select a, b, a*10 + b from generate_series(1, 5) a, generate_s
 select sum(z) over (partition by x) as sumx, sum(z) over (partition by y) as sumy from test1;
  sumx | sumy 
 ------+------
-   65 |  155
-   65 |  160
-   65 |  165
-   65 |  170
    65 |  175
-  115 |  155
-  115 |  160
-  115 |  165
-  115 |  170
   115 |  175
-  165 |  155
-  165 |  160
-  165 |  165
-  165 |  170
   165 |  175
-  215 |  155
-  215 |  160
-  215 |  165
-  215 |  170
   215 |  175
-  265 |  155
+  265 |  175
+  215 |  160
+  165 |  160
+   65 |  160
+  115 |  160
   265 |  160
+  165 |  165
+   65 |  165
+  115 |  165
+  215 |  165
   265 |  165
   265 |  170
-  265 |  175
+  215 |  170
+   65 |  170
+  165 |  170
+  115 |  170
+   65 |  155
+  115 |  155
+  165 |  155
+  215 |  155
+  265 |  155
 (25 rows)
 
 drop table test1;
@@ -462,30 +462,34 @@ where g in (
 -- Test to check the query plan for a ROLLUP query.
 --
 explain (costs off) select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn,vn,pn);
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on sale
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on sale
          ->  Append
-               ->  GroupAggregate
-                     Group Key: share0_ref2.cn, share0_ref2.vn, share0_ref2.pn
-                     ->  Sort
-                           Sort Key: share0_ref2.cn, share0_ref2.vn, share0_ref2.pn
-                           ->  Shared Scan (share slice:id 1:0)
-               ->  HashAggregate
-                     Group Key: share0_ref3.cn, share0_ref3.vn
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: share0_ref3.cn, share0_ref3.vn
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 2:0)
-               ->  HashAggregate
-                     Group Key: share0_ref4.cn
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: share0_ref4.cn
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 3:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref2.cn, share0_ref2.vn, share0_ref2.pn
+                           ->  Sort
+                                 Sort Key: share0_ref2.cn, share0_ref2.vn, share0_ref2.pn
+                                 ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref3.cn, share0_ref3.vn
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: share0_ref3.cn, share0_ref3.vn
+                                 ->  Result
+                                       ->  Shared Scan (share slice:id 2:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref4.cn
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: share0_ref4.cn
+                                 ->  Result
+                                       ->  Shared Scan (share slice:id 3:0)
                ->  Result
                      ->  Redistribute Motion 1:3  (slice4)
                            ->  Finalize Aggregate
@@ -493,15 +497,11 @@ explain (costs off) select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn
                                        ->  Partial Aggregate
                                              ->  Shared Scan (share slice:id 5:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(29 rows)
+(33 rows)
 
 select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn,vn,pn);
  cn | vn | pn  |   sum   
 ----+----+-----+---------
-  1 | 10 | 200 |       0
-  3 | 30 | 500 |      60
-  2 | 40 |     | 2640000
-  3 | 40 |     |       0
   2 | 50 | 400 |       0
   3 | 30 | 600 |      60
   4 | 40 | 800 |       1
@@ -517,13 +517,17 @@ select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn,vn,pn);
   2 | 40 | 100 | 2640000
   3 | 40 | 200 |       0
   4 | 40 | 700 |       1
-  1 | 10 |     |       0
+  2 | 50 |     |       0
   1 | 20 |     |       0
   1 | 30 |     |      60
   1 | 50 |     |       0
-  2 | 50 |     |       0
+  1 | 10 |     |       0
   1 |    |     |      60
     |    |     | 2640182
+  1 | 10 | 200 |       0
+  3 | 30 | 500 |      60
+  2 | 40 |     | 2640000
+  3 | 40 |     |       0
 (26 rows)
 
 --
@@ -534,40 +538,44 @@ SELECT sale.vn
 FROM sale,vendor
 WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
                ->  Nested Loop
                      Join Filter: true
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: sale.vn
-                           ->  Seq Scan on sale
+                           Hash Key: vector_region.vn
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on sale
                      ->  Index Scan using vendor_pkey on vendor
-                           Index Cond: (vn = sale.vn)
+                           Index Cond: (vn = vector_region.vn)
          ->  Append
-               ->  GroupAggregate
-                     Group Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
-                     ->  Sort
-                           Sort Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
-                           ->  Shared Scan (share slice:id 1:0)
-               ->  GroupAggregate
-                     Group Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                     ->  Sort
-                           Sort Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                                 ->  Result
-                                       ->  Shared Scan (share slice:id 3:0)
-               ->  GroupAggregate
-                     Group Key: share0_ref4.dt, share0_ref4.cn
-                     ->  Sort
-                           Sort Key: share0_ref4.dt, share0_ref4.cn
-                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                 Hash Key: share0_ref4.dt, share0_ref4.cn
-                                 ->  Result
-                                       ->  Shared Scan (share slice:id 4:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
+                           ->  Sort
+                                 Sort Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
+                                 ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                           ->  Sort
+                                 Sort Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                                       ->  Result
+                                             ->  Shared Scan (share slice:id 3:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref4.dt, share0_ref4.cn
+                           ->  Sort
+                                 Sort Key: share0_ref4.dt, share0_ref4.cn
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                       Hash Key: share0_ref4.dt, share0_ref4.cn
+                                       ->  Result
+                                             ->  Shared Scan (share slice:id 4:0)
                ->  Result
                      ->  Redistribute Motion 1:3  (slice5)
                            ->  Aggregate
@@ -575,7 +583,7 @@ GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
                                        ->  Result
                                              ->  Shared Scan (share slice:id 6:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(39 rows)
+(43 rows)
 
 SELECT sale.vn
 FROM sale,vendor
@@ -583,39 +591,39 @@ WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
  vn 
 ----
- 40
    
    
- 20
    
-   
- 30
    
    
    
  10
+   
+   
+   
+   
+   
+   
+   
  40
-   
-   
+ 40
+ 20
+ 30
  50
-   
-   
  30
-   
-   
- 40
-   
-   
-   
-   
-   
-   
- 30
-   
  50
-   
+ 30
  30
  40
+ 40
+   
+   
+   
+   
+   
+   
+   
+   
    
 (34 rows)
 
@@ -624,54 +632,59 @@ SELECT DISTINCT sale.vn
 FROM sale,vendor
 WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: share0_ref2.vn
-         ->  Sort
-               Sort Key: share0_ref2.vn
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: share0_ref2.vn
-                     ->  Sequence
-                           ->  Shared Scan (share slice:id 2:0)
-                                 ->  Nested Loop
-                                       Join Filter: true
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: sale.vn
-                                             ->  Seq Scan on sale
-                                       ->  Index Scan using vendor_pkey on vendor
-                                             Index Cond: (vn = sale.vn)
-                           ->  Append
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
-                                       ->  Sort
-                                             Sort Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
-                                             ->  Shared Scan (share slice:id 2:0)
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                                       ->  Sort
-                                             Sort Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                   Hash Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
-                                                   ->  Result
-                                                         ->  Shared Scan (share slice:id 4:0)
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref4.dt, share0_ref4.cn
-                                       ->  Sort
-                                             Sort Key: share0_ref4.dt, share0_ref4.cn
-                                             ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                   Hash Key: share0_ref4.dt, share0_ref4.cn
-                                                   ->  Result
-                                                         ->  Shared Scan (share slice:id 5:0)
-                                 ->  Result
-                                       ->  Redistribute Motion 1:3  (slice6)
-                                             ->  Aggregate
-                                                   ->  Gather Motion 3:1  (slice7; segments: 3)
-                                                         ->  Result
-                                                               ->  Shared Scan (share slice:id 7:0)
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region_1.vn
+               ->  Sort
+                     Sort Key: vector_region_1.vn
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region_1.vn
+                           ->  Sequence
+                                 ->  Shared Scan (share slice:id 2:0)
+                                       ->  Nested Loop
+                                             Join Filter: true
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: vector_region.vn
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Seq Scan on sale
+                                             ->  Index Scan using vendor_pkey on vendor
+                                                   Index Cond: (vn = vector_region.vn)
+                                 ->  Append
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  GroupAggregate
+                                                   Group Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
+                                                   ->  Sort
+                                                         Sort Key: share0_ref2.dt, share0_ref2.cn, share0_ref2.pn, share0_ref2.vn
+                                                         ->  Shared Scan (share slice:id 2:0)
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  GroupAggregate
+                                                   Group Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                                                   ->  Sort
+                                                         Sort Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                               Hash Key: share0_ref3.dt, share0_ref3.cn, share0_ref3.pn
+                                                               ->  Result
+                                                                     ->  Shared Scan (share slice:id 4:0)
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  GroupAggregate
+                                                   Group Key: share0_ref4.dt, share0_ref4.cn
+                                                   ->  Sort
+                                                         Sort Key: share0_ref4.dt, share0_ref4.cn
+                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                               Hash Key: share0_ref4.dt, share0_ref4.cn
+                                                               ->  Result
+                                                                     ->  Shared Scan (share slice:id 5:0)
+                                       ->  Result
+                                             ->  Redistribute Motion 1:3  (slice6)
+                                                   ->  Aggregate
+                                                         ->  Gather Motion 3:1  (slice7; segments: 3)
+                                                               ->  Result
+                                                                     ->  Shared Scan (share slice:id 7:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(55 rows)
+(50 rows)
 
 SELECT DISTINCT sale.vn
 FROM sale,vendor
@@ -698,11 +711,11 @@ GROUP BY ROLLUP( sale.vn);
  vn | rank 
 ----+------
     |    1
- 10 |    1
  20 |    1
  30 |    1
  40 |    1
  50 |    1
+ 10 |    1
 (6 rows)
 
 --
@@ -791,24 +804,26 @@ explain select (select name from t1_github_issue_10143 where code = a.code limit
 ,sum(sum(a.salary)) over()
 from t2_github_issue_10143 a
 group by a.code;
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
  WindowAgg  (cost=0.00..1324055.51 rows=2 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324055.51 rows=2 width=16)
          ->  HashAggregate  (cost=0.00..431.00 rows=1 width=14)
-               Group Key: a.code
+               Group Key: vector_region.code
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=11)
-                     Hash Key: a.code
-                     ->  Seq Scan on t2_github_issue_10143 a  (cost=0.00..431.00 rows=1 width=11)
+                     Hash Key: vector_region.code
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=11)
+                           ->  Seq Scan on t2_github_issue_10143 a  (cost=0.00..431.00 rows=1 width=11)
                SubPlan 1
                  ->  Limit  (cost=0.00..431.00 rows=1 width=6)
                        ->  Result  (cost=0.00..431.00 rows=1 width=6)
-                             Filter: ((t1_github_issue_10143.code)::text = (a.code)::text)
+                             Filter: ((vector_region_1.code)::text = (vector_region.code)::text)
                              ->  Materialize  (cost=0.00..431.00 rows=1 width=12)
                                    ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-                                         ->  Seq Scan on t1_github_issue_10143  (cost=0.00..431.00 rows=1 width=12)
+                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                                               ->  Seq Scan on t1_github_issue_10143  (cost=0.00..431.00 rows=1 width=12)
  Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+(17 rows)
 
 select (select name from t1_github_issue_10143 where code = a.code limit 1) as dongnm
 ,sum(sum(a.salary)) over()
@@ -816,8 +831,8 @@ from t2_github_issue_10143 a
 group by a.code;
  dongnm | sum  
 --------+------
- aname  | 2100
         | 2100
+ aname  | 2100
 (2 rows)
 
 select * from (select sum(a.salary) over(), count(*)
@@ -839,8 +854,8 @@ from t2_github_issue_10143 a
 group by a.code;
  dongnm | sum  
 --------+------
-      1 | 2100
         | 2100
+      1 | 2100
 (2 rows)
 
 with cte as (select row_number() over (order by code) as rn1, code
@@ -862,4 +877,11 @@ reset optimizer_trace_fallback;
 -- CLEANUP
 -- start_ignore
 drop schema bfv_olap cascade;
+NOTICE:  drop cascades to 6 other objects
+DETAIL:  drop cascades to table customer
+drop cascades to table vendor
+drop cascades to table sale
+drop cascades to table testtab
+drop cascades to table t1_github_issue_10143
+drop cascades to table t2_github_issue_10143
 -- end_ignore

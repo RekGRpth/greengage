@@ -1499,7 +1499,8 @@ explain (verbose, costs off) select * from tt14v;
  Function Scan on testviewschm2.tt14f t
    Output: t.f1, t.f3, t.f4
    Function Call: tt14f()
-(3 rows)
+ Optimizer: Postgres query optimizer
+(5 rows)
 
 -- but it will fail at execution
 select f1, f4 from tt14v;
@@ -1541,11 +1542,11 @@ create view tt15v as select row(i)::nestedcomposite from int8_tbl i;
 select * from tt15v;
                    row                    
 ------------------------------------------
- ("(123,456)")
- ("(123,4567890123456789)")
  ("(4567890123456789,123)")
  ("(4567890123456789,4567890123456789)")
  ("(4567890123456789,-4567890123456789)")
+ ("(123,456)")
+ ("(123,4567890123456789)")
 (5 rows)
 
 select pg_get_viewdef('tt15v', true);
@@ -1558,22 +1559,22 @@ select pg_get_viewdef('tt15v', true);
 select row(i.*::int8_tbl)::nestedcomposite from int8_tbl i;
                    row                    
 ------------------------------------------
- ("(123,456)")
- ("(123,4567890123456789)")
  ("(4567890123456789,123)")
  ("(4567890123456789,4567890123456789)")
  ("(4567890123456789,-4567890123456789)")
+ ("(123,456)")
+ ("(123,4567890123456789)")
 (5 rows)
 
 create view tt16v as select * from int8_tbl i, lateral(values(i)) ss;
 select * from tt16v;
         q1        |        q2         |               column1                
 ------------------+-------------------+--------------------------------------
-              123 |               456 | (123,456)
-              123 |  4567890123456789 | (123,4567890123456789)
  4567890123456789 |               123 | (4567890123456789,123)
  4567890123456789 |  4567890123456789 | (4567890123456789,4567890123456789)
  4567890123456789 | -4567890123456789 | (4567890123456789,-4567890123456789)
+              123 |               456 | (123,456)
+              123 |  4567890123456789 | (123,4567890123456789)
 (5 rows)
 
 select pg_get_viewdef('tt16v', true);
@@ -1589,22 +1590,22 @@ select pg_get_viewdef('tt16v', true);
 select * from int8_tbl i, lateral(values(i.*::int8_tbl)) ss;
         q1        |        q2         |               column1                
 ------------------+-------------------+--------------------------------------
-              123 |               456 | (123,456)
-              123 |  4567890123456789 | (123,4567890123456789)
  4567890123456789 |               123 | (4567890123456789,123)
  4567890123456789 |  4567890123456789 | (4567890123456789,4567890123456789)
  4567890123456789 | -4567890123456789 | (4567890123456789,-4567890123456789)
+              123 |               456 | (123,456)
+              123 |  4567890123456789 | (123,4567890123456789)
 (5 rows)
 
 create view tt17v as select * from int8_tbl i where i in (values(i));
 select * from tt17v;
         q1        |        q2         
 ------------------+-------------------
-              123 |               456
-              123 |  4567890123456789
  4567890123456789 |               123
  4567890123456789 |  4567890123456789
  4567890123456789 | -4567890123456789
+              123 |               456
+              123 |  4567890123456789
 (5 rows)
 
 select pg_get_viewdef('tt17v', true);
@@ -1619,11 +1620,11 @@ select pg_get_viewdef('tt17v', true);
 select * from int8_tbl i where i.* in (values(i.*::int8_tbl));
         q1        |        q2         
 ------------------+-------------------
-              123 |               456
-              123 |  4567890123456789
  4567890123456789 |               123
  4567890123456789 |  4567890123456789
  4567890123456789 | -4567890123456789
+              123 |               456
+              123 |  4567890123456789
 (5 rows)
 
 create table tt15v_log(o tt15v, n tt15v, incr bool);
@@ -1662,14 +1663,14 @@ select pg_get_viewdef('tt18v', true);
 (1 row)
 
 explain (costs off) select * from tt18v;
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on int8_tbl xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-         ->  Seq Scan on int8_tbl xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_1
- Optimizer: Postgres query optimizer
-(5 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on int8_tbl xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+               ->  Seq Scan on int8_tbl xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx_1
+(6 rows)
 
 -- check display of ScalarArrayOp with a sub-select
 select 'foo'::text = any(array['abc','def','foo']::text[]);

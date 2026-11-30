@@ -203,14 +203,16 @@ explain verbose select generate_series(1,a) as output,b,c from test_srf;
                                         QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1168988.42 rows=77900000 width=12)
-   Output: (generate_series(1, a)), b, c
+   Output: (generate_series(1, vector_region.c1)), vector_region.c2, vector_region.c3
    ->  ProjectSet  (cost=0.00..130321.75 rows=25966667 width=12)
-         Output: generate_series(1, a), b, c
-         ->  Seq Scan on public.test_srf  (cost=0.00..293.67 rows=25967 width=12)
-               Output: a, b, c
+         Output: generate_series(1, vector_region.c1), vector_region.c2, vector_region.c3
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               Output: vector_region.c1, vector_region.c2, vector_region.c3
+               ->  Seq Scan on public.test_srf  (cost=0.00..293.67 rows=25967 width=12)
+                     Output: test_srf.a, test_srf.b, test_srf.c
  Optimizer: Postgres query optimizer
  Settings: optimizer = 'off'
-(8 rows)
+(10 rows)
 
 select generate_series(1,a) as output,b,c from test_srf;
  output | b | c 
@@ -223,19 +225,21 @@ select generate_series(1,a) as output,b,c from test_srf;
 (5 rows)
 
 explain verbose select generate_series(1,a+1),b+generate_series(1,4),c from test_srf;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1688451.58 rows=77900000 width=12)
-   Output: (generate_series(1, (a + 1))), ((b + (generate_series(1, 4)))), c
+   Output: (generate_series(1, (vector_region.c1 + 1))), ((vector_region.c2 + (generate_series(1, 4)))), vector_region.c3
    ->  Result  (cost=0.00..649784.92 rows=25966667 width=12)
-         Output: (generate_series(1, (a + 1))), (b + (generate_series(1, 4))), c
+         Output: (generate_series(1, (vector_region.c1 + 1))), (vector_region.c2 + (generate_series(1, 4))), vector_region.c3
          ->  ProjectSet  (cost=0.00..130451.58 rows=25966667 width=16)
-               Output: generate_series(1, (a + 1)), generate_series(1, 4), b, c
-               ->  Seq Scan on public.test_srf  (cost=0.00..293.67 rows=25967 width=12)
-                     Output: a, b, c
+               Output: generate_series(1, (vector_region.c1 + 1)), generate_series(1, 4), vector_region.c2, vector_region.c3
+               ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+                     Output: vector_region.c1, vector_region.c2, vector_region.c3
+                     ->  Seq Scan on public.test_srf  (cost=0.00..293.67 rows=25967 width=12)
+                           Output: test_srf.a, test_srf.b, test_srf.c
  Optimizer: Postgres query optimizer
  Settings: optimizer = 'off'
-(10 rows)
+(12 rows)
 
 select generate_series(1,a+1),b+generate_series(1,4),c from test_srf;
  generate_series | ?column? | c 
@@ -316,26 +320,34 @@ SELECT * FROM t_outer WHERE t_outer.b IN (SELECT generate_series(1, t_outer.b) F
 
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT * FROM t_outer WHERE t_outer.b IN (SELECT generate_series(1, t_outer.b)  FROM t_inner);
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: t_outer.a, t_outer.b
-   ->  Seq Scan on public.t_outer
-         Output: t_outer.a, t_outer.b
-         Filter: (SubPlan 1)
-         SubPlan 1
-           ->  ProjectSet
-                 Output: generate_series(1, t_outer.b)
-                 ->  Materialize
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             ->  Seq Scan on public.t_inner
+   Output: vector_region.a, vector_region.b
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.a, vector_region.b
+         ->  Seq Scan on public.t_outer
+               Output: t_outer.a, t_outer.b
+               Filter: (SubPlan 1)
+               SubPlan 1
+                 ->  ProjectSet
+                       Output: generate_series(1, t_outer.b)
+                       ->  Materialize
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                   ->  Seq Scan on public.t_inner
  Optimizer: Postgres query optimizer
  Settings: optimizer = 'off'
-(13 rows)
+(15 rows)
 
 DROP TABLE t_outer, t_inner;
 -- Check for proper resource deallocation for SRF which has been squelched
 -- start_ignore
+drop table if exists ao1_srf_test;
+NOTICE:  table "ao1_srf_test" does not exist, skipping
+drop table if exists ao2_srf_test;
+NOTICE:  table "ao2_srf_test" does not exist, skipping
+drop table if exists srf_test_t1;
+NOTICE:  table "srf_test_t1" does not exist, skipping
 -- end_ignore
 create table ao1_srf_test (a int primary key) with (appendonly=true);
 insert into ao1_srf_test values (1);

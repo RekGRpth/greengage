@@ -113,11 +113,11 @@ SELECT ''::text AS five, unique1, unique2, stringu1
 select * from int8_tbl limit (case when random() < 0.5 then null::bigint end);
         q1        |        q2         
 ------------------+-------------------
-              123 |               456
-              123 |  4567890123456789
  4567890123456789 |               123
  4567890123456789 |  4567890123456789
  4567890123456789 | -4567890123456789
+              123 |               456
+              123 |  4567890123456789
 (5 rows)
 
 select * from int8_tbl offset (case when random() < 0.5 then null::bigint end);
@@ -210,7 +210,7 @@ select unique1, unique2, nextval('testseq')
                ->  Index Scan using tenk1_unique2 on public.tenk1
                      Output: unique1, unique2, nextval('testseq'::regclass)
  Optimizer: Postgres query optimizer
-(10 rows)
+(11 rows)
 
 -- In gpdb, our sequence can only promise monotonicity due to MPP structure
 -- The follow case does not make sence for us.
@@ -265,25 +265,26 @@ select unique1, unique2, generate_series(1,10)
 explain (verbose, costs off)
 select unique1, unique2, generate_series(1,10)
   from tenk1 order by tenthous limit 7;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Limit
-   Output: unique1, unique2, (generate_series(1, 10)), tenthous
+   Output: vector_region.c1, vector_region.c2, (generate_series(1, 10)), vector_region.c3
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: unique1, unique2, (generate_series(1, 10)), tenthous
-         Merge Key: tenthous
+         Output: vector_region.c1, vector_region.c2, (generate_series(1, 10)), vector_region.c3
+         Merge Key: vector_region.c3
          ->  Limit
-               Output: unique1, unique2, (generate_series(1, 10)), tenthous
+               Output: vector_region.c1, vector_region.c2, (generate_series(1, 10)), vector_region.c3
                ->  ProjectSet
-                     Output: unique1, unique2, generate_series(1, 10), tenthous
-                     ->  Sort
-                           Output: unique1, unique2, tenthous
-                           Sort Key: tenk1.tenthous
-                           ->  Seq Scan on public.tenk1
-                                 Output: unique1, unique2, tenthous
+                     Output: vector_region.c1, vector_region.c2, generate_series(1, 10), vector_region.c3
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2, vector_region.c3
+                           ->  Sort
+                                 Output: tenk1.unique1, tenk1.unique2, tenk1.tenthous
+                                 Sort Key: tenk1.tenthous
+                                 ->  Seq Scan on public.tenk1
+                                       Output: tenk1.unique1, tenk1.unique2, tenk1.tenthous
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(16 rows)
+(18 rows)
 
 select unique1, unique2, generate_series(1,10)
   from tenk1 order by tenthous limit 7;
@@ -306,7 +307,8 @@ select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2;
  ProjectSet
    Output: generate_series(0, 2), generate_series(((random() * '0.1'::double precision))::integer, 2)
    ->  Result
-(3 rows)
+ Optimizer: Postgres query optimizer
+(5 rows)
 
 select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2;
  s1 | s2 
@@ -327,7 +329,7 @@ order by s2 desc;
    ->  ProjectSet
          Output: generate_series(0, 2), generate_series(((random() * '0.1'::double precision))::integer, 2)
          ->  Result
-(6 rows)
+(8 rows)
 
 select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2
 order by s2 desc;
@@ -342,23 +344,24 @@ order by s2 desc;
 explain (verbose, costs off)
 select sum(tenthous) as s1, sum(tenthous) + random()*0 as s2
   from tenk1 group by thousand order by thousand limit 3;
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
  Limit
-   Output: (sum(tenthous)), (((sum(tenthous))::double precision + (random() * '0'::double precision))), thousand
+   Output: (sum(vector_region.in2)), (((sum(vector_region.in2))::double precision + (random() * '0'::double precision))), vector_region.c1
    ->  Finalize GroupAggregate
-         Output: sum(tenthous), ((sum(tenthous))::double precision + (random() * '0'::double precision)), thousand
-         Group Key: tenk1.thousand
+         Output: sum(vector_region.in2), ((sum(vector_region.in2))::double precision + (random() * '0'::double precision)), vector_region.c1
+         Group Key: vector_region.c1
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: thousand, (PARTIAL sum(tenthous))
-               Merge Key: thousand
-               ->  Partial GroupAggregate
-                     Output: thousand, PARTIAL sum(tenthous)
-                     Group Key: tenk1.thousand
-                     ->  Index Only Scan using tenk1_thous_tenthous on public.tenk1
-                           Output: thousand, tenthous
- Optimizer: Postgres query optimizer
-(14 rows)
+               Output: vector_region.c1, (PARTIAL sum(vector_region.in2))
+               Merge Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1, (PARTIAL sum(vector_region.in2))
+                     ->  Partial GroupAggregate
+                           Output: tenk1.thousand, PARTIAL sum(tenk1.tenthous)
+                           Group Key: tenk1.thousand
+                           ->  Index Only Scan using tenk1_thous_tenthous on public.tenk1
+                                 Output: tenk1.thousand, tenk1.tenthous
+(17 rows)
 
 select sum(tenthous) as s1, sum(tenthous) + random()*0 as s2
   from tenk1 group by thousand order by thousand limit 3;

@@ -576,27 +576,29 @@ cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (GROUPING((SubPlan 1))), ((SubPlan 2))
+   Output: (GROUPING((SubPlan 1))), vector_region.c1
    ->  GroupAggregate
-         Output: GROUPING((SubPlan 1)), ((SubPlan 2))
-         Group Key: ((SubPlan 2))
+         Output: GROUPING((SubPlan 1)), vector_region.c1
+         Group Key: vector_region.c1
          ->  Sort
-               Output: ((SubPlan 2)), i1.q1
-               Sort Key: ((SubPlan 2))
+               Output: vector_region.c1, vector_region.c2
+               Sort Key: vector_region.c1
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ((SubPlan 2)), i1.q1
-                     Hash Key: ((SubPlan 2))
-                     ->  Seq Scan on public.int8_tbl i1
-                           Output: (SubPlan 2), i1.q1
-                           SubPlan 2
-                             ->  Result
-                                   Output: i1.q1
+                     Output: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Seq Scan on public.int8_tbl i1
+                                 Output: (SubPlan 2), i1.q1
+                                 SubPlan 2
+                                   ->  Result
+                                         Output: i1.q1
  Optimizer: Postgres query optimizer
  Settings: enable_hashagg = 'off'
-(18 rows)
+(20 rows)
 
 select grouping(ss.x)
 from int8_tbl i1
@@ -617,30 +619,32 @@ cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 2)), ((SubPlan 3))
+   Output: ((SubPlan 2)), vector_region.c1
    ->  GroupAggregate
-         Output: (SubPlan 2), ((SubPlan 3))
-         Group Key: ((SubPlan 3))
+         Output: (SubPlan 2), vector_region.c1
+         Group Key: vector_region.c1
          ->  Sort
-               Output: ((SubPlan 3)), i1.q1
-               Sort Key: ((SubPlan 3))
+               Output: vector_region.c1, vector_region.c2
+               Sort Key: vector_region.c1
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ((SubPlan 3)), i1.q1
-                     Hash Key: ((SubPlan 3))
-                     ->  Seq Scan on public.int8_tbl i1
-                           Output: (SubPlan 3), i1.q1
-                           SubPlan 3
-                             ->  Result
-                                   Output: i1.q1
+                     Output: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Seq Scan on public.int8_tbl i1
+                                 Output: (SubPlan 3), i1.q1
+                                 SubPlan 3
+                                   ->  Result
+                                         Output: i1.q1
          SubPlan 2
            ->  Result
                  Output: GROUPING((SubPlan 1))
  Optimizer: Postgres query optimizer
  Settings: enable_hashagg = 'off'
-(21 rows)
+(23 rows)
 
 select (select grouping(ss.x))
 from int8_tbl i1
@@ -682,7 +686,7 @@ LINE 3:        lateral (select a, b, sum(v.x) from gstest_data(v.x) ...
 -- min max optimization should still work with GROUP BY ()
 explain (costs off)
   select min(unique1) from tenk1 GROUP BY ();
-                              QUERY PLAN
+                              QUERY PLAN                              
 ----------------------------------------------------------------------
  Aggregate
    ->  Limit
@@ -746,24 +750,24 @@ select(select (select grouping(c) from (values (1)) v2(c) GROUP BY c) from (valu
 select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  a | b | c | d 
 ---+---+---+---
- 1 | 1 | 1 |  
- 1 |   | 1 |  
-   |   | 1 |  
- 1 | 1 | 2 |  
- 1 | 2 | 2 |  
- 1 |   | 2 |  
+ 2 | 2 |   | 2
  2 | 2 | 2 |  
+ 2 |   |   | 2
  2 |   | 2 |  
+   |   |   | 2
    |   | 2 |  
  1 | 1 |   | 1
- 1 |   |   | 1
-   |   |   | 1
  1 | 1 |   | 2
  1 | 2 |   | 2
+ 1 | 1 | 1 |  
+ 1 | 1 | 2 |  
+ 1 | 2 | 2 |  
+ 1 |   |   | 1
  1 |   |   | 2
- 2 | 2 |   | 2
- 2 |   |   | 2
-   |   |   | 2
+ 1 |   | 1 |  
+ 1 |   | 2 |  
+   |   |   | 1
+   |   | 1 |  
 (18 rows)
 
 select a, b from (values (1,2),(2,3)) v(a,b) group by a,b, grouping sets(a);
@@ -841,7 +845,6 @@ select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
 select a, b, sum(c) from (values (1,1,10),(1,1,11),(1,2,12),(1,2,13),(1,3,14),(2,3,15),(3,3,16),(3,4,17),(4,1,18),(4,1,19)) v(a,b,c) group by rollup (a,b);
  a | b | sum 
 ---+---+-----
-   |   | 145
  1 | 1 |  21
  1 | 2 |  25
  1 | 3 |  14
@@ -853,6 +856,7 @@ select a, b, sum(c) from (values (1,1,10),(1,1,11),(1,2,12),(1,2,13),(1,3,14),(2
  4 |   |  37
  2 |   |  15
  3 |   |  33
+   |   | 145
 (12 rows)
 
 select a, b, sum(v.x)
@@ -927,21 +931,9 @@ group by grouping sets((ten,four),(ten))
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
-   2 |   2
-   4 |   2
-   8 |   2
-   0 |   2
-   6 |   2
-   1 |   3
-   4 |   2
-   5 |   3
-   7 |   3
-   8 |   2
-   9 |   3
-   6 |   2
-   0 |   2
-   2 |   2
-   3 |   3
+   5 |   1
+   7 |   1
+   8 |   0
    1 |   1
    4 |   0
    0 |   0
@@ -949,9 +941,21 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    3 |   1
    6 |   0
    9 |   1
-   5 |   1
-   7 |   1
-   8 |   0
+   6 |   2
+   4 |   2
+   8 |   2
+   2 |   2
+   0 |   2
+   0 |   2
+   2 |   2
+   3 |   3
+   1 |   3
+   4 |   2
+   5 |   3
+   7 |   3
+   8 |   2
+   9 |   3
+   6 |   2
 (25 rows)
 
 -- Tests around pushdown of HAVING clauses, partially testing against previous bugs
@@ -975,20 +979,22 @@ explain (costs off)
                                           QUERY PLAN                                          
 ----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: share0_ref2.a
+   Merge Key: vector_region_1.a
    ->  Sort
-         Sort Key: share0_ref2.a
+         Sort Key: vector_region_1.a
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on gstest2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on gstest2
                ->  Append
-                     ->  GroupAggregate
-                           Group Key: share0_ref2.a
-                           ->  Sort
-                                 Sort Key: share0_ref2.a
-                                 ->  Result
-                                       Filter: (share0_ref2.a IS DISTINCT FROM 1)
-                                       ->  Shared Scan (share slice:id 1:0)
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: share0_ref2.a
+                                 ->  Sort
+                                       Sort Key: share0_ref2.a
+                                       ->  Result
+                                             Filter: (share0_ref2.a IS DISTINCT FROM 1)
+                                             ->  Shared Scan (share slice:id 1:0)
                      ->  Result
                            Filter: ((NULL::integer) IS DISTINCT FROM 1)
                            ->  Result
@@ -998,7 +1004,7 @@ explain (costs off)
                                                    ->  Partial Aggregate
                                                          ->  Shared Scan (share slice:id 3:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+(26 rows)
 
 select v.c, (select count(*) from gstest2 group by () having v.c)
   from (values (false),(true)) v(c) order by v.c;
@@ -1022,10 +1028,11 @@ explain (costs off)
                ->  Materialize
                      ->  Finalize Aggregate
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Partial Aggregate
-                                       ->  Seq Scan on gstest2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Partial Aggregate
+                                             ->  Seq Scan on gstest2
  Optimizer: GPORCA
-(12 rows)
+(13 rows)
 
 -- HAVING with GROUPING queries
 select ten, grouping(ten) from onek
@@ -1363,20 +1370,21 @@ explain (costs off)
    order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Sort
-   Sort Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+   Sort Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
    ->  MixedAggregate
-         Hash Key: unsortable_col
-         Group Key: unhashable_col
+         Hash Key: vector_region.c2
+         Group Key: vector_region.c1
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: unhashable_col
-               ->  Sort
-                     Sort Key: unhashable_col
-                     ->  Seq Scan on gstest4
+               Merge Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: gstest4.unhashable_col
+                           ->  Seq Scan on gstest4
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select unhashable_col, unsortable_col,
        grouping(unhashable_col, unsortable_col),
@@ -1413,22 +1421,23 @@ explain (costs off)
    order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+   Merge Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
    ->  Sort
-         Sort Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+         Sort Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
          ->  MixedAggregate
-               Hash Key: v, unsortable_col
-               Group Key: v, unhashable_col
+               Hash Key: vector_region.c3, vector_region.c2
+               Group Key: vector_region.c3, vector_region.c1
                ->  Sort
-                     Sort Key: v, unhashable_col
+                     Sort Key: vector_region.c3, vector_region.c1
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: v
-                           ->  Seq Scan on gstest4
+                           Hash Key: vector_region.c3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest4
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1453,22 +1462,24 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
+   Merge Key: vector_region_1.c3, vector_region_1.c5
    ->  Sort
-         Sort Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
-         ->  Finalize HashAggregate
-               Group Key: unsortable_col1, unsortable_col2, (GROUPINGSET_ID())
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (GROUPINGSET_ID())
-                     ->  Partial HashAggregate
-                           Hash Key: unsortable_col1
-                           Hash Key: unsortable_col2
-                           ->  Seq Scan on gstest5
+         Sort Key: vector_region_1.c3, vector_region_1.c5
+         ->  Custom Scan (VectorRegion)
+               ->  Finalize HashAggregate
+                     Group Key: vector_region.c3, vector_region.c4, (GROUPINGSET_ID())
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (GROUPINGSET_ID())
+                           ->  Partial HashAggregate
+                                 Hash Key: vector_region.c3
+                                 Hash Key: vector_region.c4
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on gstest5
  Optimizer: Postgres query optimizer
-(13 rows)
+(15 rows)
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1494,23 +1505,25 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
+   Merge Key: vector_region_1.c3, vector_region_1.c5
    ->  Sort
-         Sort Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
-         ->  Finalize HashAggregate
-               Group Key: unsortable_col1, unsortable_col2, (GROUPINGSET_ID())
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (GROUPINGSET_ID())
-                     ->  Partial MixedAggregate
-                           Hash Key: unsortable_col1
-                           Hash Key: unsortable_col2
-                           Group Key: ()
-                           ->  Seq Scan on gstest5
+         Sort Key: vector_region_1.c3, vector_region_1.c5
+         ->  Custom Scan (VectorRegion)
+               ->  Finalize HashAggregate
+                     Group Key: vector_region.c1, vector_region.c2, vector_region.c5
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c5
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Partial MixedAggregate
+                                       Hash Key: gstest5.unsortable_col1
+                                       Hash Key: gstest5.unsortable_col2
+                                       Group Key: ()
+                                       ->  Seq Scan on gstest5
  Optimizer: Postgres query optimizer
-(14 rows)
+(16 rows)
 
 -- empty input: first is 0 rows, second 1, third 3 etc.
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
@@ -1520,25 +1533,28 @@ select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a)
 
 explain (costs off)
   select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
          ->  Append
-               ->  GroupAggregate
-                     Group Key: share0_ref2.a
-                     ->  Sort
-                           Sort Key: share0_ref2.a
-                           ->  Shared Scan (share slice:id 1:0)
-               ->  GroupAggregate
-                     Group Key: share0_ref3.a, share0_ref3.b
-                     ->  Sort
-                           Sort Key: share0_ref3.a, share0_ref3.b
-                           ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref2.a
+                           ->  Sort
+                                 Sort Key: share0_ref2.a
+                                 ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref3.a, share0_ref3.b
+                           ->  Sort
+                                 Sort Key: share0_ref3.a, share0_ref3.b
+                                 ->  Shared Scan (share slice:id 1:0)
  Optimizer: GPORCA
-(16 rows)
+(19 rows)
 
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),());
  a | b | sum | count 
@@ -1561,7 +1577,8 @@ explain (costs off)
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
    ->  Append
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
@@ -1575,7 +1592,7 @@ explain (costs off)
                      Sort Key: share0_ref5.a, share0_ref5.b
                      ->  Shared Scan (share slice:id 0:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(18 rows)
 
 select sum(v), count(*) from gstest_empty group by grouping sets ((),(),());
  sum | count 
@@ -1592,7 +1609,8 @@ explain (costs off)
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
    ->  Append
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
@@ -1601,7 +1619,7 @@ explain (costs off)
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(13 rows)
 
 -- check that functionally dependent cols are not nulled
 select a, d, grouping(a,b,c)
@@ -1623,15 +1641,16 @@ explain (costs off)
    group by grouping sets ((a,b), (a,c));
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                QUERY PLAN                
-------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  HashAggregate
-         Hash Key: a, b
-         Hash Key: a, c
-         ->  Seq Scan on gstest3
+         Hash Key: vector_region.c1, vector_region.c2
+         Hash Key: vector_region.c1, vector_region.c3
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on gstest3
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 -- simple rescan tests
 select a, b, sum(v.x)
@@ -1746,38 +1765,42 @@ select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
 explain (costs off)
   select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
     from gstest2 group by cube (a,b) order by rsum, a, b;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Sort
-   Sort Key: (sum((sum(share0_ref2.c))) OVER (?)), share0_ref2.a, share0_ref2.b
+   Sort Key: (sum((sum(vector_region_1.c))) OVER (?)), vector_region_1.a, vector_region_1.b
    ->  WindowAgg
-         Order By: share0_ref2.a, share0_ref2.b
+         Order By: vector_region_1.a, vector_region_1.b
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: share0_ref2.a, share0_ref2.b
+               Merge Key: vector_region_1.a, vector_region_1.b
                ->  Sort
-                     Sort Key: share0_ref2.a, share0_ref2.b
+                     Sort Key: vector_region_1.a, vector_region_1.b
                      ->  Sequence
                            ->  Shared Scan (share slice:id 1:0)
-                                 ->  Seq Scan on gstest2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on gstest2
                            ->  Append
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref2.a, share0_ref2.b
-                                       ->  Sort
-                                             Sort Key: share0_ref2.a, share0_ref2.b
-                                             ->  Shared Scan (share slice:id 1:0)
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref3.b
-                                       ->  Sort
-                                             Sort Key: share0_ref3.b
-                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                   Hash Key: share0_ref3.b
-                                                   ->  Result
-                                                         ->  Shared Scan (share slice:id 2:0)
-                                 ->  GroupAggregate
-                                       Group Key: share0_ref4.a
-                                       ->  Sort
-                                             Sort Key: share0_ref4.a
-                                             ->  Shared Scan (share slice:id 1:0)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  GroupAggregate
+                                             Group Key: share0_ref2.a, share0_ref2.b
+                                             ->  Sort
+                                                   Sort Key: share0_ref2.a, share0_ref2.b
+                                                   ->  Shared Scan (share slice:id 1:0)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  GroupAggregate
+                                             Group Key: share0_ref3.b
+                                             ->  Sort
+                                                   Sort Key: share0_ref3.b
+                                                   ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                         Hash Key: share0_ref3.b
+                                                         ->  Result
+                                                               ->  Shared Scan (share slice:id 2:0)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  GroupAggregate
+                                             Group Key: share0_ref4.a
+                                             ->  Sort
+                                                   Sort Key: share0_ref4.a
+                                                   ->  Shared Scan (share slice:id 1:0)
                                  ->  Result
                                        ->  Redistribute Motion 1:3  (slice3)
                                              ->  Finalize Aggregate
@@ -1785,7 +1808,7 @@ explain (costs off)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 4:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(37 rows)
+(41 rows)
 
 select a, b, sum(v.x)
   from (values (1),(2)) v(x), gstest_data(v.x)
@@ -1835,8 +1858,8 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 BEGIN;
 SET LOCAL enable_hashagg = false;
 EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: (NULL::integer), (NULL::integer)
    ->  Sort
@@ -1844,29 +1867,32 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on gstest3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
                                  ->  Aggregate
                                        ->  Gather Motion 3:1  (slice4; segments: 3)
                                              ->  Shared Scan (share slice:id 4:0)
-                     ->  GroupAggregate
-                           Group Key: share0_ref3.b
-                           ->  Sort
-                                 Sort Key: share0_ref3.b
-                                 ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                       Hash Key: share0_ref3.b
-                                       ->  Shared Scan (share slice:id 5:0)
-                     ->  GroupAggregate
-                           Group Key: share0_ref4.a
-                           ->  Sort
-                                 Sort Key: share0_ref4.a
-                                 ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                       Hash Key: share0_ref4.a
-                                       ->  Shared Scan (share slice:id 6:0)
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: share0_ref3.b
+                                 ->  Sort
+                                       Sort Key: share0_ref3.b
+                                       ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                             Hash Key: share0_ref3.b
+                                             ->  Shared Scan (share slice:id 5:0)
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: share0_ref4.a
+                                 ->  Sort
+                                       Sort Key: share0_ref4.a
+                                       ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                             Hash Key: share0_ref4.a
+                                             ->  Shared Scan (share slice:id 6:0)
  Optimizer: GPORCA
-(29 rows)
+(32 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -1880,8 +1906,8 @@ SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,(
 
 SET LOCAL enable_seqscan = false;
 EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: (NULL::integer), (NULL::integer)
    ->  Sort
@@ -1889,29 +1915,32 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on gstest3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
                                  ->  Aggregate
                                        ->  Gather Motion 3:1  (slice4; segments: 3)
                                              ->  Shared Scan (share slice:id 4:0)
-                     ->  GroupAggregate
-                           Group Key: share0_ref3.b
-                           ->  Sort
-                                 Sort Key: share0_ref3.b
-                                 ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                       Hash Key: share0_ref3.b
-                                       ->  Shared Scan (share slice:id 5:0)
-                     ->  GroupAggregate
-                           Group Key: share0_ref4.a
-                           ->  Sort
-                                 Sort Key: share0_ref4.a
-                                 ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                       Hash Key: share0_ref4.a
-                                       ->  Shared Scan (share slice:id 6:0)
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: share0_ref3.b
+                                 ->  Sort
+                                       Sort Key: share0_ref3.b
+                                       ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                             Hash Key: share0_ref3.b
+                                             ->  Shared Scan (share slice:id 5:0)
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: share0_ref4.a
+                                 ->  Sort
+                                       Sort Key: share0_ref4.a
+                                       ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                             Hash Key: share0_ref4.a
+                                             ->  Shared Scan (share slice:id 6:0)
  Optimizer: GPORCA
-(29 rows)
+(32 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -2066,59 +2095,72 @@ explain (costs off)
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,twothousand,thousand,hundred,ten,four,two);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref2.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: share0_ref2.two
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref2.two
-                                 ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref3.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: share0_ref3.four
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref3.four
-                                 ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref4.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: share0_ref4.ten
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref4.ten
-                                 ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref5.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: share0_ref5.hundred
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref5.hundred
-                                 ->  Shared Scan (share slice:id 5:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref6.thousand
-                     ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                           Hash Key: share0_ref6.thousand
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref6.thousand
-                                 ->  Shared Scan (share slice:id 6:0)
-               ->  HashAggregate
-                     Group Key: share0_ref7.twothousand
-                     ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                           Hash Key: share0_ref7.twothousand
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 7:0)
-               ->  HashAggregate
-                     Group Key: share0_ref8.unique1
-                     ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_1.two
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region_1.two
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref2.two
+                                             ->  Shared Scan (share slice:id 2:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_3.four
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: vector_region_3.four
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref3.four
+                                             ->  Shared Scan (share slice:id 3:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_5.ten
+                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                 Hash Key: vector_region_5.ten
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref4.ten
+                                             ->  Shared Scan (share slice:id 4:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_7.hundred
+                           ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                 Hash Key: vector_region_7.hundred
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref5.hundred
+                                             ->  Shared Scan (share slice:id 5:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_9.thousand
+                           ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                 Hash Key: vector_region_9.thousand
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref6.thousand
+                                             ->  Shared Scan (share slice:id 6:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref7.twothousand
+                           ->  Redistribute Motion 3:3  (slice7; segments: 3)
+                                 Hash Key: share0_ref7.twothousand
+                                 ->  Result
+                                       ->  Shared Scan (share slice:id 7:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref8.unique1
+                           ->  Shared Scan (share slice:id 1:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(50 rows)
+(63 rows)
 
 explain (costs off)
   select unique1,
@@ -2126,46 +2168,56 @@ explain (costs off)
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,hundred,ten,four,two);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref2.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: share0_ref2.two
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref2.two
-                                 ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref3.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: share0_ref3.four
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref3.four
-                                 ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref4.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: share0_ref4.ten
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref4.ten
-                                 ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref5.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: share0_ref5.hundred
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref5.hundred
-                                 ->  Shared Scan (share slice:id 5:0)
-               ->  HashAggregate
-                     Group Key: share0_ref6.unique1
-                     ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_1.two
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region_1.two
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref2.two
+                                             ->  Shared Scan (share slice:id 2:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_3.four
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: vector_region_3.four
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref3.four
+                                             ->  Shared Scan (share slice:id 3:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_5.ten
+                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                 Hash Key: vector_region_5.ten
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref4.ten
+                                             ->  Shared Scan (share slice:id 4:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_7.hundred
+                           ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                 Hash Key: vector_region_7.hundred
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref5.hundred
+                                             ->  Shared Scan (share slice:id 5:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref6.unique1
+                           ->  Shared Scan (share slice:id 1:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(37 rows)
+(47 rows)
 
 set work_mem = '384kB';
 explain (costs off)
@@ -2174,59 +2226,72 @@ explain (costs off)
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,twothousand,thousand,hundred,ten,four,two);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref2.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: share0_ref2.two
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref2.two
-                                 ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref3.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: share0_ref3.four
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref3.four
-                                 ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref4.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: share0_ref4.ten
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref4.ten
-                                 ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref5.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: share0_ref5.hundred
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref5.hundred
-                                 ->  Shared Scan (share slice:id 5:0)
-               ->  Finalize HashAggregate
-                     Group Key: share0_ref6.thousand
-                     ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                           Hash Key: share0_ref6.thousand
-                           ->  Streaming Partial HashAggregate
-                                 Group Key: share0_ref6.thousand
-                                 ->  Shared Scan (share slice:id 6:0)
-               ->  HashAggregate
-                     Group Key: share0_ref7.twothousand
-                     ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                           Hash Key: share0_ref7.twothousand
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 7:0)
-               ->  HashAggregate
-                     Group Key: share0_ref8.unique1
-                     ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_1.two
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region_1.two
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref2.two
+                                             ->  Shared Scan (share slice:id 2:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_3.four
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: vector_region_3.four
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref3.four
+                                             ->  Shared Scan (share slice:id 3:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_5.ten
+                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                 Hash Key: vector_region_5.ten
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref4.ten
+                                             ->  Shared Scan (share slice:id 4:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_7.hundred
+                           ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                 Hash Key: vector_region_7.hundred
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref5.hundred
+                                             ->  Shared Scan (share slice:id 5:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Finalize HashAggregate
+                           Group Key: vector_region_9.thousand
+                           ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                 Hash Key: vector_region_9.thousand
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming Partial HashAggregate
+                                             Group Key: share0_ref6.thousand
+                                             ->  Shared Scan (share slice:id 6:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref7.twothousand
+                           ->  Redistribute Motion 3:3  (slice7; segments: 3)
+                                 Hash Key: share0_ref7.twothousand
+                                 ->  Result
+                                       ->  Shared Scan (share slice:id 7:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: share0_ref8.unique1
+                           ->  Shared Scan (share slice:id 1:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(50 rows)
+(63 rows)
 
 -- check collation-sensitive matching between grouping expressions
 -- (similar to a check for aggregates, but there are additional code
@@ -2262,8 +2327,8 @@ explain (costs off)
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by cube(v1);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with outer references
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  MixedAggregate
    Hash Key: $2
    Group Key: ()
@@ -2288,8 +2353,8 @@ explain (costs off)
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with outer references
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  GroupAggregate
    Group Key: $2
    InitPlan 1 (returns $1)
@@ -2334,20 +2399,21 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Sort
-   Sort Key: "*VALUES*".column1, bug_16784.i, bug_16784.j
+   Sort Key: "*VALUES*".column1, vector_region.c1, vector_region.c2
    ->  Nested Loop
          ->  Values Scan on "*VALUES*"
          ->  Materialize
                ->  MixedAggregate
-                     Hash Key: bug_16784.i, bug_16784.j
-                     Hash Key: bug_16784.i
-                     Hash Key: bug_16784.j
+                     Hash Key: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     Hash Key: vector_region.c2
                      Group Key: ()
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Seq Scan on bug_16784
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on bug_16784
  Optimizer: Postgres query optimizer
-(14 rows)
+(15 rows)
 
 select * from
   (values (1),(2)) v(a),
@@ -2722,12 +2788,12 @@ group by rollup (a,b) order by a;
  a | b | rank 
 ---+---+------
  1 | 1 |    1
- 1 | 4 |    1
  1 |   |    4
  1 | 5 |    1
- 3 |   |    3
- 3 | 1 |    1
+ 1 | 4 |    1
  3 | 2 |    1
+ 3 | 1 |    1
+ 3 |   |    3
    |   |    6
 (8 rows)
 

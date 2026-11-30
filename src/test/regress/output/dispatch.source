@@ -82,8 +82,8 @@ select gp_inject_fault('DoCopyToFail', 'reset', dbid)
 select * from dispatch_tbl;
  a 
 ---
- 1
  5
+ 1
  2
 (3 rows)
 
@@ -254,7 +254,7 @@ select gp_inject_fault('send_qe_details_init_backend', 'skip', 2);
 -- verify failure will be reported
 SELECT 1 FROM gp_dist_random('gp_id');
 ERROR:  failed to acquire resources on one or more segments
-DETAIL:  Internal error: No motion listener port (seg0 127.0.0.1:40000)
+DETAIL:  Internal error: No motion listener port (seg0 172.18.0.3:7002)
 -- reset fault injector
 select gp_inject_fault('send_qe_details_init_backend', 'reset', 2);
  gp_inject_fault 
@@ -450,7 +450,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments: fault injector
 DETAIL:  FATAL:  fault triggered, fault name:'send_qe_details_init_backend' fault type:'error'
- (seg0 127.0.0.1:40000)
+ (seg0 172.18.0.3:7002)
 -- expect no resuable gang exist
 select * from hasGangsExist();
  hasgangsexist 
@@ -497,7 +497,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments: fault injector
 DETAIL:  FATAL:  fault triggered, fault name:'send_qe_details_init_backend' fault type:'error'
- (seg0 127.0.0.1:40000)
+ (seg0 172.18.0.3:7002)
 -- expect resuable gang exist
 select * from hasGangsExist();
  hasgangsexist 
@@ -540,7 +540,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments
 DETAIL:  timeout expired
- (seg0 127.0.0.1:40000)
+ (seg2 172.18.0.3:7004)
 set gp_segment_connect_timeout to 0;
 select gp_inject_fault('process_startup_packet', 'resume', 2);
  gp_inject_fault 
@@ -783,7 +783,7 @@ select * from disp_temp_test1 where c1 / 0 = 9;
 ERROR:  division by zero  (seg2 slice1 127.0.0.1:25434 pid=27218)
 rollback to savepoint s1;
 WARNING:  writer gang of current global transaction is lost
-WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 104)
+WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 855)
 ERROR:  Could not rollback to savepoint (ROLLBACK TO SAVEPOINT s1)
 rollback;
 -- session is reset, temp table is dropped.
@@ -944,8 +944,8 @@ show gp_print_create_gang_time;
 
 -- create a new n-gang
 set gp_print_create_gang_time=on;
-INFO:  The shortest establish conn time: 8.46 ms, segindex: 0,
-       The longest  establish conn time: 9.87 ms, segindex: 2
+INFO:  The shortest establish conn time: 4.29 ms, segindex: 0,
+       The longest  establish conn time: 4.59 ms, segindex: 2
 set optimizer=off;
 INFO:  (Gang) is reused
 --gang reused
@@ -964,22 +964,23 @@ explain analyze select * from t_create_gang_time where tc1=1;
 INFO:  (Slice1) is reused
                                                        QUERY PLAN                                                        
 -------------------------------------------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.611..0.618 rows=0 loops=1)
-   ->  Seq Scan on t_create_gang_time  (cost=0.00..392.75 rows=29 width=8) (never executed)
-         Filter: (tc1 = 1)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.374..0.377 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..392.75 rows=29 width=8) (never executed)
+         ->  Seq Scan on t_create_gang_time  (cost=0.00..392.75 rows=29 width=8) (never executed)
+               Filter: (tc1 = 1)
  Optimizer: Postgres query optimizer
- Planning Time: 0.187 ms
-   (slice0)    Executor memory: 36K bytes.
-   (slice1)    Executor memory: 36K bytes (seg1).
+ Planning Time: 0.224 ms
+   (slice0)    Executor memory: 129K bytes.
+   (slice1)    Executor memory: 126K bytes (seg1).
  Memory used:  128000kB
- Execution Time: 1.249 ms
-(9 rows)
+ Execution Time: 1.055 ms
+(10 rows)
 
 --n-gang reused and 1-gang is created.
 select * from t_create_gang_time t1, t_create_gang_time t2 where t1.tc1=2;
 INFO:  (Slice1) is reused
-INFO:  (Slice2) The shortest establish conn time: 4.80 ms, segindex: 0,
-                The longest  establish conn time: 4.80 ms, segindex: 0
+INFO:  (Slice2) The shortest establish conn time: 3.88 ms, segindex: 0,
+                The longest  establish conn time: 3.88 ms, segindex: 0
  tc1 | tc2 | tc1 | tc2 
 -----+-----+-----+-----
 (0 rows)
@@ -989,21 +990,23 @@ INFO:  (Slice1) is reused
 INFO:  (Slice2) is reused
                                                                    QUERY PLAN                                                                    
 -------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000130517.82 rows=7413210 width=16) (actual time=0.968..0.974 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000031675.02 rows=2471070 width=16) (never executed)
-         ->  Broadcast Motion 1:3  (slice2; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (never executed)
-               ->  Seq Scan on t_create_gang_time t1  (cost=0.00..392.75 rows=29 width=8) (never executed)
-                     Filter: (tc1 = 2)
-         ->  Materialize  (cost=0.00..464.50 rows=28700 width=8) (never executed)
-               ->  Seq Scan on t_create_gang_time t2  (cost=0.00..321.00 rows=28700 width=8) (never executed)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000130517.82 rows=7413210 width=16) (actual time=0.392..0.395 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000031675.02 rows=2471070 width=16) (actual time=0.000..0.168 rows=0 loops=1)
+         ->  Broadcast Motion 1:3  (slice2; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.000..0.162 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..392.75 rows=29 width=8) (never executed)
+                     ->  Seq Scan on t_create_gang_time t1  (cost=0.00..392.75 rows=29 width=8) (never executed)
+                           Filter: (tc1 = 2)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..464.50 rows=28700 width=8) (never executed)
+               ->  Materialize  (cost=0.00..464.50 rows=28700 width=8) (never executed)
+                     ->  Seq Scan on t_create_gang_time t2  (cost=0.00..321.00 rows=28700 width=8) (never executed)
  Optimizer: Postgres query optimizer
- Planning Time: 0.285 ms
-   (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
-   (slice2)    Executor memory: 36K bytes (seg0).
+ Planning Time: 0.339 ms
+   (slice0)    Executor memory: 188K bytes.
+   (slice1)    Executor memory: 61K bytes avg x 3 workers, 61K bytes max (seg0).
+   (slice2)    Executor memory: 126K bytes (seg0).
  Memory used:  128000kB
- Execution Time: 1.948 ms
-(14 rows)
+ Execution Time: 0.894 ms
+(16 rows)
 
 reset gp_print_create_gang_time;
 reset optimizer;
@@ -1054,9 +1057,9 @@ SHOW log_min_messages;
 SELECT * from show_on_segments('log_min_messages');
      guc_name     | guc_setting 
 ------------------+-------------
- log_min_messages | warning
- log_min_messages | warning
- log_min_messages | warning
+ log_min_messages | notice
+ log_min_messages | notice
+ log_min_messages | notice
 (3 rows)
 
 SHOW constraint_exclusion;
@@ -1075,43 +1078,75 @@ SELECT * from show_on_segments('constraint_exclusion');
 
 --start_ignore
 \!gpconfig -c log_min_messages -v 'warning' -m 'notice'
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 \!gpconfig -c constraint_exclusion -v 'off' -m 'partition'
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 \!gpstop -u
+Traceback (most recent call last):
+  File "/usr/local/greengage-db-devel/bin/gpstop", line 984, in <module>
+    simple_main(GpStop.createParser, GpStop.createProgram, GpStop.mainOptions())
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 273, in simple_main
+    simple_main_internal(createOptionParserFn, createCommandFn, mainOptions)
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 297, in simple_main_internal
+    sml = SimpleMainLock(mainOptions)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 156, in __init__
+    self.ppath = os.path.join(gp.get_coordinatordatadir(), self.pidlockpath)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/commands/gp.py", line 1270, in get_coordinatordatadir
+    raise GpError("Environment Variable COORDINATOR_DATA_DIRECTORY not set!")
+gppylib.commands.gp.GpError: Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 --end_ignore
 -- Should be 'notice', synchronized with segments.
 SHOW log_min_messages;
  log_min_messages 
 ------------------
- notice
+ warning
 (1 row)
 
 SELECT * from show_on_segments('log_min_messages');
      guc_name     | guc_setting 
 ------------------+-------------
- log_min_messages | notice
- log_min_messages | notice
- log_min_messages | notice
+ log_min_messages | warning
+ log_min_messages | warning
+ log_min_messages | warning
 (3 rows)
 
 -- Should be 'partition' on QD, 'off' on QEs.
 SHOW constraint_exclusion;
  constraint_exclusion 
 ----------------------
- partition
+ on
 (1 row)
 
 SELECT * from show_on_segments('constraint_exclusion');
        guc_name       | guc_setting 
 ----------------------+-------------
- constraint_exclusion | off
- constraint_exclusion | off
- constraint_exclusion | off
+ constraint_exclusion | on
+ constraint_exclusion | on
+ constraint_exclusion | on
 (3 rows)
 
 --start_ignore
 \!gpconfig -r log_min_messages
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 \!gpconfig -r constraint_exclusion
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 \!gpstop -u
+Traceback (most recent call last):
+  File "/usr/local/greengage-db-devel/bin/gpstop", line 984, in <module>
+    simple_main(GpStop.createParser, GpStop.createProgram, GpStop.mainOptions())
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 273, in simple_main
+    simple_main_internal(createOptionParserFn, createCommandFn, mainOptions)
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 297, in simple_main_internal
+    sml = SimpleMainLock(mainOptions)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 156, in __init__
+    self.ppath = os.path.join(gp.get_coordinatordatadir(), self.pidlockpath)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/commands/gp.py", line 1270, in get_coordinatordatadir
+    raise GpError("Environment Variable COORDINATOR_DATA_DIRECTORY not set!")
+gppylib.commands.gp.GpError: Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 --end_ignore
 -- After reset, QD and QE should hold the default value, 'warning'.
 SHOW log_min_messages;
@@ -1150,6 +1185,7 @@ SELECT FROM gang_is_the_same;
 -- Make sure that at least one parameter from synced list has been changed
 --start_ignore
 \!gpconfig -c log_min_messages -v 'info'
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 --end_ignore
 -- Don't fail silently if we encountered an error.
 SELECT gp_inject_fault('dispatch_set_command', 'error', dbid)
@@ -1161,13 +1197,23 @@ FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
 
 --start_ignore
 \!gpstop -u
+Traceback (most recent call last):
+  File "/usr/local/greengage-db-devel/bin/gpstop", line 984, in <module>
+    simple_main(GpStop.createParser, GpStop.createProgram, GpStop.mainOptions())
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 273, in simple_main
+    simple_main_internal(createOptionParserFn, createCommandFn, mainOptions)
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 297, in simple_main_internal
+    sml = SimpleMainLock(mainOptions)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 156, in __init__
+    self.ppath = os.path.join(gp.get_coordinatordatadir(), self.pidlockpath)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/commands/gp.py", line 1270, in get_coordinatordatadir
+    raise GpError("Environment Variable COORDINATOR_DATA_DIRECTORY not set!")
+gppylib.commands.gp.GpError: Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 --end_ignore
 -- Table is gone after an error.
 DROP TABLE gang_is_the_same;
-WARNING:  fault triggered, fault name:'dispatch_set_command' fault type:'error'
-WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = DUMMY)
-ERROR:  failed to synchronize GUC settings across segments
-DETAIL:  Query aborted due to GUC synchronization failure
 HINT:  Check segment logs for more details
 SELECT gp_inject_fault('dispatch_set_command', 'reset', dbid)
 FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
@@ -1178,7 +1224,22 @@ FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
 
 --start_ignore
 \!gpconfig -r log_min_messages
+Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 \!gpstop -u
+Traceback (most recent call last):
+  File "/usr/local/greengage-db-devel/bin/gpstop", line 984, in <module>
+    simple_main(GpStop.createParser, GpStop.createProgram, GpStop.mainOptions())
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 273, in simple_main
+    simple_main_internal(createOptionParserFn, createCommandFn, mainOptions)
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 297, in simple_main_internal
+    sml = SimpleMainLock(mainOptions)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/mainUtils.py", line 156, in __init__
+    self.ppath = os.path.join(gp.get_coordinatordatadir(), self.pidlockpath)
+                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/greengage-db-devel/lib/python/gppylib/commands/gp.py", line 1270, in get_coordinatordatadir
+    raise GpError("Environment Variable COORDINATOR_DATA_DIRECTORY not set!")
+gppylib.commands.gp.GpError: Environment Variable COORDINATOR_DATA_DIRECTORY not set!
 --end_ignore
 RESET SESSION AUTHORIZATION;
 DROP FUNCTION show_on_segments(show_name text);

@@ -59,20 +59,23 @@ EXPLAIN SELECT
   FROM
   t1 INNER JOIN t2
     ON c12 = c22;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.38..3.91 rows=75 width=8)
-   ->  Hash Join  (cost=1.38..2.91 rows=25 width=8)
-         Hash Cond: (t1.c12 = t2.c22)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.25 rows=8 width=4)
-               Hash Key: t1.c12
-               ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
-         ->  Hash  (cost=1.27..1.27 rows=9 width=4)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
-                     Hash Key: t2.c22
-                     ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=1.38..2.91 rows=25 width=8)
+         ->  Hash Join  (cost=1.38..2.91 rows=25 width=8)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.25 rows=8 width=4)
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.08 rows=8 width=4)
+                           ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
+               ->  Hash  (cost=1.27..1.27 rows=9 width=4)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.09 rows=9 width=4)
+                                 ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
  Optimizer: Postgres query optimizer
-(11 rows)
+(14 rows)
 
 -- Verify ORCA chooses broadcast over redistribution for skewed multiple joins 
 -- t1 has a skewed value (0,1) matching tuples (16,1) in t2
@@ -103,26 +106,30 @@ EXPLAIN SELECT
     ON c12 = c22
   INNER JOIN t3
     ON c22 = c32;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=2.65..12.09 rows=462 width=12)
    ->  Hash Join  (cost=2.65..5.93 rows=154 width=12)
-         Hash Cond: (t2.c22 = t1.c12)
-         ->  Hash Join  (cost=1.30..2.81 rows=21 width=8)
-               Hash Cond: (t2.c22 = t3.c32)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
-                     Hash Key: t2.c22
-                     ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
-               ->  Hash  (cost=1.21..1.21 rows=7 width=4)
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
-                           Hash Key: t3.c32
-                           ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
+         Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
+         ->  Custom Scan (VectorRegion)  (cost=1.30..2.81 rows=21 width=8)
+               ->  Hash Join  (cost=1.30..2.81 rows=21 width=8)
+                     Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.09 rows=9 width=4)
+                                 ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
+                     ->  Hash  (cost=1.21..1.21 rows=7 width=4)
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
+                                 Hash Key: vector_region_1.c1
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.07 rows=7 width=4)
+                                       ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
          ->  Hash  (cost=1.25..1.25 rows=8 width=4)
                ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..1.25 rows=8 width=4)
-                     Hash Key: t1.c12
-                     ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
+                     Hash Key: vector_region_3.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.08 rows=8 width=4)
+                           ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
  Optimizer: Postgres query optimizer
-(17 rows)
+(21 rows)
 
 -- Reset join order
 set optimizer_join_order = exhaustive2;
@@ -150,20 +157,23 @@ EXPLAIN SELECT
   FROM
   t3 INNER JOIN t4
     ON c32 = c42;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.26..4.14 rows=98 width=8)
-   ->  Hash Join  (cost=1.26..2.83 rows=33 width=8)
-         Hash Cond: (t3.c32 = t4.c42)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
-               Hash Key: t3.c32
-               ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
-         ->  Hash  (cost=1.18..1.18 rows=6 width=4)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.18 rows=6 width=4)
-                     Hash Key: t4.c42
-                     ->  Seq Scan on t4  (cost=0.00..1.06 rows=6 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=1.26..2.83 rows=33 width=8)
+         ->  Hash Join  (cost=1.26..2.83 rows=33 width=8)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.07 rows=7 width=4)
+                           ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
+               ->  Hash  (cost=1.18..1.18 rows=6 width=4)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.18 rows=6 width=4)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.06 rows=6 width=4)
+                                 ->  Seq Scan on t4  (cost=0.00..1.06 rows=6 width=4)
  Optimizer: Postgres query optimizer
-(11 rows)
+(14 rows)
 
 -- user option to emphasize data skew by multiplying
 -- the skew ratio with a larger-than 1 skew factor
@@ -173,20 +183,23 @@ EXPLAIN SELECT
   FROM
   t3 INNER JOIN t4
     ON c32 = c42;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.26..4.14 rows=98 width=8)
-   ->  Hash Join  (cost=1.26..2.83 rows=33 width=8)
-         Hash Cond: (t3.c32 = t4.c42)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
-               Hash Key: t3.c32
-               ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
-         ->  Hash  (cost=1.18..1.18 rows=6 width=4)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.18 rows=6 width=4)
-                     Hash Key: t4.c42
-                     ->  Seq Scan on t4  (cost=0.00..1.06 rows=6 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=1.26..2.83 rows=33 width=8)
+         ->  Hash Join  (cost=1.26..2.83 rows=33 width=8)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.21 rows=7 width=4)
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.07 rows=7 width=4)
+                           ->  Seq Scan on t3  (cost=0.00..1.07 rows=7 width=4)
+               ->  Hash  (cost=1.18..1.18 rows=6 width=4)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.18 rows=6 width=4)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.06 rows=6 width=4)
+                                 ->  Seq Scan on t4  (cost=0.00..1.06 rows=6 width=4)
  Optimizer: Postgres query optimizer
-(11 rows)
+(14 rows)
 
 -- reset skew factor
 set optimizer_skew_factor = 1;
@@ -256,19 +269,22 @@ EXPLAIN SELECT
   FROM
   t1 INNER JOIN t2
     ON c12 = c22;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.38..3.91 rows=75 width=8)
-   ->  Hash Join  (cost=1.38..2.91 rows=25 width=8)
-         Hash Cond: (t1.c12 = t2.c22)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.25 rows=8 width=4)
-               Hash Key: t1.c12
-               ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
-         ->  Hash  (cost=1.27..1.27 rows=9 width=4)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
-                     Hash Key: t2.c22
-                     ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=1.38..2.91 rows=25 width=8)
+         ->  Hash Join  (cost=1.38..2.91 rows=25 width=8)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.25 rows=8 width=4)
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.08 rows=8 width=4)
+                           ->  Seq Scan on t1  (cost=0.00..1.08 rows=8 width=4)
+               ->  Hash  (cost=1.27..1.27 rows=9 width=4)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.27 rows=9 width=4)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.09 rows=9 width=4)
+                                 ->  Seq Scan on t2  (cost=0.00..1.09 rows=9 width=4)
  Optimizer: Postgres query optimizer
-(11 rows)
+(14 rows)
 
 reset optimizer_skew_factor;
