@@ -2436,7 +2436,6 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 {
 	VectorBatch  *batch_out;
 	TupleTableSlot *slot;
-	MemoryContext oldcontext;
 	int			n;
 
 	if (!state->agg_out_batch)
@@ -2475,7 +2474,14 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 		return false;
 
 	VectorBatchReset(batch_out);
-	oldcontext = MemoryContextSwitchTo(batch_out->varlena_context);
+	/*
+	 * VectorAggNext must run in the caller's long-lived context, not the
+	 * batch's varlena context: the aggregate's retrieval state (the result
+	 * slot's minimal tuple, the spill batch bookkeeping) spans output
+	 * batches, while varlena_context is reset by the next VectorBatchReset.
+	 * The batch datums are copied into the batch explicitly by
+	 * VectorBatchCopyDatumInContext below.
+	 */
 	for (n = 0; n < batch_out->capacity; n++)
 	{
 		slot = VectorAggNext(state->vagg);
@@ -2496,7 +2502,6 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 			VectorBatchSetValue(batch_out, col, n, value, isnull);
 		}
 	}
-	MemoryContextSwitchTo(oldcontext);
 
 	if (n == 0)
 		return false;

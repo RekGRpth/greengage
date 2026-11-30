@@ -2856,7 +2856,19 @@ agg_refill_hash_table(AggState *aggstate)
 
 		CHECK_FOR_INTERRUPTS();
 
-		tuple = hashagg_batch_read(batch, &hash);
+		/*
+		 * The slot keeps the tuple until the next store, which may happen
+		 * after the caller's context has been reset (the vectorized batch
+		 * retrieval pulls the aggregate from contexts that live for one
+		 * output batch only), so read the tuple in the per-query context.
+		 */
+		{
+			MemoryContext oldcontext =
+				MemoryContextSwitchTo(aggstate->ss.ps.state->es_query_cxt);
+
+			tuple = hashagg_batch_read(batch, &hash);
+			MemoryContextSwitchTo(oldcontext);
+		}
 		if (tuple == NULL)
 			break;
 
@@ -3404,9 +3416,18 @@ hashagg_spill_finish(AggState *aggstate, HashAggSpill *spill, int setno)
 {
 	int i;
 	int used_bits = 32 - spill->shift;
+	MemoryContext oldcontext;
 
 	if (spill->npartitions == 0)
 		return;	/* didn't spill */
+
+	/*
+	 * The batch bookkeeping must outlive the caller's context: the
+	 * vectorized retrieval drives agg_retrieve_hash_table with a batch
+	 * output context current, which is reset between output batches -
+	 * cells allocated there leave hash_batches pointing at freed memory.
+	 */
+	oldcontext = MemoryContextSwitchTo(aggstate->ss.ps.state->es_query_cxt);
 
 	for (i = 0; i < spill->npartitions; i++)
 	{
@@ -3432,6 +3453,8 @@ hashagg_spill_finish(AggState *aggstate, HashAggSpill *spill, int setno)
 		aggstate->hash_batches = lcons(new_batch, aggstate->hash_batches);
 		aggstate->hash_batches_used++;
 	}
+
+	MemoryContextSwitchTo(oldcontext);
 
 	pfree(spill->ntuples);
 	pfree(spill->hll_card);
@@ -5543,7 +5566,21 @@ VectorAggRetrieveGroup(AggState *aggstate, int currentSet)
 TupleTableSlot *
 VectorAggRetrieveHashed(AggState *aggstate)
 {
-	return agg_retrieve_hash_table(aggstate);
+	TupleTableSlot *result;
+	MemoryContext oldcontext;
+
+	/*
+	 * The vectorized caller pulls groups from contexts that live for one
+	 * output batch only, while the retrieval keeps state across pulls
+	 * (the spill read slot's tuple, the batch bookkeeping).  Run the
+	 * whole retrieval in the per-query context; the caller copies the
+	 * returned group into its batch explicitly, and the per-group work
+	 * still recycles through tmpcontext inside the retrieval loop.
+	 */
+	oldcontext = MemoryContextSwitchTo(aggstate->ss.ps.state->es_query_cxt);
+	result = agg_retrieve_hash_table(aggstate);
+	MemoryContextSwitchTo(oldcontext);
+	return result;
 }
 
 /*
