@@ -536,6 +536,16 @@ region_subplan_walk_plan(Plan *plan, RegionSubplanContext *ctx)
 	if (plan->targetlist != NIL)
 		region_subplan_walk_expr_list(plan->targetlist, ctx);
 
+	/*
+	 * JOIN/ON conditions live in Join->joinqual, not plan.qual: a
+	 * correlated SubPlan in the join filter of a planner-made join is
+	 * invisible to the plan.qual walk above (the ORCA translator puts
+	 * the same filter into plan.qual, which is why only planner shapes
+	 * slipped through).
+	 */
+	if (IsA(plan, HashJoin) || IsA(plan, NestLoop) || IsA(plan, MergeJoin))
+		region_subplan_walk_expr_list(((Join *) plan)->joinqual, ctx);
+
 	region_subplan_walk_plan(plan->lefttree, ctx);
 	region_subplan_walk_plan(plan->righttree, ctx);
 }
