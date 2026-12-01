@@ -2028,3 +2028,48 @@ SELECT count(distinct b) FROM vector_dqa
   HAVING count(distinct a) FILTER (WHERE a > 15) > 1;
 RESET gp_vectorized_execution;
 DROP TABLE vector_dqa;
+-- ---- Partitionwise distinct aggregate over reordered partitions ----
+-- build_var_map sized its column map by the Append's targetlist but
+-- filled it by the first child's, writing past the allocation for
+-- partition hierarchies whose children carry longer targetlists (the
+-- write-past-chunk canaries and the wrong results across the
+-- force-mode suite).  The hierarchy mirrors the shape: a two-level
+-- partition tree whose subpartitions reorder the columns.
+CREATE TABLE vector_pagg (a int, b int, c text) PARTITION BY RANGE(a);
+CREATE TABLE vector_pagg_p1 PARTITION OF vector_pagg FOR VALUES FROM (0) TO (10);
+CREATE TABLE vector_pagg_p2 PARTITION OF vector_pagg FOR VALUES FROM (10) TO (20) PARTITION BY LIST (c);
+CREATE TABLE vector_pagg_p2_s1 PARTITION OF vector_pagg_p2 FOR VALUES IN ('0000', '0001');
+CREATE TABLE vector_pagg_p2_s2 PARTITION OF vector_pagg_p2 FOR VALUES IN ('0002', '0003');
+CREATE TABLE vector_pagg_p3(b int, c text, a int) PARTITION BY RANGE (b);
+ALTER TABLE vector_pagg_p3 SET DISTRIBUTED BY (a);
+CREATE TABLE vector_pagg_p3_s1(c text, a int, b int);
+ALTER TABLE vector_pagg_p3_s1 SET DISTRIBUTED BY (a);
+CREATE TABLE vector_pagg_p3_s2 PARTITION OF vector_pagg_p3 FOR VALUES FROM (5) TO (10);
+ALTER TABLE vector_pagg_p3 ATTACH PARTITION vector_pagg_p3_s1 FOR VALUES FROM (0) TO (5);
+ALTER TABLE vector_pagg ATTACH PARTITION vector_pagg_p3 FOR VALUES FROM (20) TO (30);
+INSERT INTO vector_pagg SELECT i % 30, i % 10, to_char(i % 4, 'FM0000') FROM generate_series(0, 29999) i;
+ANALYZE vector_pagg;
+SET enable_partitionwise_aggregate TO true;
+SET enable_hashagg TO false;
+SET gp_vectorized_execution = force;
+SELECT a, sum(b), array_agg(distinct c), count(*) FROM vector_pagg
+  GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
+RESET enable_hashagg;
+RESET enable_partitionwise_aggregate;
+RESET gp_vectorized_execution;
+DROP TABLE vector_pagg;
+-- ---- UNION branch with swapped projection over the same layout ----
+-- The shared-batch shortcut for Append children compared only the
+-- relations' physical descriptors, so a UNION branch projecting (b, a)
+-- over the same (a, b) layout was read positionally and its columns
+-- came out transposed.  Divergent targetlists take the remap path now.
+CREATE TABLE vector_uswap1 (a int, b int);
+CREATE TABLE vector_uswap2 (a int, b int);
+INSERT INTO vector_uswap1 SELECT i, i % 2 FROM generate_series(1, 10) i;
+INSERT INTO vector_uswap2 SELECT i % 2, i FROM generate_series(1, 10) i;
+SET gp_vectorized_execution = force;
+SELECT * FROM (SELECT a, b FROM vector_uswap1 UNION SELECT b, a FROM vector_uswap2) s(a, b)
+  WHERE a > b ORDER BY a;
+RESET gp_vectorized_execution;
+DROP TABLE vector_uswap1;
+DROP TABLE vector_uswap2;

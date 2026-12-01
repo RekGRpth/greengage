@@ -552,9 +552,39 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 				elog(ERROR, "vector append child is not a SeqScan");
 			if (!RelationIsAoCols(childrel))
 				needs_row_reader = true;
-			if (equalTupleDescs(RelationGetDescr(firstrel),
-								RelationGetDescr(childrel), false))
 			{
+				/*
+				 * Equal physical layouts share the batch only when the
+				 * children's scan targetlists also agree column by column:
+				 * a UNION branch projecting (b, a) over the same (a, b)
+				 * relation must be remapped, not read positionally.
+				 */
+				bool		tlist_same =
+					list_length(firstplan->plan.targetlist) ==
+					list_length(childplan->plan.targetlist);
+				ListCell   *tflc,
+						   *tslc;
+
+				if (tlist_same)
+					forboth(tflc, firstplan->plan.targetlist,
+							tslc, childplan->plan.targetlist)
+					{
+						TargetEntry *fte = (TargetEntry *) lfirst(tflc);
+						TargetEntry *ste = (TargetEntry *) lfirst(tslc);
+
+						if (!IsA(fte->expr, Var) || !IsA(ste->expr, Var) ||
+							((Var *) fte->expr)->varattno !=
+							((Var *) ste->expr)->varattno)
+						{
+							tlist_same = false;
+							break;
+						}
+					}
+
+				if (tlist_same &&
+					equalTupleDescs(RelationGetDescr(firstrel),
+									RelationGetDescr(childrel), false))
+				{
 				/*
 				 * Identical layout: shared batch.  A non-AO child still
 				 * gets its own row-reader deform set so it does not pay
@@ -581,6 +611,7 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 					state->append_read_attrs[i] = read_attrs;
 				}
 				continue;
+				}
 			}
 
 			remap = MemoryContextAllocZero(estate->es_query_cxt,

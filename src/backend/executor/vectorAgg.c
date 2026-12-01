@@ -248,6 +248,13 @@ build_var_map(Agg *agg, MemoryContext context, VectorExprVarMap *vars)
 			var = (Var *) te->expr;
 			if (var->varattno <= 0 || var->varlevelsup != 0)
 				return false;
+			/*
+			 * The map is sized by the Append's output width; a child whose
+			 * targetlist is longer (partitioned shapes with per-partition
+			 * column lists) must not write past it.
+			 */
+			if (col >= vars->outer_ncols)
+				return false;
 			vars->outer_attnos[col++] = var->varattno;
 		}
 		return true;
