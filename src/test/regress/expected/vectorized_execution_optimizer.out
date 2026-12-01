@@ -5384,3 +5384,57 @@ SELECT count(*) FROM (
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_xshare;
+-- ---- Vector bulk read of an all-NULL AOCS data block ----
+-- A block whose rows are all NULL for a by-value column carries no
+-- physical datum items at all (datum_beginp == datum_afterp), and the
+-- bulk scan path asserted on the datump bounds although nothing was
+-- wrong (aocsam.c).  ADD COLUMN without a rewrite leaves the old rows
+-- without physical data for the new column; the deletes and the vacuum
+-- then leave blocks in exactly that shape.
+CREATE TABLE vector_aocs_nullblk (a int)
+  WITH (appendonly=true, orientation=column);
+INSERT INTO vector_aocs_nullblk SELECT generate_series(1, 10);
+ALTER TABLE vector_aocs_nullblk ADD COLUMN b int DEFAULT 10;
+ALTER TABLE vector_aocs_nullblk ADD COLUMN c int;
+INSERT INTO vector_aocs_nullblk VALUES (NULL, NULL, NULL);
+DELETE FROM vector_aocs_nullblk WHERE a IS NOT NULL;
+SET gp_vectorized_execution = force;
+SELECT count(*) FROM vector_aocs_nullblk;
+ count 
+-------
+     1
+(1 row)
+
+SELECT count(b), count(c) FROM vector_aocs_nullblk;
+ count | count 
+-------+-------
+     0 |     0
+(1 row)
+
+DELETE FROM vector_aocs_nullblk;
+SELECT count(*) FROM vector_aocs_nullblk;
+ count 
+-------
+     0
+(1 row)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_aocs_nullblk;
+-- ---- Multi-stage distinct aggregate over a vectorized subtree ----
+-- TupleSplit matches its child's output by ressortgroupref; the region
+-- wrap dropped the marker from the pass-through entries and the
+-- executor failed with "ORDER/GROUP BY expression not found in
+-- targetlist" (tlist.c).  The ORCA fallback plans this FILTER query
+-- with the postgres planner's multi-stage distinct-aggregate path.
+CREATE TABLE vector_dqa (a int, b int);
+INSERT INTO vector_dqa SELECT i, i % 10 FROM generate_series(1, 100) i;
+SET gp_vectorized_execution = force;
+SELECT count(distinct b) FROM vector_dqa
+  HAVING count(distinct a) FILTER (WHERE a > 15) > 1;
+ count 
+-------
+    10
+(1 row)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_dqa;

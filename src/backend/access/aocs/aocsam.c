@@ -2069,8 +2069,15 @@ aocs_getnext_batch_bulk(AOCSScanDesc scan, VectorBatch *batch,
 			dsr->datump = src + (phys - 1) * datumlen;
 
 		Assert(dsr->nth < dsr->logical_row_count);
-		Assert(dsr->datump >= dsr->datum_beginp &&
-			   dsr->datump < dsr->datum_afterp);
+		/*
+		 * A block whose rows are all NULL has no physical items at all
+		 * (datum_beginp == datum_afterp): nothing was consumed, datump
+		 * stays pre-positioned, and the bounds check cannot hold.  The
+		 * varlena path above guards the same way.
+		 */
+		Assert(phys == 0 ||
+			   (dsr->datump >= dsr->datum_beginp &&
+				dsr->datump < dsr->datum_afterp));
 	}
 
 	scan->segrowsprocessed += n;
