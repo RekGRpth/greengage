@@ -856,8 +856,18 @@ make_region(VectorizeContext *ctx, Plan *root)
 		colcollations = lappend_oid(colcollations, exprCollation(expr));
 		scan_tlist = lappend(scan_tlist,
 							 makeTargetEntry(scanexpr, k, name, te->resjunk));
-		out_tlist = lappend(out_tlist,
-							makeTargetEntry((Expr *) outvar, k, name, te->resjunk));
+		{
+			TargetEntry *out_te =
+				makeTargetEntry((Expr *) outvar, k, name, te->resjunk);
+
+			/*
+			 * A parent that matches its child's output by sortgroupref
+			 * (TupleSplit of a multi-stage distinct aggregate does) must
+			 * still find the entry after the wrap.
+			 */
+			out_te->ressortgroupref = te->ressortgroupref;
+			out_tlist = lappend(out_tlist, out_te);
+		}
 		k++;
 	}
 
