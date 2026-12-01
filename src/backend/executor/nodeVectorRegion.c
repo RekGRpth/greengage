@@ -854,10 +854,16 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 		}
 		if (state->agg != NULL)
 		{
+			/*
+			 * A NULL batch aggregate is not fatal: the argument
+			 * expressions of some shapes (an aggregate nested in a
+			 * correlated-subquery build chain) pass the plan-time
+			 * acceptance but not the batch compiler.  The region then
+			 * runs the standard aggregate executor row-wise (see
+			 * VectorRegionExec and VectorRegionAggOutputBatch).
+			 */
 			state->vagg = VectorAggCreate(estate->es_query_cxt, state->agg,
 										  VectorRegionInputBatch(state));
-			if (state->vagg == NULL)
-				elog(ERROR, "vector region could not initialize its aggregate");
 		}
 		if (state->hj != NULL && !state->nested_batches)
 		{
@@ -2066,6 +2072,16 @@ VectorRegionExec(CustomScanState *node)
 		 * instrumentation never runs; approximate it per output row */
 		Instrumentation *instr = agg->ss.ps.instrument;
 
+		/*
+		 * The batch machinery could not compile one of the aggregate's
+		 * argument expressions for this shape (the plan-time acceptance
+		 * and the batch compiler disagree, e.g. for aggregates nested in
+		 * a correlated-subquery build chain).  The standard aggregate
+		 * executor drives the same child row-wise.
+		 */
+		if (state->vagg == NULL)
+			return ExecProcNode((PlanState *) agg);
+
 		if (instr)
 			InstrStartNode(instr);
 
@@ -2491,13 +2507,21 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 		int		   *cursor = state->nested_batches ? &state->join_position : &state->position;
 		AggState    *agg = state->agg;
 
-		while (!agg->input_done &&
-			   (*cursor < input->nselected || VectorRegionNextBatch(state)))
+		/*
+		 * Without a batch aggregate (its argument expressions did not
+		 * compile for this shape) the standard executor drives the child
+		 * row-wise below; there is nothing to feed here.
+		 */
+		if (state->vagg != NULL)
 		{
-			VectorAggProcessBatch(state->vagg, input);
-			*cursor = input->nselected;
+			while (!agg->input_done &&
+				   (*cursor < input->nselected || VectorRegionNextBatch(state)))
+			{
+				VectorAggProcessBatch(state->vagg, input);
+				*cursor = input->nselected;
+			}
+			VectorAggFinish(state->vagg);
 		}
-		VectorAggFinish(state->vagg);
 		state->agg_out_ready = true;
 	}
 
@@ -2515,9 +2539,10 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 	 */
 	for (n = 0; n < batch_out->capacity; n++)
 	{
-		slot = VectorAggNext(state->vagg);
+		slot = state->vagg != NULL ? VectorAggNext(state->vagg) :
+			ExecProcNode((PlanState *) state->agg);
 
-		if (slot == NULL)
+		if (slot == NULL || TupIsNull(slot))
 		{
 			state->agg_out_done = true;
 			break;

@@ -5509,3 +5509,29 @@ SELECT * FROM (SELECT a, b FROM vector_uswap1 UNION SELECT b, a FROM vector_uswa
 RESET gp_vectorized_execution;
 DROP TABLE vector_uswap1;
 DROP TABLE vector_uswap2;
+-- ---- Aggregate whose arguments only the row executor can compile ----
+-- An aggregate nested in a correlated-subquery build chain can pass the
+-- plan-time acceptance while its argument expressions do not compile
+-- for the batch machinery; the region used to error out ("could not
+-- initialize its aggregate").  It now runs the standard aggregate
+-- executor row-wise.  The shape needs the planner's single-stage
+-- aggregate over the redistribute, so the table must be fresh (stats
+-- would change the plan).
+CREATE TABLE vector_nestagg (u_vtgnr varchar(6), u_zj varchar(2), u_folio varchar(2));
+INSERT INTO vector_nestagg SELECT x || '1', x || '', x || '' FROM generate_series(30, 99) x;
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT count(*) FROM vector_nestagg a
+WHERE u_zj = (SELECT substr(max(case when cast(u_zj as integer) < 50
+               then '20' || u_zj else '19' || u_zj end), 3, 2)
+              FROM vector_nestagg b WHERE a.u_vtgnr = b.u_vtgnr)
+  AND u_folio = (SELECT max(u_folio) FROM vector_nestagg c
+                 WHERE a.u_vtgnr = c.u_vtgnr AND a.u_zj = c.u_zj);
+ count 
+-------
+    70
+(1 row)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_nestagg;
