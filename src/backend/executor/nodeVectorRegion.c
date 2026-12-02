@@ -2148,8 +2148,13 @@ VectorRegionExec(CustomScanState *node)
 				}
 			}
 		}
-		else
+		else if (!VectorAggInputDone(state->vagg))
 		{
+			/*
+			 * A reused hash table (VectorAggReset kept the filled groups)
+			 * is iterated, not refilled: its input scan was not rescanned
+			 * and may legitimately be squelched.
+			 */
 			while (VectorRegionNextBatch(state))
 			{
 				VectorAggProcessBatch(state->vagg, input);

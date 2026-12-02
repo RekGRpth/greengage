@@ -24,6 +24,7 @@ extern void VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch);
 extern TupleTableSlot *VectorAggProcessBatchSorted(VectorAggState *state,
 												 VectorBatch *batch, int *position);
 extern void VectorAggFinish(VectorAggState *state);
+extern bool VectorAggInputDone(VectorAggState *state);
 extern TupleTableSlot *VectorAggNext(VectorAggState *state);
 extern void VectorAggReset(VectorAggState *state);
 

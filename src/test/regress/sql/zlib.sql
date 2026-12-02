@@ -11,6 +11,9 @@
 -- start_matchignore
 -- m/ERROR:  workfile compresssion is not supported by this build/
 -- end_matchignore
+-- The test asserts compression counts of the standard operators' workfiles;
+-- the vectorized executor spills through its own paths.
+SET gp_vectorized_execution = off;
 SET gp_workfile_compression = on;
 
 DROP TABLE IF EXISTS test_zlib_hashjoin;

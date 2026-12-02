@@ -2245,6 +2245,12 @@ VectorAggFinish(VectorAggState *state)
 	state->input_done = true;
 }
 
+bool
+VectorAggInputDone(VectorAggState *state)
+{
+	return state->input_done;
+}
+
 static void
 initialize_empty_sorted_set(VectorAggState *state)
 {
