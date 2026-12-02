@@ -6822,3 +6822,58 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_squash_s;
 DROP TABLE vector_squash_s2;
+-- ---- NOT IN drops rows with a null probe key ----
+-- The strict-null shortcut ran before the NOT IN check and emitted the
+-- row like a LEFT join unmatched row; NOT IN must drop it, and pass it
+-- only when the build side is empty (x NOT IN (empty) is true).
+CREATE TABLE vector_notin_l (a int, b int);
+CREATE TABLE vector_notin_r (a int);
+INSERT INTO vector_notin_l VALUES (1, 10), (NULL, 20), (2, 30);
+INSERT INTO vector_notin_r VALUES (1);
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SELECT count(*) FROM vector_notin_l WHERE a NOT IN (SELECT a FROM vector_notin_r);
+ count 
+-------
+     1
+(1 row)
+
+SELECT count(*) FROM vector_notin_l
+WHERE a NOT IN (SELECT a FROM vector_notin_r WHERE false);
+ count 
+-------
+     3
+(1 row)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_notin_l;
+DROP TABLE vector_notin_r;
+-- ---- WHERE on the nullable side filters outer-join unmatched rows ----
+-- The batch probe emitted unmatched rows without evaluating the
+-- non-join qual, and the right-join finish phase emitted unmatched
+-- build rows without it too.
+CREATE TABLE vector_ojf_l (a int, b int);
+CREATE TABLE vector_ojf_r (x int, y int);
+INSERT INTO vector_ojf_l SELECT i % 5, i % 3 FROM generate_series(1, 40) i;
+INSERT INTO vector_ojf_r SELECT i % 6, i % 4 FROM generate_series(1, 30) i;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SELECT count(*), sum(y) FROM vector_ojf_l RIGHT JOIN vector_ojf_r ON a = x
+WHERE y = 3 OR b > 1;
+ count | sum 
+-------+-----
+    94 | 182
+(1 row)
+
+SELECT count(*) FROM vector_ojf_l LEFT JOIN vector_ojf_r ON a = x
+WHERE x = 3 OR b > 1;
+ count 
+-------
+    90
+(1 row)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_ojf_l;
+DROP TABLE vector_ojf_r;
