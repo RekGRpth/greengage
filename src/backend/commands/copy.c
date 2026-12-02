@@ -6379,6 +6379,13 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 	 * position; it agrees with the loop's bookkeeping on every path the
 	 * loop did run.
 	 *
+	 * The count check below needs both flags: the recomputed one catches
+	 * an unscanned remainder, and the loop's own value catches a line
+	 * whose last accepted field was followed by a delimiter ("1/2/3/"
+	 * against three columns): the loop consumed that delimiter to reach
+	 * the line end, but it opens one more (empty) field the regular
+	 * path counts as extra data.
+	 *
 	 * The QD's stopped-at-delimiter flag below needs the loop's value
 	 * instead: the loop skips the delimiter after the last processed
 	 * field, so for a line like "1," (the delimiter is the last
@@ -6393,7 +6400,7 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 		if (nfields < limit)
 			return false;
 	}
-	else if (nfields + (last_had_delim ? 1 : 0) != attr_count)
+	else if (nfields != attr_count || loop_had_delim || last_had_delim)
 		return false;
 
 	/*
