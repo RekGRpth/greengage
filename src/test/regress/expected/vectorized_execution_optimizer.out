@@ -5535,3 +5535,23 @@ WHERE u_zj = (SELECT substr(max(case when cast(u_zj as integer) < 50
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_nestagg;
+-- ---- COPY fast parse: trailing empty field on the QD/QE split ----
+-- The dispatch fast parse skipped the delimiter after the last
+-- QD-processed field before recording the stopped-at-delimiter flag,
+-- so for a line like "1," (the delimiter is the line's last character)
+-- the QE was told no fields follow and rejected the row as "missing
+-- data for column b" instead of accepting the empty field as NULL.
+CREATE TABLE vector_copy_trail (a int, b int);
+COPY (VALUES ('1,2'), ('1,'), ('2,')) TO '/tmp/vector_copy_trail.csv';
+SET gp_vectorized_execution = force;
+COPY vector_copy_trail FROM '/tmp/vector_copy_trail.csv' CSV;
+SELECT a, b FROM vector_copy_trail ORDER BY a;
+ a | b 
+---+---
+ 1 | 2
+ 1 |  
+ 2 |  
+(3 rows)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_trail;
