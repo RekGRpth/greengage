@@ -6783,3 +6783,42 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_aggreuse_f;
 DROP TABLE vector_aggreuse_h;
+-- ---- Reused hash aggregate does not re-read a squelched input ----
+-- An early-exiting ALL sublink squelches its subtree; when the rescan
+-- then reused the subplan's filled hash table, the input scan stayed
+-- squelched, and the unconditional refill loop executed it anyway:
+-- "cannot execute squelched plan node".
+CREATE TABLE vector_squash_s (i int, t text, d date);
+INSERT INTO vector_squash_s SELECT i % 10, 'text ' || (i % 15),
+       '2011-01-01'::date + ((i % 20) || ' days')::interval
+FROM generate_series(0, 99) i;
+CREATE TABLE vector_squash_s2 (i int, t text, d date);
+INSERT INTO vector_squash_s2 SELECT i % 5, 'text ' || (i % 10),
+       '2011-01-01'::date + ((i % 15) || ' days')::interval
+FROM generate_series(0, 49) i;
+ANALYZE vector_squash_s;
+ANALYZE vector_squash_s2;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SET enable_nestloop = off;
+SET enable_mergejoin = off;
+WITH my_group_sum(d, total) AS (SELECT d, sum(i) FROM vector_squash_s GROUP BY d)
+SELECT vector_squash_s2.* FROM vector_squash_s2
+WHERE i < ALL (SELECT total FROM my_group_sum, vector_squash_s, vector_squash_s2 AS tmp
+               WHERE my_group_sum.d = vector_squash_s.d
+                 AND vector_squash_s.d = tmp.d
+                 AND my_group_sum.d = vector_squash_s2.d)
+  AND i = 0 ORDER BY 1, 2, 3;
+ i |   t    |     d      
+---+--------+------------
+ 0 | text 0 | 01-06-2011
+ 0 | text 5 | 01-06-2011
+ 0 | text 5 | 01-06-2011
+(3 rows)
+
+RESET enable_mergejoin;
+RESET enable_nestloop;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_squash_s;
+DROP TABLE vector_squash_s2;
