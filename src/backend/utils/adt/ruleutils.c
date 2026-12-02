@@ -9897,7 +9897,16 @@ get_agg_combine_expr(Node *node, deparse_context *context, void *private)
 	Aggref	   *original_aggref = private;
 
 	if (!IsA(node, Aggref))
-		elog(ERROR, "combining Aggref does not point to an Aggref");
+	{
+		/*
+		 * A plan-shape transformation may interpose a node between the
+		 * partial and the combining aggregate whose targetlist entry is a
+		 * plain Var (the vectorized executor's region does this); print
+		 * the reference as-is instead of failing the whole EXPLAIN.
+		 */
+		get_rule_expr(node, context, false);
+		return;
+	}
 
 	aggref = (Aggref *) node;
 	get_agg_expr(aggref, context, original_aggref);

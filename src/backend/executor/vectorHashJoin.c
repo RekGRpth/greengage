@@ -434,6 +434,20 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 				state->probe_key = keyval;
 				if (VectorBatchIsNull(batch, bcol, row))
 				{
+					if (state->notin_join)
+					{
+						/*
+						 * OPT-3325: a null probe key drops the row when the
+						 * build is not empty and passes as unmatched when it
+						 * is (x NOT IN (empty) is true), like the standard
+						 * executor.  This must come before the strict-null
+						 * shortcut: NOT IN never emits a matched-or-null
+						 * row the way LEFT/ANTI do.
+						 */
+						if (hashtable->totalTuples > 0)
+							continue;
+						goto emit_unmatched;
+					}
 					if (hashtable->hashStrict[0] && !hashtable->keepNulls)
 					{
 						/*
@@ -443,16 +457,6 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 						 */
 						if (state->fill_outer)
 							goto emit_unmatched;
-						continue;
-					}
-					if (state->notin_join)
-					{
-						/*
-						 * OPT-3325: a null probe key drops the row when the
-						 * table is not empty; an empty table falls through
-						 * to the unmatched-row fill below.
-						 */
-						state->row_matched = (hashtable->totalTuples > 0);
 						continue;
 					}
 					hashvalue = 0;	/* null hashes as zero, like the interp */
@@ -493,8 +497,10 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 					}
 					if (keynull)
 					{
-						state->row_matched = (hashtable->totalTuples > 0);
-						continue;
+						/* OPT-3325, same drop/pass rule as the direct path */
+						if (hashtable->totalTuples > 0)
+							continue;
+						goto emit_unmatched;
 					}
 				}
 
@@ -671,6 +677,7 @@ emit_unmatched:
 		if (state->fill_outer && !state->row_matched)
 		{
 			int			c;
+			bool		emit = true;
 
 			if (nrows >= out->capacity)
 			{
@@ -682,6 +689,34 @@ emit_unmatched:
 				resume_stopped = true;
 				break;
 			}
+
+			/*
+			 * Like the standard probe, the non-join qual gates the
+			 * null-filled row's emission (a WHERE condition on the
+			 * nullable side must filter unmatched rows too).
+			 */
+			if (hj->js.ps.qual != NULL)
+			{
+				TupleTableSlot *oslot = hj->hj_OuterTupleSlot;
+
+				ExecClearTuple(oslot);
+				for (c = 0; c < state->outer_ncols; c++)
+				{
+					AttrNumber	attno = state->outer_attnos[c];
+
+					oslot->tts_values[c] = VectorBatchGetDatum(batch, attno - 1, row);
+					oslot->tts_isnull[c] = VectorBatchIsNull(batch, attno - 1, row);
+				}
+				oslot->tts_nvalid = state->outer_ncols;
+				ExecStoreVirtualTuple(oslot);
+				ResetExprContext(econtext);
+				econtext->ecxt_outertuple = oslot;
+				econtext->ecxt_innertuple = hj->hj_NullInnerTupleSlot;
+				if (!ExecQual(hj->js.ps.qual, econtext))
+					emit = false;
+			}
+			if (emit)
+			{
 			oldcontext = MemoryContextSwitchTo(out->varlena_context);
 			for (c = 0; c < state->out_ncols; c++)
 			{
@@ -700,6 +735,7 @@ emit_unmatched:
 			}
 			MemoryContextSwitchTo(oldcontext);
 			nrows++;
+			}
 		}
 		state->resume_active = false;
 	}
@@ -1248,9 +1284,9 @@ VectorHashJoinFinish(VectorHashJoinState *state)
  * the only shape the fast probe gate approves), assembling each unmatched
  * stored tuple directly into the output batch - outer columns null-filled,
  * inner columns read positionally.  The cursor persists across calls, so
- * the walk resumes where the previous output batch stopped.  No quals run
- * here: the gate only reaches this shape with a plain targetlist and no
- * quals, which is exactly what the machine's ExecProject would project.
+ * the walk resumes where the previous output batch stopped.  The non-join
+ * qual gates each emission, exactly like the standard executor's
+ * unmatched-inner walk.
  */
 static int
 VectorHashFinishBatch(VectorHashJoinState *state, int start_row)
@@ -1259,6 +1295,7 @@ VectorHashFinishBatch(VectorHashJoinState *state, int start_row)
 	HashJoinTable hashtable = hj->hj_HashTable;
 	VectorBatch *out = state->output;
 	TupleTableSlot *hslot = hj->hj_HashTupleSlot;
+	ExprContext *econtext = hj->js.ps.ps_ExprContext;
 	int			nrows = start_row;
 	int			c;
 	MemoryContext oldcontext;
@@ -1316,6 +1353,21 @@ VectorHashFinishBatch(VectorHashJoinState *state, int start_row)
 
 		ExecStoreMinimalTuple(HJTUPLE_MINTUPLE(tuple), hslot, false);
 		slot_getallattrs(hslot);
+
+		/*
+		 * The non-join qual gates the null-outer row's emission, like
+		 * the standard ExecScanHashTableForUnmatched caller.  The cursor
+		 * is already parked past this tuple, so a filtered row simply
+		 * does not emit.
+		 */
+		if (hj->js.ps.qual != NULL)
+		{
+			ResetExprContext(econtext);
+			econtext->ecxt_outertuple = hj->hj_NullOuterTupleSlot;
+			econtext->ecxt_innertuple = hslot;
+			if (!ExecQual(hj->js.ps.qual, econtext))
+				continue;
+		}
 		oldcontext = MemoryContextSwitchTo(out->varlena_context);
 		for (c = 0; c < state->out_ncols; c++)
 		{
