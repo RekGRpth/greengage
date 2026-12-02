@@ -2142,3 +2142,17 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_antijoin_l;
 DROP TABLE vector_antijoin_r;
+-- ---- "= ALL" over a constant array is a conjunction ----
+-- The constant-set SAOP fast path decided rows by membership, which is
+-- only valid for "= ANY": with "= ALL" a hit decides nothing, and rows
+-- whose key was NOT in the array wrongly passed the filter.
+CREATE TABLE vector_saop_all (i int);
+INSERT INTO vector_saop_all SELECT * FROM generate_series(1, 10);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT count(*) FROM vector_saop_all WHERE i = ALL (ARRAY[3, 5]);
+SELECT i FROM vector_saop_all WHERE i = ALL (ARRAY[3]) ORDER BY 1;
+SELECT count(*) FROM vector_saop_all WHERE i = ANY (ARRAY[3, 5]);
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_saop_all;

@@ -1249,7 +1249,7 @@ cmp_i64(const void *a, const void *b)
 
 /*
  * Set up the constant-set fast path for a ScalarArrayOp step: IN (...)
- * and NOT IN (...) over a constant array whose elements can be compared
+ * over a constant array whose elements can be compared
  * by their bits under a deterministic collation.  Integer-family words
  * widen into a sorted unique int64 array; text/bpchar elements are
  * unpacked once, bpchar elements trimmed the way bcTruelen does.  NULL
@@ -1257,6 +1257,11 @@ cmp_i64(const void *a, const void *b)
  * the three-valued decision needs (a decisive element settles the row
  * regardless of NULLs, an undecided row with a NULL element is NULL).
  * Anything else leaves the step on the generic per-element call path.
+ *
+ * Membership decides the row only for "= ANY": one hit makes the row
+ * true, a miss makes it false (or NULL with a NULL element).  "= ALL"
+ * is a conjunction over the elements, where a hit decides nothing, so
+ * it stays on the generic path.
  */
 static void
 setup_saop_set(VectorExprStep *step, Oid elemtype, Oid collation, Oid opfuncid)
@@ -1264,6 +1269,9 @@ setup_saop_set(VectorExprStep *step, Oid elemtype, Oid collation, Oid opfuncid)
 	int			nelems = step->u.saop.nelems;
 	int			n = 0;
 	int			i;
+
+	if (!step->u.saop.useOr)
+		return;
 
 	step->u.saop.set_kind = VEC_SET_NONE;
 	step->u.saop.set_i64 = NULL;
@@ -1680,6 +1688,7 @@ build_step(Expr *expr, VectorBatch *batch, const VectorExprVarMap *vars,
 				step->u.saop.typbyval = elembyval;
 				step->u.saop.typalign = elemalign;
 				step->u.saop.const_array = IsA(array_expr, Const);
+				step->u.saop.useOr = sa->useOr;
 				if (IsA(array_expr, Const) && !((Const *) array_expr)->constisnull)
 				{
 					deconstruct_array(DatumGetArrayTypeP(((Const *) array_expr)->constvalue),
@@ -1688,7 +1697,6 @@ build_step(Expr *expr, VectorBatch *batch, const VectorExprVarMap *vars,
 									  &step->u.saop.nelems);
 					setup_saop_set(step, elemtype, sa->inputcollid, sa->opfuncid);
 				}
-				step->u.saop.useOr = sa->useOr;
 				fmgr_info(sa->opfuncid, &step->u.saop.fn);
 				step->u.saop.fcinfo = palloc0(SizeForFunctionCallInfo(2));
 				InitFunctionCallInfoData(*step->u.saop.fcinfo, &step->u.saop.fn,
