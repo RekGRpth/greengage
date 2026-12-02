@@ -5633,3 +5633,109 @@ SELECT count(*) FROM vector_saop_all WHERE i = ANY (ARRAY[3, 5]);
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_saop_all;
+-- ---- Correlated subplan over an aggregate rescans cleanly ----
+-- The generic ExecReScan propagates changed-parameter marks only into
+-- lefttree/righttree, so they stopped at the region boundary: the Sort
+-- under the wrapped aggregate rewound its stale tuplesort instead of
+-- re-evaluating the correlated filter, and every rescan returned the
+-- first execution's group.
+CREATE TABLE vector_corsubagg_f (a int, b int, c int);
+CREATE TABLE vector_corsubagg_j (g int, h int, j int);
+INSERT INTO vector_corsubagg_f VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3);
+INSERT INTO vector_corsubagg_j VALUES (2, 2, 2);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT a, (SELECT max(g) FROM vector_corsubagg_j WHERE vector_corsubagg_f.a = g
+           GROUP BY h) AS sub
+FROM vector_corsubagg_f ORDER BY a;
+ a | sub 
+---+-----
+ 1 |    
+ 2 |   2
+ 3 |    
+(3 rows)
+
+SELECT max(a) FROM vector_corsubagg_f
+GROUP BY (SELECT min(g) FROM vector_corsubagg_j
+          WHERE vector_corsubagg_f.a =
+                (SELECT max(g) FROM vector_corsubagg_j GROUP BY h)
+          GROUP BY h);
+ max 
+-----
+   2
+   3
+(2 rows)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_corsubagg_f;
+DROP TABLE vector_corsubagg_j;
+-- ---- UNION branch with a duplicate projected column ----
+-- The append remap is keyed by child attribute; a "select a, a" branch
+-- mapped two output positions onto one batch column and the second
+-- branch's row came out as (d, d).  Such appends stay with the row
+-- executor now.
+CREATE TABLE vector_uniondup_a (x int, y int);
+CREATE TABLE vector_uniondup_b (p int, q int);
+INSERT INTO vector_uniondup_a VALUES (1, 1), (1, 2), (2, 1);
+INSERT INTO vector_uniondup_b VALUES (1, 3);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT * FROM (SELECT x, x FROM vector_uniondup_a
+               UNION SELECT p, q FROM vector_uniondup_b) u(g, h)
+ORDER BY 1, 2;
+ g | h 
+---+---
+ 1 | 1
+ 1 | 3
+ 2 | 2
+(3 rows)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_uniondup_a;
+DROP TABLE vector_uniondup_b;
+-- ---- Correlated bitmap scan under a nested-loop join rescan ----
+-- A region whose batch aggregate read through the row adapter never
+-- rescanned its input chain: the parameterized bitmap heap scan kept
+-- its exhausted TID bitmap across rescans and the segment backend
+-- crashed in tbm_generic_iterate.
+CREATE TABLE vector_bmrescan_f (a int);
+CREATE TABLE vector_bmrescan_b (a int, b int);
+INSERT INTO vector_bmrescan_f SELECT i * 1000 FROM generate_series(1, 10) i;
+INSERT INTO vector_bmrescan_b SELECT i, i FROM generate_series(1, 100000) i;
+CREATE INDEX vector_bmrescan_bx ON vector_bmrescan_b USING bitmap(a);
+ANALYZE vector_bmrescan_f;
+ANALYZE vector_bmrescan_b;
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SET optimizer_join_order = query;
+SET optimizer_enable_hashjoin = off;
+SET optimizer_enable_groupagg = off;
+SET enable_sort = off;
+SELECT count(*) FROM vector_bmrescan_f f
+JOIN (SELECT a, count(*) AS cnt FROM vector_bmrescan_b GROUP BY a) grby
+  ON f.a = grby.a;
+ count 
+-------
+    10
+(1 row)
+
+SELECT f.a, grby.cnt FROM vector_bmrescan_f f
+JOIN (SELECT a, count(*) AS cnt FROM vector_bmrescan_b GROUP BY a) grby
+  ON f.a = grby.a ORDER BY 1 LIMIT 3;
+  a   | cnt 
+------+-----
+ 1000 |   1
+ 2000 |   1
+ 3000 |   1
+(3 rows)
+
+RESET enable_sort;
+RESET optimizer_enable_groupagg;
+RESET optimizer_enable_hashjoin;
+RESET optimizer_join_order;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_bmrescan_f;
+DROP TABLE vector_bmrescan_b;
