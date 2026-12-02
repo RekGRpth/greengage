@@ -2107,3 +2107,18 @@ COPY vector_copy_trail FROM '/tmp/vector_copy_trail.csv' CSV;
 SELECT a, b FROM vector_copy_trail ORDER BY a;
 RESET gp_vectorized_execution;
 DROP TABLE vector_copy_trail;
+-- ---- COPY fast parse with a custom text-mode ESCAPE ----
+-- The text-mode fast scan hardcoded the default backslash escape, so a
+-- custom ESCAPE character (which quotes delimiters in the data) was
+-- read as a field separator and the row was rejected as "extra data
+-- after last expected column".  Custom escapes stay on the regular
+-- path now.
+CREATE TABLE vector_copy_esc (a text, b int);
+SET gp_vectorized_execution = force;
+COPY vector_copy_esc FROM STDIN WITH (DELIMITER '|', ESCAPE '#');
+one # many |1
+two|2
+\.
+SELECT a, b FROM vector_copy_esc ORDER BY b;
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_esc;

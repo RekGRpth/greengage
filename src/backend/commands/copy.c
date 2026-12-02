@@ -6187,6 +6187,15 @@ CopyFromFastGate(CopyState cstate)
 		return false;
 
 	/*
+	 * The text-mode fast scan hardcodes the default backslash escape;
+	 * a custom ESCAPE character (which quotes delimiters in the data)
+	 * needs the regular path.  CSV validates its escape per field.
+	 */
+	if (!cstate->csv_mode && cstate->escape != NULL &&
+		strcmp(cstate->escape, "\\") != 0)
+		return false;
+
+	/*
 	 * Clean rows are never rejected by the fast kernels: anything doubtful
 	 * falls back to the regular per-field path, whose error is caught by
 	 * the SREH machinery as before.  Ignored input columns keep the regular
