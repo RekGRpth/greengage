@@ -435,7 +435,16 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 				if (VectorBatchIsNull(batch, bcol, row))
 				{
 					if (hashtable->hashStrict[0] && !hashtable->keepNulls)
-						continue;	/* strict key: never matches */
+					{
+						/*
+						 * A strict null probe key never matches: INNER and
+						 * SEMI drop the row, LEFT/ANTI emit it like any
+						 * unmatched row.
+						 */
+						if (state->fill_outer)
+							goto emit_unmatched;
+						continue;
+					}
 					if (state->notin_join)
 					{
 						/*
@@ -494,7 +503,12 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 										  hj->hj_OuterHashKeys, true,
 										  hashtable->keepNulls,
 										  &hashvalue, &hashkeys_null))
-					continue;	/* null keys never match */
+				{
+					/* null keys never match; LEFT/ANTI still emit the row */
+					if (state->fill_outer)
+						goto emit_unmatched;
+					continue;
+				}
 			}
 			ExecHashGetBucketAndBatch(hashtable, hashvalue, &bucketno, &batchno);
 			if (batchno != 0)
@@ -648,10 +662,12 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 			break;
 
 		/*
-		 * LEFT join: a probe row with no matches emits a null-filled row.  If
+		 * LEFT/ANTI join: a probe row with no matches (including a null
+		 * probe key, which never matches) emits a null-filled row.  If
 		 * the output batch is full, resume with an empty walk so the fill
 		 * row is emitted first in the next call.
 		 */
+emit_unmatched:
 		if (state->fill_outer && !state->row_matched)
 		{
 			int			c;

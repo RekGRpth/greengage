@@ -5573,3 +5573,34 @@ SELECT a, b FROM vector_copy_esc ORDER BY b;
 
 RESET gp_vectorized_execution;
 DROP TABLE vector_copy_esc;
+-- ---- Anti join keeps rows with a null probe key ----
+-- The vectorized probe dropped a row whose strict hash key was null
+-- ("never matches") before the unmatched-row emission, so LEFT and
+-- ANTI joins lost null-keyed outer rows; NOT EXISTS must keep them.
+CREATE TABLE vector_antijoin_l (i int, t text);
+CREATE TABLE vector_antijoin_r (i int);
+INSERT INTO vector_antijoin_l VALUES (1, 'one'), (NULL, 'nul'), (2, 'two'), (3, 'three');
+INSERT INTO vector_antijoin_r VALUES (1), (2);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT coalesce(i::text, 'NULL') AS i, t FROM vector_antijoin_l
+WHERE NOT EXISTS (SELECT * FROM vector_antijoin_r
+                  WHERE vector_antijoin_l.i = vector_antijoin_r.i)
+ORDER BY 1;
+  i   |   t   
+------+-------
+ 3    | three
+ NULL | nul
+(2 rows)
+
+SELECT count(*) FROM vector_antijoin_l l LEFT JOIN vector_antijoin_r r
+  ON l.i = r.i WHERE r.i IS NULL;
+ count 
+-------
+     2
+(1 row)
+
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_antijoin_l;
+DROP TABLE vector_antijoin_r;
