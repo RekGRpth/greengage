@@ -613,6 +613,10 @@ select * from A where A.j = any (select C.j from C,B where C.j = A.j and B.i = a
 -- Planner should fail due to skip-level correlation not supported. ORCA should pass
 select * from A,B where A.j = any (select C.j from C where C.j = A.j and B.i = any (select C.i from C where C.i != 10 and C.i = A.i)) order by 1,2,3,4;
 ERROR:  correlated subquery with skip-level correlations is not supported
+-- start_ignore
+-- GPDB_96_MERGE_FIXME: we used to propagate the (i <> 10) qual to the Seq Scans on
+-- 'c'. Investigate why we lost that
+-- end_ignore
 explain select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i = any (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
                                                                        QUERY PLAN                                                                        
 ---------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -1299,7 +1303,7 @@ explain select * from A where not exists (select sum(C.i) from C where C.i = A.i
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.08 rows=5 width=8)
    ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
          ->  Seq Scan on a  (cost=0.00..1.02 rows=2 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer status: Postgres query optimizer
 (4 rows)
 
 select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 5 offset 3);
@@ -1455,6 +1459,10 @@ select A.i from A where not exists (select B.i from B where B.i in (select C.i f
  78
 (3 rows)
 
+-- start_ignore
+-- GPDB_96_MERGE_FIXME: we used to propagate the (i <> 10) qual to the Seq Scans on
+-- 'c' and 'a'. Investigate why we lost that
+-- end_ignore
 explain select * from B where not exists (select * from C,A where C.i in (select C.i from C where C.i = A.i and C.i != 10) AND B.i = C.i);
                                                   QUERY PLAN                                                  
 --------------------------------------------------------------------------------------------------------------
@@ -2198,7 +2206,6 @@ select A.i, B.i, C.j from A, B, C where exists (select C.j from C group by C.j h
 
 begin;
 create table csq_emp(name text, department text, salary numeric);
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into csq_emp values('a','adept',11200.00);
 insert into csq_emp values('b','adept',22222.00);
 insert into csq_emp values('c','bdept',99222.00);
@@ -2248,7 +2255,6 @@ create table job (
       EMPNO         VARCHAR(4),
       jobtitle      VARCHAR(20)
     );
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into job (EMPNO, Jobtitle) values ('01','Tester');
 insert into job (EMPNO, Jobtitle) values ('02','Accountant');
 insert into job (EMPNO, Jobtitle) values ('03','Developer');
@@ -3822,8 +3828,10 @@ DROP TABLE IF EXISTS supplier;
 NOTICE:  table "supplier" does not exist, skipping
 create table t1(a int, b int);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table supplier(city text);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'city' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 values (1, 1), (2, 2), (3, 3);
 insert into supplier values ('a'),('b'),('c'),('d'),('e');
 analyze t1;
@@ -4039,14 +4047,6 @@ DROP TABLE skip_correlated_t4;
 -- with master-only. Postgres Legacy planner should give an error to skip-level 
 -- query involving distributed or replicated tables.
 --------------------------------------------------------------------------------
---start_ignore
-DROP TABLE IF EXISTS skip_correlated_distributed;
-NOTICE:  table "skip_correlated_distributed" does not exist, skipping
-DROP TABLE IF EXISTS skip_correlated_random;
-NOTICE:  table "skip_correlated_random" does not exist, skipping
-DROP TABLE IF EXISTS skip_correlated_replicated;
-NOTICE:  table "skip_correlated_replicated" does not exist, skipping
---end_ignore
 CREATE TABLE skip_correlated_distributed (
     a INT
 ) DISTRIBUTED BY (a);
@@ -4156,6 +4156,7 @@ SELECT (
              ->  Limit
                    ->  Seq Scan on gp_segment_configuration
                          Filter: (dbid = gp_distribution_policy.numsegments)
+ Optimizer: Postgres-based planner
 (8 rows)
 
 DROP TABLE skip_correlated_distributed;

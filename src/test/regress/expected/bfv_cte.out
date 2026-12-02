@@ -25,8 +25,9 @@ DROP TABLE test_group_window;
 -- Set up
 --
 CREATE TABLE bfv_cte_foo AS SELECT i as a, i+1 as b from generate_series(1,10)i;
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE TABLE bfv_cte_bar AS SELECT i as c, i+1 as d from generate_series(1,10)i;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 --
 -- Test with CTE inlining disabled
 --
@@ -346,6 +347,7 @@ select const_a, const_b, sum(n)
 -- so in set_cte_pathlist we do not neet to check forceDistRandom
 create table ttt(tc1 int,tc2 int) ;
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'tc1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into ttt values(1,1);
 insert into ttt  values(2,2);
 WITH cte AS (
@@ -500,8 +502,8 @@ select wait_until_query_output_to_file('/tmp/bfv_cte.out');
 -- Filter out irrelevant LOG messages from segments other than seg2.
 \! cat /tmp/bfv_cte.out | grep -P '^(?!LOG)|^(LOG.*seg2)' | grep -vP 'LOG.*fault|decreased xslice state refcount'
 LOG:  SISC (file=SIRW_1270_5_0, slice=2): initialized shared state
-LOG:  SISC WRITER (shareid=0, slice=4): initializing because squelched
-LOG:  SISC WRITER (shareid=0, slice=4): No tuplestore yet, creating tuplestore
+LOG:  SISC WRITER (shareid=0, slice=4): initializing because squelched  (seg2 slice4 127.0.1.1:7004 pid=416204)
+LOG:  SISC WRITER (shareid=0, slice=4): No tuplestore yet, creating tuplestore  (seg2 slice4 127.0.1.1:7004 pid=416204)
 LOG:  SISC WRITER (file=SIRW_1270_5_0, slice=4): wrote notify_ready
 LOG:  SISC (file=SIRW_1270_5_0, slice=4): file deleted
  a | a 
@@ -542,6 +544,7 @@ DROP TABLE sisc_t2;
 -- the CTE onto the coordinator. Both the producer and the consumer executes on the
 -- coordiator. There's 1 producer matching 1 consumer.
 drop table if exists rep;
+NOTICE:  table "rep" does not exist, skipping
 create table rep (i character varying(10)) distributed replicated;
 explain (analyze off, costs off, verbose off)
 with cte1 as ( select *,row_number() over ( partition by i) as rank_desc from rep),

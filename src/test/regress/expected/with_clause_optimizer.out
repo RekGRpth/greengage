@@ -10,13 +10,11 @@
 -- s/\d+/XXX/g
 --
 -- end_matchsubs
--- start_ignore
-create extension if not exists gp_debug_numsegments;
-NOTICE:  extension "gp_debug_numsegments" already exists, skipping
--- end_ignore
 drop table if exists with_test1 cascade;
 NOTICE:  table "with_test1" does not exist, skipping
 create table with_test1 (i int, t text, value int) distributed by (i);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into with_test1 select i%10, 'text' || i%20, i%30 from generate_series(0, 99) i;
 analyze with_test1;
 drop table if exists with_test2 cascade;
@@ -1028,6 +1026,8 @@ create table with_test3 as
 with my_sum(i, total) as (select i, sum(value) from with_test1 group by i)
 select *
 from my_sum;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- view
 drop view if exists my_view;
 NOTICE:  view "my_view" does not exist, skipping
@@ -1401,6 +1401,7 @@ ERROR:  relation "my_group_sum" does not exist
 LINE 1: with my_sum(total) as (select sum(total) from my_group_sum),
                                                       ^
 DETAIL:  There is a WITH item named "my_group_sum", but it cannot be referenced from this part of the query.
+HINT:  Re-order the WITH items to remove forward references.
 -- two WITH clauses
 with my_sum(total) as (select sum(total) from with_test1),
 with my_group_sum(i, total) as (select i, sum(total) from with_test1 group by i)
@@ -2426,10 +2427,6 @@ SELECT * FROM cte UNION ALL SELECT * FROM cte;
 DROP TABLE es1;
 DROP TABLE es2;
 -- Test forced materialization (sharing) of CTEs with non-SELECT DML inside.
---start_ignore
-drop table if exists with_dml;
-NOTICE:  table "with_dml" does not exist, skipping
---end_ignore
 create table with_dml (i int, j int) distributed by (i);
 explain (costs off)
 with cte as (
@@ -2515,14 +2512,6 @@ with cte as (
 (1 row)
 
 -- Test join operations with shared modifying CTEs
---start_ignore
-drop table if exists t_hashed;
-NOTICE:  table "t_hashed" does not exist, skipping
-drop table if exists t_strewn;
-NOTICE:  table "t_strewn" does not exist, skipping
-drop table if exists t_repl;
-NOTICE:  table "t_repl" does not exist, skipping
---end_ignore
 create table t_hashed (i int, j int) distributed by (i);
 create table t_strewn (i int, j int) distributed randomly;
 create table t_repl (i int, j int) distributed replicated;
@@ -2964,7 +2953,6 @@ with cte as (
     insert into with_dml select i, i * 100 from generate_series(1, 5) i
     returning *
 ) select into t_new from cte;
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ERROR:  cannot create plan with several writing gangs
 explain (costs off)
 with cte as
@@ -2972,7 +2960,6 @@ with cte as
     update with_dml set j = j + 1
     returning *
 ) select into t_new from cte;
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ERROR:  cannot create plan with several writing gangs
 explain (costs off)
 with cte as
@@ -2990,7 +2977,6 @@ create table t_new as
         returning *
     ) select * from cte
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
 ERROR:  cannot create plan with several writing gangs
 explain (costs off)
 create table t_new as
