@@ -2094,3 +2094,139 @@ WHERE u_zj = (SELECT substr(max(case when cast(u_zj as integer) < 50
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_nestagg;
+-- ---- COPY fast parse: trailing empty field on the QD/QE split ----
+-- The dispatch fast parse skipped the delimiter after the last
+-- QD-processed field before recording the stopped-at-delimiter flag,
+-- so for a line like "1," (the delimiter is the line's last character)
+-- the QE was told no fields follow and rejected the row as "missing
+-- data for column b" instead of accepting the empty field as NULL.
+CREATE TABLE vector_copy_trail (a int, b int);
+COPY (VALUES ('1,2'), ('1,'), ('2,')) TO '/tmp/vector_copy_trail.csv';
+SET gp_vectorized_execution = force;
+COPY vector_copy_trail FROM '/tmp/vector_copy_trail.csv' CSV;
+SELECT a, b FROM vector_copy_trail ORDER BY a;
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_trail;
+-- ---- COPY fast parse with a custom text-mode ESCAPE ----
+-- The text-mode fast scan hardcoded the default backslash escape, so a
+-- custom ESCAPE character (which quotes delimiters in the data) was
+-- read as a field separator and the row was rejected as "extra data
+-- after last expected column".  Custom escapes stay on the regular
+-- path now.
+CREATE TABLE vector_copy_esc (a text, b int);
+SET gp_vectorized_execution = force;
+COPY vector_copy_esc FROM STDIN WITH (DELIMITER '|', ESCAPE '#');
+one # many |1
+two|2
+\.
+SELECT a, b FROM vector_copy_esc ORDER BY b;
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_esc;
+-- ---- Anti join keeps rows with a null probe key ----
+-- The vectorized probe dropped a row whose strict hash key was null
+-- ("never matches") before the unmatched-row emission, so LEFT and
+-- ANTI joins lost null-keyed outer rows; NOT EXISTS must keep them.
+CREATE TABLE vector_antijoin_l (i int, t text);
+CREATE TABLE vector_antijoin_r (i int);
+INSERT INTO vector_antijoin_l VALUES (1, 'one'), (NULL, 'nul'), (2, 'two'), (3, 'three');
+INSERT INTO vector_antijoin_r VALUES (1), (2);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT coalesce(i::text, 'NULL') AS i, t FROM vector_antijoin_l
+WHERE NOT EXISTS (SELECT * FROM vector_antijoin_r
+                  WHERE vector_antijoin_l.i = vector_antijoin_r.i)
+ORDER BY 1;
+SELECT count(*) FROM vector_antijoin_l l LEFT JOIN vector_antijoin_r r
+  ON l.i = r.i WHERE r.i IS NULL;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_antijoin_l;
+DROP TABLE vector_antijoin_r;
+-- ---- "= ALL" over a constant array is a conjunction ----
+-- The constant-set SAOP fast path decided rows by membership, which is
+-- only valid for "= ANY": with "= ALL" a hit decides nothing, and rows
+-- whose key was NOT in the array wrongly passed the filter.
+CREATE TABLE vector_saop_all (i int);
+INSERT INTO vector_saop_all SELECT * FROM generate_series(1, 10);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT count(*) FROM vector_saop_all WHERE i = ALL (ARRAY[3, 5]);
+SELECT i FROM vector_saop_all WHERE i = ALL (ARRAY[3]) ORDER BY 1;
+SELECT count(*) FROM vector_saop_all WHERE i = ANY (ARRAY[3, 5]);
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_saop_all;
+-- ---- Correlated subplan over an aggregate rescans cleanly ----
+-- The generic ExecReScan propagates changed-parameter marks only into
+-- lefttree/righttree, so they stopped at the region boundary: the Sort
+-- under the wrapped aggregate rewound its stale tuplesort instead of
+-- re-evaluating the correlated filter, and every rescan returned the
+-- first execution's group.
+CREATE TABLE vector_corsubagg_f (a int, b int, c int);
+CREATE TABLE vector_corsubagg_j (g int, h int, j int);
+INSERT INTO vector_corsubagg_f VALUES (1, 1, 1), (2, 2, 2), (3, 3, 3);
+INSERT INTO vector_corsubagg_j VALUES (2, 2, 2);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT a, (SELECT max(g) FROM vector_corsubagg_j WHERE vector_corsubagg_f.a = g
+           GROUP BY h) AS sub
+FROM vector_corsubagg_f ORDER BY a;
+SELECT max(a) FROM vector_corsubagg_f
+GROUP BY (SELECT min(g) FROM vector_corsubagg_j
+          WHERE vector_corsubagg_f.a =
+                (SELECT max(g) FROM vector_corsubagg_j GROUP BY h)
+          GROUP BY h);
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_corsubagg_f;
+DROP TABLE vector_corsubagg_j;
+-- ---- UNION branch with a duplicate projected column ----
+-- The append remap is keyed by child attribute; a "select a, a" branch
+-- mapped two output positions onto one batch column and the second
+-- branch's row came out as (d, d).  Such appends stay with the row
+-- executor now.
+CREATE TABLE vector_uniondup_a (x int, y int);
+CREATE TABLE vector_uniondup_b (p int, q int);
+INSERT INTO vector_uniondup_a VALUES (1, 1), (1, 2), (2, 1);
+INSERT INTO vector_uniondup_b VALUES (1, 3);
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SELECT * FROM (SELECT x, x FROM vector_uniondup_a
+               UNION SELECT p, q FROM vector_uniondup_b) u(g, h)
+ORDER BY 1, 2;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_uniondup_a;
+DROP TABLE vector_uniondup_b;
+-- ---- Correlated bitmap scan under a nested-loop join rescan ----
+-- A region whose batch aggregate read through the row adapter never
+-- rescanned its input chain: the parameterized bitmap heap scan kept
+-- its exhausted TID bitmap across rescans and the segment backend
+-- crashed in tbm_generic_iterate.
+CREATE TABLE vector_bmrescan_f (a int);
+CREATE TABLE vector_bmrescan_b (a int, b int);
+INSERT INTO vector_bmrescan_f SELECT i * 1000 FROM generate_series(1, 10) i;
+INSERT INTO vector_bmrescan_b SELECT i, i FROM generate_series(1, 100000) i;
+CREATE INDEX vector_bmrescan_bx ON vector_bmrescan_b USING bitmap(a);
+ANALYZE vector_bmrescan_f;
+ANALYZE vector_bmrescan_b;
+SET gp_vectorized_execution = force;
+SET optimizer = on;
+SET optimizer_join_order = query;
+SET optimizer_enable_hashjoin = off;
+SET optimizer_enable_groupagg = off;
+SET enable_sort = off;
+SELECT count(*) FROM vector_bmrescan_f f
+JOIN (SELECT a, count(*) AS cnt FROM vector_bmrescan_b GROUP BY a) grby
+  ON f.a = grby.a;
+SELECT f.a, grby.cnt FROM vector_bmrescan_f f
+JOIN (SELECT a, count(*) AS cnt FROM vector_bmrescan_b GROUP BY a) grby
+  ON f.a = grby.a ORDER BY 1 LIMIT 3;
+RESET enable_sort;
+RESET optimizer_enable_groupagg;
+RESET optimizer_enable_hashjoin;
+RESET optimizer_join_order;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_bmrescan_f;
+DROP TABLE vector_bmrescan_b;

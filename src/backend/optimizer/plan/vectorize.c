@@ -258,6 +258,7 @@ is_simple_append(VectorizeContext *ctx, Append *append)
 		else
 		{
 			ListCell   *firstlc;
+			bool		same = true;
 
 			if (list_length(first->plan.targetlist) != list_length(scan->plan.targetlist))
 				goto done;
@@ -276,6 +277,56 @@ is_simple_append(VectorizeContext *ctx, Append *append)
 				 */
 				if (exprType((Node *) firstte->expr) != exprType((Node *) scante->expr) ||
 					exprTypmod((Node *) firstte->expr) != exprTypmod((Node *) scante->expr))
+					goto done;
+				if (!IsA(firstte->expr, Var) || !IsA(scante->expr, Var) ||
+					((Var *) firstte->expr)->varattno !=
+					((Var *) scante->expr)->varattno)
+					same = false;
+			}
+			if (!same)
+			{
+				/*
+				 * The executor re-columns a divergent child through a
+				 * per-attribute remap keyed by Var attnos.  A non-Var entry
+				 * cannot be remapped at all, and a duplicate Var on either
+				 * side (a "select a, a" branch) would map two output
+				 * positions onto one batch column.  Keep such appends with
+				 * the row executor.
+				 */
+				int			n = list_length(first->plan.targetlist);
+				AttrNumber *fattnos;
+				AttrNumber *cattnos;
+				int			k = 0;
+				int			j;
+				bool		dup = false;
+
+				fattnos = palloc(sizeof(AttrNumber) * Max(n, 1));
+				cattnos = palloc(sizeof(AttrNumber) * Max(n, 1));
+				forboth(firstlc, first->plan.targetlist,
+						scanlc, scan->plan.targetlist)
+				{
+					TargetEntry *firstte = (TargetEntry *) lfirst(firstlc);
+					TargetEntry *scante = (TargetEntry *) lfirst(scanlc);
+
+					if (!IsA(firstte->expr, Var) || !IsA(scante->expr, Var))
+					{
+						dup = true;
+						break;
+					}
+					fattnos[k] = ((Var *) firstte->expr)->varattno;
+					cattnos[k] = ((Var *) scante->expr)->varattno;
+					k++;
+				}
+				for (k = 0; k < n && !dup; k++)
+					for (j = k + 1; j < n; j++)
+						if (fattnos[k] == fattnos[j] || cattnos[k] == cattnos[j])
+						{
+							dup = true;
+							break;
+						}
+				pfree(fattnos);
+				pfree(cattnos);
+				if (dup)
 					goto done;
 			}
 			if (scan->plan.qual != NIL)

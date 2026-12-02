@@ -2484,7 +2484,13 @@ VectorAggNext(VectorAggState *state)
 void
 VectorAggReset(VectorAggState *state)
 {
-	ExecReScanAgg(state->agg);
+	/*
+	 * Rescan through the generic entry point, not ExecReScanAgg directly:
+	 * the generic part propagates the aggregate's changed-parameter marks
+	 * into its child, which is what tells a completed Sort below to
+	 * re-read its input instead of rewinding stale sorted output.
+	 */
+	ExecReScan((PlanState *) state->agg);
 	/* the rescanned hash table drops the memoized group */
 	state->group_valid = false;
 	if (state->fast != NULL)

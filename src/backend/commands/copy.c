@@ -6187,6 +6187,15 @@ CopyFromFastGate(CopyState cstate)
 		return false;
 
 	/*
+	 * The text-mode fast scan hardcodes the default backslash escape;
+	 * a custom ESCAPE character (which quotes delimiters in the data)
+	 * needs the regular path.  CSV validates its escape per field.
+	 */
+	if (!cstate->csv_mode && cstate->escape != NULL &&
+		strcmp(cstate->escape, "\\") != 0)
+		return false;
+
+	/*
 	 * Clean rows are never rejected by the fast kernels: anything doubtful
 	 * falls back to the regular per-field path, whose error is caught by
 	 * the SREH machinery as before.  Ignored input columns keep the regular
@@ -6288,6 +6297,7 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 	int			limit;
 	int			nfields = 0;
 	bool		last_had_delim = false;
+	bool		loop_had_delim = false;
 	bool		delim_off = cstate->delim_off;
 	char		delimc = cstate->delim[0];
 	bool		csv = cstate->csv_mode;
@@ -6368,7 +6378,14 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 	 * data after the last expected column.  Recompute from the scan
 	 * position; it agrees with the loop's bookkeeping on every path the
 	 * loop did run.
+	 *
+	 * The QD's stopped-at-delimiter flag below needs the loop's value
+	 * instead: the loop skips the delimiter after the last processed
+	 * field, so for a line like "1," (the delimiter is the last
+	 * character) the recomputed flag is false while the QE is still
+	 * owed the empty field after that delimiter.
 	 */
+	loop_had_delim = last_had_delim;
 	last_had_delim = (p < line_end);
 
 	if (stop_processing_at_field >= 0)
@@ -6533,12 +6550,17 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 	{
 		/*
 		 * Mirror the regular split's bookkeeping: the QE owes more fields
-		 * only when a delimiter follows the last processed field.  Marking
-		 * a line-ended scan as stopped-at-delimiter made the QE parse an
-		 * empty residual as one empty field instead of reporting the
-		 * columns it still owes as missing data.
+		 * only when a delimiter follows the last processed field.  The
+		 * loop's flag, not the recomputed one: the loop skips the
+		 * delimiter after the last processed field, so for a line like
+		 * "1," the recomputed flag is false while the QE is still owed
+		 * the empty field after that delimiter.  A zero-field QD
+		 * (replicated tables) never ran the loop and forwards the whole
+		 * line: the residual exists whenever the line is non-empty.
 		 */
-		cstate->stopped_processing_at_delim = (p < line_end);
+		cstate->stopped_processing_at_delim =
+			(stop_processing_at_field == 0) ? (p < line_end) :
+			loop_had_delim;
 		cstate->line_buf.cursor = p - cstate->line_buf.data;
 	}
 	else

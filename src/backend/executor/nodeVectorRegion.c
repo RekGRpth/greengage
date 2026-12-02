@@ -2309,6 +2309,19 @@ VectorRegionRescan(CustomScanState *node)
 	state->position = 0;
 	state->join_position = 0;
 	state->eof = false;
+	/*
+	 * The generic ExecReScan propagates changed-parameter marks only into
+	 * lefttree/righttree, so a correlated rescan stops at the region
+	 * boundary: the wrapped chain would rescan without the marks and its
+	 * reuse shortcuts (a completed Sort rewinding its tuplesort, a filled
+	 * hash aggregate) would serve stale rows.  Mark the wrapped children
+	 * here; the marks then flow down the chain through the generic rescan
+	 * entry points.
+	 */
+	if (node->ss.ps.chgParam != NULL)
+		foreach(lc, node->custom_ps)
+			UpdateChangedParamSet((PlanState *) lfirst(lc),
+								  node->ss.ps.chgParam);
 	if (state->nestloop != NULL)
 		outerPlanState(state->nestloop) = state->nl_outer;
 	if (state->material != NULL)
