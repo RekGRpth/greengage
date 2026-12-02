@@ -78,6 +78,7 @@ CREATE TABLE SUBSELECT_TBL (
   f2 integer,
   f3 float
 );
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO SUBSELECT_TBL VALUES (1, 2, 3);
 INSERT INTO SUBSELECT_TBL VALUES (2, 3, 4);
 INSERT INTO SUBSELECT_TBL VALUES (3, 4, 5);
@@ -89,6 +90,7 @@ INSERT INTO SUBSELECT_TBL VALUES (8, 9, NULL);
 SELECT '' AS eight, * FROM SUBSELECT_TBL;
  eight | f1 | f2 | f3 
 -------+----+----+----
+       |  6 |  7 |  8
        |  2 |  3 |  4
        |  3 |  4 |  5
        |  2 |  2 |  2
@@ -96,7 +98,6 @@ SELECT '' AS eight, * FROM SUBSELECT_TBL;
        |  8 |  9 |   
        |  1 |  2 |  3
        |  1 |  1 |  1
-       |  6 |  7 |  8
 (8 rows)
 
 -- Uncorrelated subselects
@@ -140,8 +141,8 @@ SELECT '' AS three, f1, f2
  three | f1 | f2 
 -------+----+----
        |  6 |  7
-       |  8 |  9
        |  1 |  2
+       |  8 |  9
 (3 rows)
 
 -- Correlated subselects
@@ -164,11 +165,11 @@ SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
     (SELECT f2 FROM SUBSELECT_TBL WHERE CAST(upper.f2 AS float) = f3);
  six | Correlated Field | Second Field 
 -----+------------------+--------------
-     |                1 |            1
      |                2 |            4
      |                3 |            5
      |                2 |            2
      |                3 |            3
+     |                1 |            1
 (5 rows)
 
 SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
@@ -177,10 +178,10 @@ SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
                WHERE f2 = CAST(f3 AS integer));
  six | Correlated Field | Second Field 
 -----+------------------+--------------
+     |                6 |            8
      |                1 |            3
      |                2 |            4
      |                3 |            5
-     |                6 |            8
 (4 rows)
 
 SELECT '' AS five, f1 AS "Correlated Field"
@@ -189,11 +190,11 @@ SELECT '' AS five, f1 AS "Correlated Field"
                      WHERE f3 IS NOT NULL);
  five | Correlated Field 
 ------+------------------
-      |                2
-      |                3
-      |                2
-      |                3
       |                1
+      |                2
+      |                3
+      |                2
+      |                3
 (5 rows)
 
 --
@@ -233,32 +234,32 @@ SELECT *, pg_typeof(f1) FROM
 
 -- ... unless there's context to suggest differently
 explain (verbose, costs off) select '42' union all select '43';
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+         QUERY PLAN         
+----------------------------
  Append
    ->  Result
          Output: '42'::text
    ->  Result
          Output: '43'::text
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(6 rows)
 
 explain (verbose, costs off) select '42' union all select 43;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+     QUERY PLAN     
+--------------------
  Append
    ->  Result
          Output: 42
    ->  Result
          Output: 43
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(7 rows)
+(6 rows)
 
 -- check materialization of an initplan reference (bug #14524)
 explain (verbose, costs off)
 select 1 = all (select (select 1));
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+             QUERY PLAN              
+-------------------------------------
  Nested Loop Left Join
    Output: (1 = (1))
    Join Filter: true
@@ -276,7 +277,7 @@ select 1 = all (select (select 1));
                      ->  Result
                            Output: 1
  Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+(17 rows)
 
 select 1 = all (select (select 1));
  ?column? 
@@ -600,19 +601,19 @@ select * from float_table
   where float_col in (select num_col from numeric_table);
  float_col 
 -----------
-         2
          1
          3
+         2
 (3 rows)
 
 select * from numeric_table
   where num_col in (select float_col from float_table);
          num_col         
 -------------------------
-                       1
+                       2
  1.000000000000000000001
                        3
-                       2
+                       1
 (4 rows)
 
 --
@@ -806,8 +807,8 @@ select * from outer_text where (f1, f2) not in (select * from inner_text);
 --
 explain (verbose, costs off)
 select 'foo'::text in (select 'bar'::name union all select 'bar'::name);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+             QUERY PLAN              
+-------------------------------------
  Result
    Output: (hashed SubPlan 1)
    SubPlan 1
@@ -817,7 +818,7 @@ select 'foo'::text in (select 'bar'::name union all select 'bar'::name);
            ->  Result
                  Output: 'bar'::name
  Optimizer: Postgres query optimizer
-(10 rows)
+(9 rows)
 
 select 'foo'::text in (select 'bar'::name union all select 'bar'::name);
  ?column? 
@@ -1073,8 +1074,8 @@ reset optimizer;
 explain (verbose, costs off)
   select x, x from
     (select (select current_database()) as x from (values(1),(2)) v(y)) ss;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Values Scan on "*VALUES*"
    Output: $0, $1
    InitPlan 1 (returns $0)
@@ -1084,13 +1085,13 @@ explain (verbose, costs off)
      ->  Result
            Output: 'regression'::name
  Optimizer: Postgres query optimizer
-(10 rows)
+(9 rows)
 
 explain (verbose, costs off)
   select x, x from
     (select (select random()) as x from (values(1),(2)) v(y)) ss;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Subquery Scan on ss
    Output: ss.x, ss.x
    ->  Values Scan on "*VALUES*"
@@ -1099,13 +1100,13 @@ explain (verbose, costs off)
            ->  Result
                  Output: random()
  Optimizer: Postgres query optimizer
-(9 rows)
+(8 rows)
 
 explain (verbose, costs off)
   select x, x from
     (select (select current_database() where y=y) as x from (values(1),(2)) v(y)) ss;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Values Scan on "*VALUES*"
    Output: (SubPlan 1), (SubPlan 2)
    SubPlan 1
@@ -1117,7 +1118,7 @@ explain (verbose, costs off)
            Output: 'regression'::name
            One-Time Filter: ("*VALUES*".column1 = "*VALUES*".column1)
  Optimizer: Postgres query optimizer
-(12 rows)
+(11 rows)
 
 explain (verbose, costs off)
   select x, x from
@@ -1133,7 +1134,7 @@ explain (verbose, costs off)
                  Output: random()
                  One-Time Filter: ("*VALUES*".column1 = "*VALUES*".column1)
  Optimizer: Postgres query optimizer
-(10 rows)
+(9 rows)
 
 --
 -- Test rescan of a hashed subplan (the use of random() is to prevent the
@@ -1255,6 +1256,7 @@ where o.ten = 1;
 -- Check we don't misoptimize a NOT IN where the subquery returns no rows.
 --
 create temp table notinouter (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 create temp table notininner (b int not null);
 insert into notinouter values (null), (1);
 select * from notinouter where a not in (select b from notininner);
@@ -1329,7 +1331,7 @@ select * from
    ->  Result
          Output: false
  Optimizer: Pivotal Optimizer (GPORCA)
-(16 rows)
+(15 rows)
 
 select * from
 (values
@@ -1350,8 +1352,8 @@ explain (verbose, costs off)
 select * from int4_tbl where
   (case when f1 in (select unique1 from tenk1 a) then f1 else null end) in
   (select ten from tenk1 b);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Result
    Output: vector_region.f1
    Filter: (SubPlan 2)
@@ -1382,7 +1384,7 @@ select * from int4_tbl where
                        ->  Seq Scan on public.tenk1 b
                              Output: b.ten
  Optimizer: Postgres query optimizer
-(31 rows)
+(30 rows)
 
 select * from int4_tbl where
   (case when f1 in (select unique1 from tenk1 a) then f1 else null end) in
@@ -1423,7 +1425,7 @@ select * from int4_tbl o where (f1, f1) in
                                              ->  Seq Scan on public.int4_tbl i
                                                    Output: i.f1
  Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+(23 rows)
 
 select * from int4_tbl o where (f1, f1) in
   (select f1, generate_series(1,50) / 10 g from int4_tbl i group by f1);
@@ -1443,8 +1445,8 @@ select (select q from
 from int4_tbl;
      q     
 -----------
- (4,5,6.0)
  (1,2,3)
+ (4,5,6.0)
  (4,5,6.0)
  (1,2,3)
  (4,5,6.0)
@@ -1465,8 +1467,8 @@ select * from
         select true as b, 2 as id
     ) as t2
 where b and f1 >= 0;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.f1, vector_region.b, vector_region.id
    ->  Custom Scan (VectorRegion)
@@ -1490,7 +1492,7 @@ where b and f1 >= 0;
                            ->  Result
                                  Output: true, 2
  Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+(23 rows)
 
 select * from
     int4_tbl i4,
@@ -1503,11 +1505,11 @@ select * from
 where b and f1 >= 0;
      f1     | b | id 
 ------------+---+----
-     123456 | t |  1
-     123456 | t |  2
           0 | t |  2
  2147483647 | t |  1
  2147483647 | t |  2
+     123456 | t |  1
+     123456 | t |  2
 (5 rows)
 
 --
@@ -1553,8 +1555,8 @@ explain (verbose, costs off)
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
   where tattle(x, 8);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Result
    Output: (9), (unnest('{1,2,3,11,12,13}'::integer[]))
    Filter: tattle((9), 8)
@@ -1563,8 +1565,7 @@ select * from
          ->  Result
                Output: true
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: optimizer=on
-(9 rows)
+(8 rows)
 
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
@@ -1591,8 +1592,8 @@ explain (verbose, costs off)
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
   where tattle(x, 8);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Result
    Output: (9), (unnest('{1,2,3,11,12,13}'::integer[]))
    Filter: tattle((9), 8)
@@ -1601,8 +1602,7 @@ select * from
          ->  Result
                Output: true
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: optimizer=on
-(9 rows)
+(8 rows)
 
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
@@ -1628,8 +1628,8 @@ explain (verbose, costs off)
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
   where tattle(x, u);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Result
    Output: (9), (unnest('{1,2,3,11,12,13}'::integer[]))
    Filter: tattle((9), (unnest('{1,2,3,11,12,13}'::integer[])))
@@ -1638,8 +1638,7 @@ select * from
          ->  Result
                Output: true
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: optimizer=on
-(9 rows)
+(8 rows)
 
 select * from
   (select 9 as x, unnest(array[1,2,3,11,12,13]) as u) ss
@@ -1744,8 +1743,8 @@ set gp_cte_sharing to on;
 explain (verbose, costs off)
 with x as (select * from (select f1 from subselect_tbl) ss)
 select * from x where f1 = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: vector_region.f1
    ->  Custom Scan (VectorRegion)
@@ -1760,8 +1759,8 @@ select * from x where f1 = 1;
 explain (verbose, costs off)
 with x as materialized (select * from (select f1 from subselect_tbl) ss)
 select * from x where f1 = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: vector_region.f1
    ->  Custom Scan (VectorRegion)
@@ -1776,8 +1775,8 @@ select * from x where f1 = 1;
 explain (verbose, costs off)
 with x as (select * from (select f1, current_database() from subselect_tbl) ss)
 select * from x where f1 = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: vector_region.f1, vector_region.current_database
    ->  Custom Scan (VectorRegion)
@@ -1794,8 +1793,8 @@ select * from x where f1 = 1;
 explain (verbose, costs off)
 with x as (select * from (select f1, random() from subselect_tbl) ss)
 select * from x where f1 = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: share0_ref2.f1, share0_ref2.random
    ->  Sequence
@@ -1811,18 +1810,15 @@ select * from x where f1 = 1;
                ->  Shared Scan (share slice:id 1:0)
                      Output: share0_ref2.f1, share0_ref2.random
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: gp_cte_sharing=on, optimizer=on
 (16 rows)
 
 create temporary sequence ts;
 create table vol_test(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (verbose, costs off)
 with x as (select * from (select a, nextval('ts') from vol_test) ss)
 select * from x where a = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: share0_ref2.a, share0_ref2.nextval
    ->  Sequence
@@ -1838,7 +1834,6 @@ select * from x where a = 1;
                ->  Shared Scan (share slice:id 1:0)
                      Output: share0_ref2.a, share0_ref2.nextval
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: gp_cte_sharing=on, optimizer=on
 (16 rows)
 
 drop sequence ts;
@@ -1851,8 +1846,8 @@ drop table vol_test;
 explain (verbose, costs off)
 with x as (select * from (select f1 from subselect_tbl for update) ss)
 select * from x where f1 = 1;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: vector_region.f1
    ->  Custom Scan (VectorRegion)
@@ -1867,39 +1862,35 @@ select * from x where f1 = 1;
 explain (verbose, costs off)
 with x as (select * from (select f1, current_database() as n from subselect_tbl) ss)
 select * from x, x x2 where x.n = x2.n;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_1.f1, vector_region_1.n, vector_region_1.f1_1, vector_region_1.n_1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region_1.f1, vector_region_1.n, vector_region_1.f1_1, vector_region_1.n_1
-         ->  Hash Join
-               Output: share0_ref2.f1, share0_ref2.n, share0_ref1.f1, share0_ref1.n
-               Hash Cond: (share0_ref2.n = share0_ref1.n)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+   Output: share0_ref2.f1, share0_ref2.n, share0_ref1.f1, share0_ref1.n
+   ->  Hash Join
+         Output: share0_ref2.f1, share0_ref2.n, share0_ref1.f1, share0_ref1.n
+         Hash Cond: (share0_ref2.n = share0_ref1.n)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Output: share0_ref2.f1, share0_ref2.n
+               Hash Key: share0_ref2.n
+               ->  Shared Scan (share slice:id 2:0)
                      Output: share0_ref2.f1, share0_ref2.n
-                     Hash Key: share0_ref2.n
-                     ->  Shared Scan (share slice:id 2:0)
-                           Output: share0_ref2.f1, share0_ref2.n
-               ->  Hash
+         ->  Hash
+               Output: share0_ref1.f1, share0_ref1.n
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
                      Output: share0_ref1.f1, share0_ref1.n
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: share0_ref1.n
+                     ->  Shared Scan (share slice:id 3:0)
                            Output: share0_ref1.f1, share0_ref1.n
-                           Hash Key: share0_ref1.n
-                           ->  Shared Scan (share slice:id 3:0)
-                                 Output: share0_ref1.f1, share0_ref1.n
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.f1, vector_region.n
-                                       ->  Seq Scan on public.subselect_tbl
-                                             Output: subselect_tbl.f1, 'regression'::name
+                           ->  Seq Scan on public.subselect_tbl
+                                 Output: subselect_tbl.f1, 'regression'::name
  Optimizer: Postgres query optimizer
-(25 rows)
+(21 rows)
 
 explain (verbose, costs off)
 with x as not materialized (select * from (select f1, current_database() as n from subselect_tbl) ss)
 select * from x, x x2 where x.n = x2.n;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_2.f1, vector_region_2.n, vector_region_2.f1_1, vector_region_2.n_1
    ->  Custom Scan (VectorRegion)
@@ -1935,8 +1926,8 @@ with recursive x(a) as
     select z.a || z1.a as a from z cross join z as z1
     where length(z.a || z1.a) < 5))
 select * from x;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Recursive Union
    ->  Values Scan on "*VALUES*"
          Output: "*VALUES*".column1
@@ -1948,7 +1939,6 @@ select * from x;
          ->  WorkTable Scan on x x_1
                Output: x_1.a
  Optimizer: Postgres query optimizer
- Settings: gp_cte_sharing=on, optimizer=on
 (12 rows)
 
 with recursive x(a) as
@@ -1992,8 +1982,8 @@ with recursive x(a) as
     select z.a || z.a as a from z
     where length(z.a || z.a) < 5))
 select * from x;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Recursive Union
    ->  Values Scan on "*VALUES*"
          Output: "*VALUES*".column1
@@ -2003,7 +1993,6 @@ select * from x;
                Output: x.a
                Filter: (length((x.a || x.a)) < 5)
  Optimizer: Postgres query optimizer
- Settings: gp_cte_sharing=on, optimizer=on
 (10 rows)
 
 with recursive x(a) as
@@ -2027,8 +2016,8 @@ select * from x;
 explain (verbose, costs off)
 with x as (select * from int4_tbl)
 select * from (with y as (select * from x) select * from y) ss;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.f1
    ->  Custom Scan (VectorRegion)
@@ -2041,8 +2030,8 @@ select * from (with y as (select * from x) select * from y) ss;
 explain (verbose, costs off)
 with x as materialized (select * from int4_tbl)
 select * from (with y as (select * from x) select * from y) ss;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.f1
    ->  Custom Scan (VectorRegion)
@@ -2057,20 +2046,19 @@ select * from (with y as (select * from x) select * from y) ss;
 explain (verbose, costs off)
 with x as (select 1 as y)
 select * from (with x as (select 2 as y) select * from x) ss;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+           QUERY PLAN            
+---------------------------------
  Result
    Output: 2
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: gp_cte_sharing=on, optimizer=on
 (4 rows)
 
 -- Row marks are not pushed into CTEs
 explain (verbose, costs off)
 with x as (select * from subselect_tbl)
 select * from x for update;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.f1, vector_region.f2, vector_region.f3
    ->  Custom Scan (VectorRegion)
@@ -2099,8 +2087,8 @@ select j,
 (select j from (select j) q2)
 from t
 group by i, j;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.j, vector_region.j_1
    ->  Custom Scan (VectorRegion)
@@ -2119,7 +2107,7 @@ group by i, j;
                        ->  Result
                              Output: true
  Optimizer: GPORCA
-(19 rows)
+(18 rows)
 
 select j,
 (select j from (select j) q2)
@@ -2170,7 +2158,7 @@ group by j, q1;
                                                      ->  Result
                                                            Output: true
  Optimizer: GPORCA
-(26 rows)
+(25 rows)
 
 select j, 1 as c,
 (select j from (select j) q2) q1
@@ -2187,8 +2175,8 @@ group by j, q1;
 -- should correctly process args of the aggregation during normalization.
 explain (verbose, costs off)
 select (select max((select t.i))) from t;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Finalize Aggregate
    Output: (SubPlan 2)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2208,7 +2196,7 @@ select (select max((select t.i))) from t;
            ->  Result
                  Output: true
  Optimizer: GPORCA
-(20 rows)
+(19 rows)
 
 select (select max((select t.i))) from t;
  max 
@@ -2287,7 +2275,7 @@ where
                                                                      ->  Seq Scan on public.tl4
                                                                            Output: tl4.d
  Optimizer: GPORCA
-(46 rows)
+(45 rows)
 
 select * from tl1
 where
@@ -2309,6 +2297,11 @@ drop table tl2;
 drop table tl3;
 drop table tl4;
 --Test case for subquery, which returns more than one rows
+-- start_ignore
+drop table if exists table1, table2;
+NOTICE:  table "table1" does not exist, skipping
+NOTICE:  table "table2" does not exist, skipping
+-- end_ignore
 create table table1 as
     select * from (values (1, 0), (1, 0)) v(a, b) distributed by (a);
 create table table2 as
@@ -2343,6 +2336,11 @@ select * from table1 where 10 in
 
 drop table table1, table2;
 --Fix Values Scan with parameters in subselect
+-- start_ignore
+drop table if exists table1, table2;
+NOTICE:  table "table1" does not exist, skipping
+NOTICE:  table "table2" does not exist, skipping
+-- end_ignore
 create table table1 (i int, j int) distributed replicated;
 insert into table1 select i, i from generate_series(1, 3) i;
 create table table2 (i int, j int) distributed by (i);

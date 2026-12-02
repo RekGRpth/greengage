@@ -6,7 +6,9 @@
 -- s/\(cost=.*\)//
 -- end_matchsubs
 CREATE TABLE a (aa TEXT);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE b (bb TEXT) INHERITS (a);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE c (cc TEXT) INHERITS (a);
 CREATE TABLE d (dd TEXT) INHERITS (b,c,a);
 NOTICE:  merging multiple inherited definitions of column "aa"
@@ -67,12 +69,12 @@ SELECT relname, a.* FROM a, pg_class where a.tableoid = pg_class.oid;
 SELECT relname, b.* FROM b, pg_class where b.tableoid = pg_class.oid;
  relname |    aa    | bb 
 ---------+----------+----
+ d       | dddd     | 
+ d       | dddddddd | 
  b       | bbbbbbbb | 
  d       | ddd      | 
  d       | ddddd    | 
  d       | dddddd   | 
- d       | dddd     | 
- d       | dddddddd | 
  b       | bbb      | 
  b       | bbbb     | 
  b       | bbbbb    | 
@@ -84,29 +86,29 @@ SELECT relname, b.* FROM b, pg_class where b.tableoid = pg_class.oid;
 SELECT relname, c.* FROM c, pg_class where c.tableoid = pg_class.oid;
  relname |    aa    | cc 
 ---------+----------+----
+ c       | ccccc    | 
+ d       | dddd     | 
+ d       | dddddddd | 
+ c       | cccc     | 
+ c       | cccccc   | 
+ c       | ccccccc  | 
+ d       | ddddddd  | 
  c       | ccc      | 
  c       | cccccccc | 
  d       | ddd      | 
  d       | ddddd    | 
  d       | dddddd   | 
- c       | cccc     | 
- c       | cccccc   | 
- c       | ccccccc  | 
- d       | ddddddd  | 
- c       | ccccc    | 
- d       | dddd     | 
- d       | dddddddd | 
 (12 rows)
 
 SELECT relname, d.* FROM d, pg_class where d.tableoid = pg_class.oid;
  relname |    aa    | bb | cc | dd 
 ---------+----------+----+----+----
+ d       | dddd     |    |    | 
+ d       | dddddddd |    |    | 
+ d       | ddddddd  |    |    | 
  d       | ddd      |    |    | 
  d       | ddddd    |    |    | 
  d       | dddddd   |    |    | 
- d       | ddddddd  |    |    | 
- d       | dddd     |    |    | 
- d       | dddddddd |    |    | 
 (6 rows)
 
 SELECT relname, a.* FROM ONLY a, pg_class where a.tableoid = pg_class.oid;
@@ -123,12 +125,12 @@ SELECT relname, a.* FROM ONLY a, pg_class where a.tableoid = pg_class.oid;
 SELECT relname, b.* FROM ONLY b, pg_class where b.tableoid = pg_class.oid;
  relname |    aa    | bb 
 ---------+----------+----
+ b       | bbbbbbbb | 
  b       | bbb      | 
  b       | bbbb     | 
  b       | bbbbb    | 
  b       | bbbbbb   | 
  b       | bbbbbbb  | 
- b       | bbbbbbbb | 
 (6 rows)
 
 SELECT relname, c.* FROM ONLY c, pg_class where c.tableoid = pg_class.oid;
@@ -146,11 +148,11 @@ SELECT relname, d.* FROM ONLY d, pg_class where d.tableoid = pg_class.oid;
  relname |    aa    | bb | cc | dd 
 ---------+----------+----+----+----
  d       | ddddddd  |    |    | 
+ d       | dddd     |    |    | 
+ d       | dddddddd |    |    | 
  d       | ddd      |    |    | 
  d       | ddddd    |    |    | 
  d       | dddddd   |    |    | 
- d       | dddd     |    |    | 
- d       | dddddddd |    |    | 
 (6 rows)
 
 UPDATE a SET aa='zzzz' WHERE aa='aaaa';
@@ -161,11 +163,6 @@ UPDATE a SET aa='zzzzzz' WHERE aa LIKE 'aaa%';
 SELECT relname, a.* FROM a, pg_class where a.tableoid = pg_class.oid;
  relname |    aa    
 ---------+----------
- a       | zzzz
- a       | zzzzz
- c       | ccccc
- d       | dddd
- d       | dddddddd
  b       | bbbbbbbb
  c       | ccc
  c       | cccccccc
@@ -185,6 +182,11 @@ SELECT relname, a.* FROM a, pg_class where a.tableoid = pg_class.oid;
  c       | cccccc
  c       | ccccccc
  d       | ddddddd
+ a       | zzzz
+ a       | zzzzz
+ c       | ccccc
+ d       | dddd
+ d       | dddddddd
 (24 rows)
 
 SELECT relname, b.* FROM b, pg_class where b.tableoid = pg_class.oid;
@@ -192,21 +194,26 @@ SELECT relname, b.* FROM b, pg_class where b.tableoid = pg_class.oid;
 ---------+----------+----
  d       | dddd     | 
  d       | dddddddd | 
- b       | bbbbbbbb | 
- d       | ddd      | 
- d       | ddddd    | 
- d       | dddddd   | 
  b       | bbb      | 
  b       | bbbb     | 
  b       | bbbbb    | 
  b       | bbbbbb   | 
  b       | bbbbbbb  | 
  d       | ddddddd  | 
+ b       | bbbbbbbb | 
+ d       | ddd      | 
+ d       | ddddd    | 
+ d       | dddddd   | 
 (12 rows)
 
 SELECT relname, c.* FROM c, pg_class where c.tableoid = pg_class.oid;
  relname |    aa    | cc 
 ---------+----------+----
+ c       | ccc      | 
+ c       | cccccccc | 
+ d       | ddd      | 
+ d       | ddddd    | 
+ d       | dddddd   | 
  c       | ccccc    | 
  d       | dddd     | 
  d       | dddddddd | 
@@ -214,66 +221,61 @@ SELECT relname, c.* FROM c, pg_class where c.tableoid = pg_class.oid;
  c       | cccccc   | 
  c       | ccccccc  | 
  d       | ddddddd  | 
- c       | ccc      | 
- c       | cccccccc | 
- d       | ddd      | 
- d       | ddddd    | 
- d       | dddddd   | 
 (12 rows)
 
 SELECT relname, d.* FROM d, pg_class where d.tableoid = pg_class.oid;
  relname |    aa    | bb | cc | dd 
 ---------+----------+----+----+----
- d       | dddd     |    |    | 
- d       | dddddddd |    |    | 
  d       | ddd      |    |    | 
  d       | ddddd    |    |    | 
  d       | dddddd   |    |    | 
+ d       | dddd     |    |    | 
+ d       | dddddddd |    |    | 
  d       | ddddddd  |    |    | 
 (6 rows)
 
 SELECT relname, a.* FROM ONLY a, pg_class where a.tableoid = pg_class.oid;
  relname |   aa   
 ---------+--------
- a       | zzzzzz
- a       | zzzzzz
- a       | zzzzzz
- a       | zzzzzz
  a       | zzzz
  a       | zzzzz
+ a       | zzzzzz
+ a       | zzzzzz
+ a       | zzzzzz
+ a       | zzzzzz
 (6 rows)
 
 SELECT relname, b.* FROM ONLY b, pg_class where b.tableoid = pg_class.oid;
  relname |    aa    | bb 
 ---------+----------+----
- b       | bbbbbbbb | 
  b       | bbb      | 
  b       | bbbb     | 
  b       | bbbbb    | 
  b       | bbbbbb   | 
  b       | bbbbbbb  | 
+ b       | bbbbbbbb | 
 (6 rows)
 
 SELECT relname, c.* FROM ONLY c, pg_class where c.tableoid = pg_class.oid;
  relname |    aa    | cc 
 ---------+----------+----
+ c       | ccccc    | 
  c       | cccc     | 
  c       | cccccc   | 
  c       | ccccccc  | 
  c       | ccc      | 
  c       | cccccccc | 
- c       | ccccc    | 
 (6 rows)
 
 SELECT relname, d.* FROM ONLY d, pg_class where d.tableoid = pg_class.oid;
  relname |    aa    | bb | cc | dd 
 ---------+----------+----+----+----
- d       | ddd      |    |    | 
- d       | ddddd    |    |    | 
- d       | dddddd   |    |    | 
  d       | dddd     |    |    | 
  d       | dddddddd |    |    | 
  d       | ddddddd  |    |    | 
+ d       | ddd      |    |    | 
+ d       | ddddd    |    |    | 
+ d       | dddddd   |    |    | 
 (6 rows)
 
 UPDATE b SET aa='new';
@@ -282,9 +284,6 @@ SELECT relname, a.* FROM a, pg_class where a.tableoid = pg_class.oid;
 ---------+----------
  c       | ccc
  c       | cccccccc
- a       | zzzz
- a       | zzzzz
- c       | ccccc
  a       | zzzzzz
  a       | zzzzzz
  a       | zzzzzz
@@ -304,6 +303,9 @@ SELECT relname, a.* FROM a, pg_class where a.tableoid = pg_class.oid;
  d       | new
  d       | new
  d       | new
+ a       | zzzz
+ a       | zzzzz
+ c       | ccccc
 (24 rows)
 
 SELECT relname, b.* FROM b, pg_class where b.tableoid = pg_class.oid;
@@ -335,9 +337,9 @@ SELECT relname, c.* FROM c, pg_class where c.tableoid = pg_class.oid;
  d       | new      | 
  d       | new      | 
  d       | new      | 
- c       | ccccc    | 
  c       | ccc      | 
  c       | cccccccc | 
+ c       | ccccc    | 
 (12 rows)
 
 SELECT relname, d.* FROM d, pg_class where d.tableoid = pg_class.oid;
@@ -376,12 +378,12 @@ SELECT relname, b.* FROM ONLY b, pg_class where b.tableoid = pg_class.oid;
 SELECT relname, c.* FROM ONLY c, pg_class where c.tableoid = pg_class.oid;
  relname |    aa    | cc 
 ---------+----------+----
- c       | cccc     | 
- c       | cccccc   | 
- c       | ccccccc  | 
  c       | ccccc    | 
  c       | ccc      | 
  c       | cccccccc | 
+ c       | cccc     | 
+ c       | cccccc   | 
+ c       | ccccccc  | 
 (6 rows)
 
 SELECT relname, d.* FROM ONLY d, pg_class where d.tableoid = pg_class.oid;
@@ -545,6 +547,8 @@ ERROR:  null value in column "aa" violates not-null constraint
 DETAIL:  Failing row contains (null, text).
 -- Check inherited UPDATE with all children excluded
 create table some_tab (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table some_tab_child () inherits (some_tab);
 insert into some_tab_child values(1,2);
 explain (verbose, costs off)
@@ -590,8 +594,12 @@ drop table some_tab cascade;
 NOTICE:  drop cascades to table some_tab_child
 -- Check UPDATE with inherited target and an inherited source table
 create temp table foo(f1 int, f2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table foo2(f3 int) inherits (foo);
 create temp table bar(f1 int, f2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table bar2(f3 int) inherits (bar);
 insert into foo values(1,1);
 insert into foo values(3,3);
@@ -639,10 +647,12 @@ select tableoid::regclass::text as relname, bar.* from bar order by 1,2;
 
 -- Check UPDATE with *partitioned* inherited target and an appendrel subquery
 create table some_tab (a int);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into some_tab values (0);
 create table some_tab_child () inherits (some_tab);
 insert into some_tab_child values (1);
 create table parted_tab (a int, b char) partition by list (a);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table parted_tab_part1 partition of parted_tab for values in (1);
 create table parted_tab_part2 partition of parted_tab for values in (2);
 create table parted_tab_part3 partition of parted_tab for values in (3);
@@ -689,6 +699,7 @@ explain update parted_tab set a = 2 where false;
 drop table parted_tab;
 -- Check UPDATE with multi-level partitioned inherited target
 create table mlparted_tab (a int, b char, c text) partition by list (a);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table mlparted_tab_part1 partition of mlparted_tab for values in (1);
 create table mlparted_tab_part2 partition of mlparted_tab for values in (2) partition by list (b);
 create table mlparted_tab_part3 partition of mlparted_tab for values in (3);
@@ -713,7 +724,9 @@ drop table some_tab cascade;
 NOTICE:  drop cascades to table some_tab_child
 /* Test multiple inheritance of column defaults */
 CREATE TABLE firstparent (tomorrow date default now()::date + 1);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE secondparent (tomorrow date default  now() :: date  +  1);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE jointchild () INHERITS (firstparent, secondparent);  -- ok
 NOTICE:  merging multiple inherited definitions of column "tomorrow"
 CREATE TABLE thirdparent (tomorrow date default now()::date - 1);
@@ -746,12 +759,9 @@ select * from d;
 -- an unrelated parent.
 create temp table parent1(f1 int, f2 int);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table parent2(f1 int, f3 bigint);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table childtab(f4 int) inherits(parent1, parent2);
-NOTICE:  table has parent, setting distribution columns to match parent table
 NOTICE:  merging multiple inherited definitions of column "f1"
 alter table parent1 alter column f1 type bigint;  -- fail, conflict w/parent2
 ERROR:  cannot alter inherited column "f1" of relation "childtab"
@@ -841,8 +851,6 @@ drop table derived;
 drop table base;
 create table p1(ff1 int);
 create table p2(f1 text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create function p2text(p2) returns text as 'select $1.f1' language sql;
 create table c1(f3 int) inherits(p1,p2);
 insert into c1 values(123456789, 'hi', 42);
@@ -970,6 +978,7 @@ drop table bc;
 drop table ac;
 create table p1(f1 int);
 create table p2(f2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f2' as the Greengage Database data distribution key for this table.
 create table c1(f3 int) inherits(p1,p2);
 insert into c1 values(1,-1,2);
 alter table p2 add constraint cc check (f2>0);  -- fail
@@ -1637,7 +1646,6 @@ explain (verbose, costs off) select min(1-id) from matest0;
                                    Output: matest3.id, (1 - matest3.id)
                                    Index Cond: ((1 - matest3.id) IS NOT NULL)
  Optimizer: Postgres query optimizer
- Settings: enable_bitmapscan=off, enable_seqscan=off, optimizer=off
 (29 rows)
 
 select min(1-id) from matest0;
@@ -1720,12 +1728,13 @@ ORDER BY thousand, tenthous;
    Merge Key: vector_region.thousand, vector_region.tenthous
    ->  Sort
          Sort Key: vector_region.thousand, vector_region.tenthous
-         ->  Custom Scan (VectorRegion)
-               ->  Append
+         ->  Append
+               ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on tenk1 tenk1_1
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(9 rows)
+(10 rows)
 
 explain (costs off)
 SELECT thousand, tenthous, thousand+tenthous AS x FROM tenk1
@@ -1812,12 +1821,13 @@ ORDER BY x, y;
    Merge Key: vector_region.thousand, vector_region.tenthous
    ->  Sort
          Sort Key: vector_region.thousand, vector_region.tenthous
-         ->  Custom Scan (VectorRegion)
-               ->  Append
+         ->  Append
+               ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on tenk1 a
+               ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on tenk1 b
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- exercise rescan code path via a repeatedly-evaluated subquery
 explain (costs off)
@@ -1868,11 +1878,7 @@ rollback;
 -- Check handling of MULTIEXPR SubPlans in inherited updates
 --
 create table inhpar(f1 int, f2 name);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table inhcld(f2 name, f1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f2' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 alter table inhcld inherit inhpar;
 insert into inhpar select x, x::text from generate_series(1,5) x;
 insert into inhcld select x::text, x from generate_series(6,10) x;
@@ -1919,16 +1925,16 @@ update inhpar i set (f1, f2) = (select i.f1, i.f2 || '-' from int4_tbl limit 1);
 select * from inhpar;
  f1 | f2  
 ----+-----
-  1 | 1-
-  6 | 6-
-  5 | 5-
-  9 | 9-
-  7 | 7-
   2 | 2-
   3 | 3-
   4 | 4-
  10 | 10-
   8 | 8-
+  1 | 1-
+  6 | 6-
+  5 | 5-
+  9 | 9-
+  7 | 7-
 (10 rows)
 
 drop table inhpar cascade;
@@ -2058,8 +2064,8 @@ insert into inh_temp_child_2 values (4);
 select tableoid::regclass, a1 from inh_perm_parent;
     tableoid     | a1 
 -----------------+----
- inh_temp_child  |  3
  inh_perm_parent |  1
+ inh_temp_child  |  3
 (2 rows)
 
 select tableoid::regclass, a1 from inh_temp_parent;
@@ -2752,8 +2758,6 @@ drop table range_parted;
 -- Check that we allow access to a child table's statistics when the user
 -- has permissions only for the parent table.
 create table permtest_parent (a int, b text, c text) partition by list (a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table permtest_child (b text, c text, a int) partition by list (b) distributed by (a);
 create table permtest_grandchild (c text, b text, a int) distributed by (a);
 alter table permtest_child attach partition permtest_grandchild for values in ('a');
@@ -2856,7 +2860,6 @@ CREATE TABLE errtst_parent (
     CONSTRAINT shdata_small CHECK(shdata < 3)
 ) PARTITION BY RANGE (partid);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'partid' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- fast defaults lead to attribute mapping being used in one
 -- direction, but not the other
 CREATE TABLE errtst_child_fastdef (
@@ -2865,7 +2868,6 @@ CREATE TABLE errtst_child_fastdef (
     CONSTRAINT shdata_small CHECK(shdata < 3)
 );
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'partid' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- no remapping in either direction necessary
 CREATE TABLE errtst_child_plaindef (
     partid int not null,
@@ -2875,7 +2877,6 @@ CREATE TABLE errtst_child_plaindef (
     CHECK(data < 10)
 );
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'partid' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- remapping in both direction
 CREATE TABLE errtst_child_reorder (
     data int NOT NULL DEFAULT 0,
@@ -2895,33 +2896,33 @@ INSERT INTO errtst_parent(partid, shdata, data) VALUES ('10', '1', '5');
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('20', '1', '5');
 -- insert with child check constraint error
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ( '0', '1', '10');
-ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"
 DETAIL:  Failing row contains (0, 1, 10).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('10', '1', '10');
-ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"
 DETAIL:  Failing row contains (10, 1, 10).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('20', '1', '10');
-ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"
 DETAIL:  Failing row contains (20, 1, 10).
 -- insert with child not null constraint error
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ( '0', '1', NULL);
-ERROR:  null value in column "data" violates not-null constraint  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  null value in column "data" violates not-null constraint
 DETAIL:  Failing row contains (0, 1, null).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('10', '1', NULL);
-ERROR:  null value in column "data" violates not-null constraint  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  null value in column "data" violates not-null constraint
 DETAIL:  Failing row contains (10, 1, null).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('20', '1', NULL);
-ERROR:  null value in column "data" violates not-null constraint  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  null value in column "data" violates not-null constraint
 DETAIL:  Failing row contains (20, 1, null).
 -- insert with shared check constraint error
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ( '0', '5', '5');
-ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "shdata_small"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "shdata_small"
 DETAIL:  Failing row contains (0, 5, 5).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('10', '5', '5');
-ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "shdata_small"  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "shdata_small"
 DETAIL:  Failing row contains (10, 5, 5).
 INSERT INTO errtst_parent(partid, shdata, data) VALUES ('20', '5', '5');
-ERROR:  new row for relation "errtst_child_reorder" violates check constraint "shdata_small"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_reorder" violates check constraint "shdata_small"
 DETAIL:  Failing row contains (20, 5, 5).
 -- within partition update without child check constraint violation
 BEGIN;
@@ -2931,13 +2932,13 @@ UPDATE errtst_parent SET data = data + 1 WHERE partid = 20;
 ROLLBACK;
 -- within partition update with child check constraint violation
 UPDATE errtst_parent SET data = data + 10 WHERE partid = 0;
-ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"
 DETAIL:  Failing row contains (0, 1, 15).
 UPDATE errtst_parent SET data = data + 10 WHERE partid = 10;
-ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"
 DETAIL:  Failing row contains (10, 1, 15).
 UPDATE errtst_parent SET data = data + 10 WHERE partid = 20;
-ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"
 DETAIL:  Failing row contains (20, 1, 15).
 -- direct leaf partition update, without partition id violation
 BEGIN;
@@ -2947,13 +2948,13 @@ UPDATE errtst_child_reorder SET partid = 21 WHERE partid = 20;
 ROLLBACK;
 -- direct leaf partition update, with partition id violation
 UPDATE errtst_child_fastdef SET partid = partid + 10 WHERE partid = 0;
-ERROR:  new row for relation "errtst_child_fastdef" violates partition constraint  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  new row for relation "errtst_child_fastdef" violates partition constraint
 DETAIL:  Failing row contains (10, 1, 5).
 UPDATE errtst_child_plaindef SET partid = partid + 10 WHERE partid = 10;
-ERROR:  new row for relation "errtst_child_plaindef" violates partition constraint  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_plaindef" violates partition constraint
 DETAIL:  Failing row contains (20, 1, 5).
 UPDATE errtst_child_reorder SET partid = partid + 10 WHERE partid = 20;
-ERROR:  new row for relation "errtst_child_reorder" violates partition constraint  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_reorder" violates partition constraint
 DETAIL:  Failing row contains (5, 1, 30).
 -- partition move, without child check constraint violation
 BEGIN;
@@ -2963,16 +2964,16 @@ UPDATE errtst_parent SET partid = 0, data = data + 1 WHERE partid = 20;
 ROLLBACK;
 -- partition move, with child check constraint violation
 UPDATE errtst_parent SET partid = 10, data = data + 10 WHERE partid = 0;
-ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"  (seg2 127.0.0.1:40002 pid=45681)
+ERROR:  new row for relation "errtst_child_plaindef" violates check constraint "errtst_child_plaindef_data_check"
 DETAIL:  Failing row contains (10, 1, 15).
 UPDATE errtst_parent SET partid = 20, data = data + 10 WHERE partid = 10;
-ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_reorder" violates check constraint "errtst_child_reorder_data_check"
 DETAIL:  Failing row contains (20, 1, 15).
 UPDATE errtst_parent SET partid = 0, data = data + 10 WHERE partid = 20;
-ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  new row for relation "errtst_child_fastdef" violates check constraint "errtest_child_fastdef_data_check"
 DETAIL:  Failing row contains (0, 1, 15).
 -- partition move, without target partition
 UPDATE errtst_parent SET partid = 30, data = data + 10 WHERE partid = 20;
-ERROR:  no partition of relation "errtst_parent" found for row  (seg1 127.0.0.1:40001 pid=45680)
+ERROR:  no partition of relation "errtst_parent" found for row
 DETAIL:  Partition key of the failing row contains (partid) = (30).
 DROP TABLE errtst_parent;
