@@ -960,8 +960,16 @@ fast_groups_supported(VectorAggState *state, VectorBatch *batch)
 	if (agg->aggstrategy != AGG_HASHED || agg->num_hashes != 1 ||
 		agg->streaming || agg->hash_spill_mode)
 		return false;
-	if (perhash->numhashGrpCols < 1 ||
-		perhash->numhashGrpCols > VFAST_MAXKEYS)
+	/*
+	 * numhashGrpCols counts the grouping columns plus every other input
+	 * column the standard hash table carries for the output projection
+	 * (an aggregate over a non-grouped column, like count(b) with
+	 * GROUP BY a, e).  The flat fast table stores and retrieves the
+	 * grouping key only, so it can stand in for the standard table only
+	 * when there are no such payload columns.
+	 */
+	if (perhash->numhashGrpCols != perhash->numCols ||
+		perhash->numCols < 1 || perhash->numCols > VFAST_MAXKEYS)
 		return false;
 	for (col = 0; col < perhash->numhashGrpCols; col++)
 	{
@@ -999,7 +1007,7 @@ fast_groups_init(VectorAggState *state, VectorBatch *batch)
 	t->nbuckets = nbuckets;
 	t->buckets = MemoryContextAllocZero(state->context,
 										sizeof(uint32) * nbuckets);
-	t->nkeys = perhash->numhashGrpCols;
+	t->nkeys = perhash->numCols;
 	t->ntrans = Max(agg->numtrans, 1);
 	t->nslots = 1024;
 	t->keys = MemoryContextAlloc(state->context,
@@ -2493,7 +2501,20 @@ VectorAggReset(VectorAggState *state)
 	ExecReScan((PlanState *) state->agg);
 	/* the rescanned hash table drops the memoized group */
 	state->group_valid = false;
-	if (state->fast != NULL)
+	/* A reused hash table must be iterated, not populated a second time. */
+	state->input_done = state->agg->aggstrategy == AGG_HASHED &&
+		state->agg->table_filled;
+	if (state->fast != NULL && state->input_done)
+	{
+		/*
+		 * ExecReScanAgg reused the filled hash table, so the groups the
+		 * fast table holds are still the current input's groups: only
+		 * rewind the retrieval cursor.  Wiping the table here while the
+		 * input scan is skipped would retrieve an empty aggregate.
+		 */
+		state->fast_pos = 0;
+	}
+	else if (state->fast != NULL)
 	{
 		VectorAggFastGroups *t = state->fast;
 
@@ -2526,9 +2547,6 @@ VectorAggReset(VectorAggState *state)
 	}
 	/* the multi-set plain walk restarts from the first grouping set */
 	state->plain_set_index = 0;
-	/* A reused hash table must be iterated, not populated a second time. */
-	state->input_done = state->agg->aggstrategy == AGG_HASHED &&
-		state->agg->table_filled;
 	if (state->multi_phase)
 	{
 		AggState   *agg = state->agg;

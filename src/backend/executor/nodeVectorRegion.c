@@ -2057,7 +2057,14 @@ VectorRegionExec(CustomScanState *node)
 		}
 	}
 
-	if (state->sort != NULL && state->sort->randomAccess)
+	/*
+	 * A sort root rewinds through the random-access reader.  An aggregate
+	 * region with a pass-through sort must NOT take this branch: its sort
+	 * is fed with sort_attnos inside the aggregate driver below, and
+	 * output_attnos is never built for it.
+	 */
+	if (state->sort != NULL && state->sort->randomAccess &&
+		state->agg == NULL)
 	{
 		VectorRegionSortInput(state, state->output_attnos);
 		return VectorSortNext(state->sort);

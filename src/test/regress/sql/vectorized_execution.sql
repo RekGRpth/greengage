@@ -2230,3 +2230,53 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_bmrescan_f;
 DROP TABLE vector_bmrescan_b;
+-- ---- A trailing delimiter opens one more field for COPY ----
+-- The fast field-count check recomputed its flag from the scan position
+-- after the loop had consumed the trailing delimiter, so "1/11/12/"
+-- against three columns was accepted as three fields instead of being
+-- rejected as extra data after the last expected column.
+CREATE TABLE vector_copy_extra (a int, b int, c text);
+SET gp_vectorized_execution = force;
+COPY vector_copy_extra FROM stdin delimiter '/' log errors segment reject limit 10 rows;
+1/2/3
+1/11/12/
+1/2/
+1/2
+\.
+SELECT a, b, coalesce(c, '<null>') AS c FROM vector_copy_extra ORDER BY 1, 2;
+SELECT errmsg FROM gp_read_error_log('vector_copy_extra');
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_extra;
+-- ---- Partial hash aggregate groups by its keys only ----
+-- The fast group table treated every input column the standard hash
+-- table carries (numhashGrpCols) as a grouping key; for a partial
+-- aggregate over a non-grouped column (count(b) with GROUP BY a, e)
+-- the extra payload column made every row its own group and
+-- sum(DISTINCT e) degenerated into a plain sum(e).
+CREATE TABLE vector_dqakey (a int, e int, b int);
+INSERT INTO vector_dqakey SELECT i % 3, i % 7, i FROM generate_series(1, 60) i;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SELECT a, sum(distinct e), count(b) FROM vector_dqakey GROUP BY a ORDER BY a;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_dqakey;
+-- ---- Reused hash aggregate keeps its fast groups ----
+-- ExecReScanAgg can reuse a filled hash table across a correlated
+-- rescan; the batch aggregate wiped its own group storage anyway and
+-- then skipped the refill, so the second subplan execution retrieved
+-- an empty aggregate.
+CREATE TABLE vector_aggreuse_f (a int, b int, c int);
+CREATE TABLE vector_aggreuse_h (a int, b int, c int);
+INSERT INTO vector_aggreuse_f SELECT i % 4, i % 3, i FROM generate_series(1, 20) i;
+INSERT INTO vector_aggreuse_h SELECT i % 3, i % 2, i FROM generate_series(1, 20) i;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SELECT f.a, 1 AS one FROM vector_aggreuse_f f GROUP BY f.a
+HAVING 10 > (SELECT h.a FROM vector_aggreuse_h h GROUP BY h.a
+             HAVING sum(f.a) > count(*) ORDER BY h.a LIMIT 1)
+ORDER BY f.a;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_aggreuse_f;
+DROP TABLE vector_aggreuse_h;
