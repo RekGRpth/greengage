@@ -129,10 +129,10 @@ insert into foo values (1,'aaa');
 insert into foo values (2,'bbb');
 -- fail
 insert into foo values (1,'ccc');
-ERROR:  duplicate key value violates unique constraint "foo_pkey"  (seg0 192.168.99.102:25432 pid=22681)
+ERROR:  duplicate key value violates unique constraint "foo_pkey"
 DETAIL:  Key (id)=(1) already exists.
 insert into foo values (3,'aaa');
-ERROR:  duplicate key value violates unique constraint "foo_name_key"  (seg2 192.168.99.102:25434 pid=22683)
+ERROR:  duplicate key value violates unique constraint "foo_name_key"
 DETAIL:  Key (name)=(aaa) already exists.
 drop table if exists foo;
 --
@@ -232,15 +232,13 @@ drop table if exists bar;
 -- CTAS from partition table table
 create table foo as select i as c1, i as c2
 from generate_series(1,3) i;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table bar as select * from foo distributed replicated;
 select * from bar;
  c1 | c2 
 ----+----
-  2 |  2
   1 |  1
   3 |  3
+  2 |  2
 (3 rows)
 
 drop table if exists foo;
@@ -248,13 +246,11 @@ drop table if exists bar;
 -- CTAS from singleQE 
 create table foo as select i as c1, i as c2
 from generate_series(1,3) i;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select * from foo;
  c1 | c2 
 ----+----
-  2 |  2
   1 |  1
+  2 |  2
   3 |  3
 (3 rows)
 
@@ -350,12 +346,12 @@ Distributed Replicated
 select * from foo;
  x  | y  
 ----+----
+  1 |  1
   2 |  2
   3 |  3
   4 |  4
   7 |  7
   8 |  8
-  1 |  1
   5 |  5
   6 |  6
   9 |  9
@@ -365,16 +361,16 @@ select * from foo;
 select * from foo1;
  x  | y  
 ----+----
-  2 |  2
   6 |  6
-  9 |  9
- 10 | 10
-  3 |  3
-  4 |  4
+  7 |  7
   8 |  8
   1 |  1
+  4 |  4
   5 |  5
-  7 |  7
+  2 |  2
+  3 |  3
+  9 |  9
+ 10 | 10
 (10 rows)
 
 select * from bar;
@@ -395,16 +391,16 @@ select * from bar;
 select * from bar1;
  x  | y  
 ----+----
+  6 |  6
   1 |  1
-  5 |  5
-  8 |  8
   2 |  2
+  3 |  3
   4 |  4
+  5 |  5
   7 |  7
+  8 |  8
   9 |  9
  10 | 10
-  3 |  3
-  6 |  6
 (10 rows)
 
 -- alter back
@@ -465,45 +461,45 @@ select * from foo1;
  x  | y  
 ----+----
   2 |  2
-  6 |  6
+  3 |  3
   9 |  9
  10 | 10
-  1 |  1
-  5 |  5
+  6 |  6
   7 |  7
-  3 |  3
-  4 |  4
   8 |  8
+  1 |  1
+  4 |  4
+  5 |  5
 (10 rows)
 
 select * from bar;
  x  | y  
 ----+----
-  2 |  2
-  3 |  3
-  4 |  4
-  7 |  7
-  8 |  8
   1 |  1
   5 |  5
   6 |  6
   9 |  9
  10 | 10
+  2 |  2
+  3 |  3
+  4 |  4
+  7 |  7
+  8 |  8
 (10 rows)
 
 select * from bar1;
  x  | y  
 ----+----
-  5 |  5
-  8 |  8
-  2 |  2
   6 |  6
   1 |  1
-  4 |  4
- 10 | 10
   3 |  3
-  7 |  7
+  8 |  8
   9 |  9
+  2 |  2
+  4 |  4
+  5 |  5
+  7 |  7
+ 10 | 10
 (10 rows)
 
 drop table if exists foo;
@@ -546,8 +542,8 @@ insert into foo values (1, 1), (2, 1);
 select * from bar where exists (select * from foo);
  x | y 
 ---+---
- 1 | 2
  2 | 2
+ 1 | 2
 (2 rows)
 
 ------
@@ -692,13 +688,11 @@ ERROR:  PARTITION BY clause cannot be used with DISTRIBUTED REPLICATED clause
 CREATE TABLE foopart (a int4, b int4) PARTITION BY RANGE (a) (START (1) END (10)) ;
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
-NOTICE:  CREATE TABLE will create partition "foopart_1_prt_1" for table "foopart"
 -- should fail
 ALTER TABLE foopart SET DISTRIBUTED REPLICATED;
 ERROR:  can't set the distribution policy of a partition table to REPLICATED
 ALTER TABLE foopart_1_prt_1 SET DISTRIBUTED REPLICATED;
 ERROR:  can't set the distribution policy of "foopart_1_prt_1"
-HINT:  Distribution policy can be set for an entire partitioned table, not for one of its leaf parts or an interior branch.
 DROP TABLE foopart;
 -- Test that replicated table can't inherit a parent table, and it also
 -- can't be inherited by a child table.
@@ -828,12 +822,11 @@ explain (costs off, verbose) select * from t_hashdist left join t_replicate_vola
                      ->  Seq Scan on rpt.t_replicate_volatile
                            Output: t_replicate_volatile.a, t_replicate_volatile.b, t_replicate_volatile.c
  Optimizer: Postgres query optimizer
- Settings: enable_seqscan=off, optimizer=on
+ Settings: enable_seqscan = 'off'
 (22 rows)
 
 -- targetlist
 explain (costs off) select * from t_hashdist cross join (select random () from t_replicate_volatile)x;
- Optimizer: Pivotal Optimizer (GPORCA)
                         QUERY PLAN                        
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -945,7 +938,7 @@ explain (costs off) select a from t_replicate_volatile union all select * from n
                      ->  Seq Scan on t_replicate_volatile
          ->  Redistribute Motion 1:3  (slice2)
                ->  Function Scan on nextval
- Optimizer: GPORCA
+ Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 -- CTAS
@@ -955,7 +948,7 @@ explain (costs off) create table rpt_ctas as select random() from generate_serie
  Result
    ->  Broadcast Motion 1:3  (slice1)
          ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) create table rpt_ctas as select a from generate_series(1, 10) a group by a having sum(a) > random() distributed replicated;
@@ -987,7 +980,7 @@ explain (costs off, verbose) insert into t_replicate_dst (i) select i from t_rep
                Output: t_replicate_src.i, (int4(nextval('t_replicate_dst_id_seq'::regclass)))
                ->  Seq Scan on rpt.t_replicate_src
                      Output: t_replicate_src.i, int4(nextval('t_replicate_dst_id_seq'::regclass))
- Optimizer: GPORCA
+ Optimizer: Pivotal Optimizer (GPORCA)
  Settings: enable_seqscan = 'off'
 (9 rows)
 
@@ -1012,8 +1005,7 @@ explain (costs off, verbose) with s as (select i from t_replicate_src group by i
                                  Sort Key: t_replicate_src.i
                                  ->  Seq Scan on rpt.t_replicate_src
                                        Output: t_replicate_src.i
- Optimizer: Postgres-based planner
- Settings: enable_seqscan = 'off'
+ Optimizer: GPORCA
 (18 rows)
 
 RESET optimizer;
@@ -1051,7 +1043,7 @@ explain (costs off) insert into t_replicate_volatile select * from t_replicate_v
                ->  Limit
                      ->  Gather Motion 1:1  (slice2; segments: 1)
                            ->  Seq Scan on t_replicate_volatile t_replicate_volatile_1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: Postgres-based planner
 (7 rows)
 
 explain (costs off) insert into t_replicate_volatile select * from t_replicate_volatile limit 1;
@@ -1078,7 +1070,7 @@ explain (costs off) select * from t_hashdist cross join (select * from t_replica
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on t_hashdist
- Optimizer: GPORCA
+ Optimizer: Pivotal Optimizer (GPORCA)
 (11 rows)
 
 explain (costs off) select * from t_hashdist cross join (select * from t_replicate_volatile limit 1) x;
@@ -1094,7 +1086,7 @@ explain (costs off) select * from t_hashdist cross join (select * from t_replica
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on t_hashdist
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (11 rows)
 
 explain (costs off) select * from t_hashdist cross join (select * from generate_series(1, 10) limit 1) x;
@@ -1107,7 +1099,7 @@ explain (costs off) select * from t_hashdist cross join (select * from generate_
                ->  Seq Scan on t_hashdist
                ->  Limit
                      ->  Function Scan on generate_series
- Optimizer: GPORCA
+ Optimizer: Pivotal Optimizer (GPORCA)
 (8 rows)
 
 explain (costs off) select (select t_replicate_volatile.a from t_replicate_volatile limit 1 offset t_hashdist.a) from t_hashdist;
@@ -1166,7 +1158,7 @@ select * from t_hashdist cross join (select a from cte limit 2) x;
                                              ->  Result
          ->  Custom Scan (VectorRegion)
                ->  Seq Scan on t_hashdist
- Optimizer: Postgres-based planner
+ Optimizer: GPORCA
 (12 rows)
 
 explain (costs off) with cte as (
@@ -1236,7 +1228,7 @@ explain select b from dist_tab where b in (select distinct c from rep_tab);
                            ->  Seq Scan on rep_tab  (cost=0.00..431.00 rows=2 width=4)
          ->  Index Scan using idx on dist_tab  (cost=0.00..12.00 rows=1 width=4)
                Index Cond: (b = vector_region.c)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: Postgres-based planner
 (12 rows)
 
 select b from dist_tab where b in (select distinct c from rep_tab);
@@ -1302,10 +1294,10 @@ explain select a from dist_tab where a in (select distinct c from rep_tab);
 select a from dist_tab where a in (select distinct c from rep_tab);
  a 
 ---
- 2
- 2
  1
  1
+ 2
+ 2
 (4 rows)
 
 -- Table	Side		Derives
@@ -1330,8 +1322,8 @@ explain select d from rand_tab where d in (select distinct c from rep_tab);
 select d from rand_tab where d in (select distinct c from rep_tab);
  d 
 ---
- 1
  2
+ 1
 (2 rows)
 
 -- Table	Side		Derives
@@ -1447,7 +1439,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on rep_tab
- Optimizer: Postgres query optimizer
+ Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 reset optimizer_trace_fallback;
@@ -1466,7 +1458,7 @@ explain (costs off) select j, (select j) AS "Correlated Field" from t;
                SubPlan 1
                  ->  Result
                        ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: Postgres query optimizer
 (7 rows)
 
 select j, (select j) AS "Correlated Field" from t;
@@ -1497,7 +1489,9 @@ select j, (select 5) AS "Uncorrelated Field" from t;
 
 -- start_ignore
 drop table if exists t1;
+NOTICE:  table "t1" does not exist, skipping
 drop table if exists t2;
+NOTICE:  table "t2" does not exist, skipping
 -- end_ignore
 create table t1 (a int) distributed by (a);
 create table t2 (a int, b float) distributed replicated;
@@ -1508,113 +1502,99 @@ explain (costs off, verbose) with cte as (
     select a * random() as a from t2
 )
 select * from cte join (select * from t1 join cte using(a)) b using(a);
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_3.a
+   Output: share0_ref3.a
    ->  Sequence
-         Output: vector_region_3.a
+         Output: share0_ref3.a
          ->  Shared Scan (share slice:id 1:0)
                Output: share0_ref1.a
                ->  Result
-                     Output: ((vector_region.a)::double precision * random())
-                     One-Time Filter: (gp_execution_segment() = 2)
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.a
-                           ->  Seq Scan on rpt.t2
-                                 Output: t2.a
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region_3.a
-               ->  Hash Join
+                     Output: ((t2.a)::double precision * random())
+                     One-Time Filter: (gp_execution_segment() = 1)
+                     ->  Seq Scan on rpt.t2
+                           Output: t2.a
+         ->  Hash Join
+               Output: share0_ref3.a
+               Hash Cond: (share0_ref3.a = share0_ref2.a)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Output: share0_ref3.a
-                     Hash Cond: (share0_ref3.a = vector_region_2.a)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: share0_ref3.a
+                     ->  Shared Scan (share slice:id 2:0)
                            Output: share0_ref3.a
-                           Hash Key: share0_ref3.a
-                           ->  Shared Scan (share slice:id 2:0)
-                                 Output: share0_ref3.a
-                     ->  Hash
-                           Output: vector_region_2.a
-                           ->  Custom Scan (VectorRegion)
-                                 Output: vector_region_2.a
-                                 ->  Hash Join
+               ->  Hash
+                     Output: share0_ref2.a
+                     ->  Hash Join
+                           Output: share0_ref2.a
+                           Hash Cond: (share0_ref2.a = (t1.a)::double precision)
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Output: share0_ref2.a
+                                 Hash Key: share0_ref2.a
+                                 ->  Shared Scan (share slice:id 3:0)
                                        Output: share0_ref2.a
-                                       Hash Cond: (share0_ref2.a = (vector_region_1.a)::double precision)
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Output: share0_ref2.a
-                                             Hash Key: share0_ref2.a
-                                             ->  Shared Scan (share slice:id 3:0)
-                                                   Output: share0_ref2.a
-                                       ->  Hash
-                                             Output: vector_region_1.a
-                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                   Output: vector_region_1.a
-                                                   Hash Key: (vector_region_1.a)::double precision
-                                                   ->  Custom Scan (VectorRegion)
-                                                         Output: vector_region_1.a
-                                                         ->  Seq Scan on rpt.t1
-                                                               Output: t1.a
- Optimizer: GPORCA
+                           ->  Hash
+                                 Output: t1.a
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                       Output: t1.a
+                                       Hash Key: (t1.a)::double precision
+                                       ->  Seq Scan on rpt.t1
+                                             Output: t1.a
+ Optimizer: Pivotal Optimizer (GPORCA)
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off', gp_cte_sharing = 'on'
-(46 rows)
+(38 rows)
 
 explain (costs off, verbose) with cte as (
     select a, count(*) from t2 group by a having count(*) > random()
 )
 select * from cte join (select * from t1 join cte using(a)) b using(a);
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_1.a, vector_region_1.count, vector_region_1.count_1
+   Output: share0_ref2.a, share0_ref2.count, share0_ref3.count
    ->  Sequence
-         Output: vector_region_1.a, vector_region_1.count, vector_region_1.count_1
+         Output: share0_ref2.a, share0_ref2.count, share0_ref3.count
          ->  Shared Scan (share slice:id 1:0)
                Output: share0_ref1.a, share0_ref1.count
                ->  Result
-                     Output: vector_region.a, (count())
+                     Output: t2.a, (count())
                      Filter: (((count()))::double precision > random())
                      ->  Result
-                           Output: vector_region.a, (count()), (count())
+                           Output: t2.a, (count()), (count())
                            One-Time Filter: (gp_execution_segment() = 0)
-                           ->  Custom Scan (VectorRegion)
-                                 Output: vector_region.a, (count()), (count())
-                                 ->  GroupAggregate
-                                       Output: t2.a, count(), count()
-                                       Group Key: t2.a
-                                       ->  Sort
+                           ->  GroupAggregate
+                                 Output: t2.a, count(), count()
+                                 Group Key: t2.a
+                                 ->  Sort
+                                       Output: t2.a
+                                       Sort Key: t2.a
+                                       ->  Seq Scan on rpt.t2
                                              Output: t2.a
-                                             Sort Key: t2.a
-                                             ->  Seq Scan on rpt.t2
-                                                   Output: t2.a
          ->  Hash Join
-               Output: vector_region_1.a, vector_region_1.count, vector_region_1.count_1
-               Hash Cond: (vector_region_1.a_1 = vector_region_2.a)
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region_1.a, vector_region_1.count, vector_region_1.a_1, vector_region_1.count_1
-                     ->  Hash Join
-                           Output: share0_ref2.a, share0_ref2.count, share0_ref3.a, share0_ref3.count
-                           Hash Cond: (share0_ref3.a = share0_ref2.a)
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Output: share0_ref2.a, share0_ref2.count, share0_ref3.count
+               Hash Cond: (share0_ref3.a = t1.a)
+               ->  Hash Join
+                     Output: share0_ref2.a, share0_ref2.count, share0_ref3.a, share0_ref3.count
+                     Hash Cond: (share0_ref3.a = share0_ref2.a)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: share0_ref3.a, share0_ref3.count
+                           Hash Key: share0_ref3.a
+                           ->  Shared Scan (share slice:id 2:0)
                                  Output: share0_ref3.a, share0_ref3.count
-                                 Hash Key: share0_ref3.a
-                                 ->  Shared Scan (share slice:id 2:0)
-                                       Output: share0_ref3.a, share0_ref3.count
-                           ->  Hash
+                     ->  Hash
+                           Output: share0_ref2.a, share0_ref2.count
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
                                  Output: share0_ref2.a, share0_ref2.count
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: share0_ref2.a
+                                 ->  Shared Scan (share slice:id 3:0)
                                        Output: share0_ref2.a, share0_ref2.count
-                                       Hash Key: share0_ref2.a
-                                       ->  Shared Scan (share slice:id 3:0)
-                                             Output: share0_ref2.a, share0_ref2.count
                ->  Hash
-                     Output: vector_region_2.a
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region_2.a
-                           ->  Seq Scan on rpt.t1
-                                 Output: t1.a
+                     Output: t1.a
+                     ->  Seq Scan on rpt.t1
+                           Output: t1.a
  Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off', gp_cte_sharing = 'on'
-(50 rows)
+(44 rows)
 
 set gp_cte_sharing = off;
 explain (costs off, verbose) with cte as (
@@ -1641,7 +1621,7 @@ select * from cte join t1 using(a);
                                  Output: t2.a, (((t2.a)::double precision * random()))
                                  ->  Seq Scan on rpt.t2
                                        Output: t2.a, ((t2.a)::double precision * random())
- Optimizer: Postgres-based planner
+ Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (20 rows)
 
@@ -1797,13 +1777,13 @@ a join t_hashdist on a.a = t_hashdist.a;
                                              ->  Append
                                                    ->  Result
                                                          Output: random()
-                                                         One-Time Filter: (gp_execution_segment() = 2)
+                                                         One-Time Filter: (gp_execution_segment() = 0)
                                                          ->  Seq Scan on rpt.t2
                                                    ->  Result
                                                          Output: random()
-                                                         One-Time Filter: (gp_execution_segment() = 0)
+                                                         One-Time Filter: (gp_execution_segment() = 2)
                                                          ->  Seq Scan on rpt.t2 t2_1
- Optimizer: GPORCA
+ Optimizer: Postgres-based planner
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (38 rows)
 
@@ -1900,6 +1880,11 @@ drop table d;
 --
 -- Check sub-selects with distributed replicated tables and volatile functions
 --
+-- start_ignore
+drop table if exists t, t1, t2;
+NOTICE:  table "t1" does not exist, skipping
+NOTICE:  table "t2" does not exist, skipping
+-- end_ignore
 create table t (i int) distributed replicated;
 create table t1 (a int) distributed by (a);
 create table t2 (a int, b float) distributed replicated;
@@ -1918,7 +1903,7 @@ explain (costs off, verbose) select (select f(i) from t);
            Output: (f(t.i))
            ->  Seq Scan on rpt.t
                  Output: f(t.i)
- Optimizer: Postgres-based planner
+ Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (9 rows)
 
@@ -1996,7 +1981,7 @@ explain (costs off, verbose) insert into t2 (a, b) select i, random() from t;
                Output: t.i, (random())
                ->  Seq Scan on rpt.t
                      Output: t.i, random()
- Optimizer: GPORCA
+ Optimizer: Postgres-based planner
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (9 rows)
 

@@ -97,8 +97,8 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 -- ORCA plan contains a Shared Scan producer with a unsorted Motion below it
 EXPLAIN (COSTS OFF)
 WITH cte AS (SELECT * FROM t1 WHERE random() < 0.1 LIMIT 10) SELECT a, 1, 1 FROM cte JOIN t2 USING (a);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Limit
@@ -107,18 +107,16 @@ WITH cte AS (SELECT * FROM t1 WHERE random() < 0.1 LIMIT 10) SELECT a, 1, 1 FROM
                            Filter: (random() < '0.1'::double precision)
    ->  Result
          ->  Gather Motion 3:1  (slice2; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Hash Join
-                           Hash Cond: (share0_ref2.a = vector_region.a)
-                           ->  Redistribute Motion 1:3  (slice3)
-                                 Hash Key: share0_ref2.a
-                                 ->  Result
-                                       ->  Shared Scan (share slice:id 3:0)
-                           ->  Hash
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on t2
+               ->  Hash Join
+                     Hash Cond: (share0_ref2.a = t2.a)
+                     ->  Redistribute Motion 1:3  (slice3)
+                           Hash Key: share0_ref2.a
+                           ->  Result
+                                 ->  Shared Scan (share slice:id 3:0)
+                     ->  Hash
+                           ->  Seq Scan on t2
  Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
+(17 rows)
 
 -- This functions returns one more column than expected.
 CREATE OR REPLACE FUNCTION col_mismatch_func1() RETURNS TABLE (field1 int, field2 int)
@@ -153,18 +151,16 @@ WITH cte AS (SELECT * FROM t1 WHERE random() < 0.1 ORDER BY b LIMIT 10) SELECT a
                                  Filter: (random() < '0.1'::double precision)
    ->  Result
          ->  Gather Motion 3:1  (slice2; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Hash Join
-                           Hash Cond: (share0_ref2.a = vector_region.a)
-                           ->  Redistribute Motion 1:3  (slice3)
-                                 Hash Key: share0_ref2.a
-                                 ->  Result
-                                       ->  Shared Scan (share slice:id 3:0)
-                           ->  Hash
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on t2
+               ->  Hash Join
+                     Hash Cond: (share0_ref2.a = t2.a)
+                     ->  Redistribute Motion 1:3  (slice3)
+                           Hash Key: share0_ref2.a
+                           ->  Result
+                                 ->  Shared Scan (share slice:id 3:0)
+                     ->  Hash
+                           ->  Seq Scan on t2
  Optimizer: Pivotal Optimizer (GPORCA)
-(22 rows)
+(20 rows)
 
 --- This functions returns one more column than expected.
 CREATE OR REPLACE FUNCTION col_mismatch_func2() RETURNS TABLE (field1 int, field2 int)
@@ -254,7 +250,6 @@ drop table sisc3;
 -- pgsql_tmp.
 -- start_ignore
 create language plpython3u;
-ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function get_temp_file_num() returns setof int as
 $$
@@ -343,16 +338,16 @@ ERROR:  division by zero
 -- Explicit transaction, 2 SISC nodes
 begin;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback;
 -- Subtransaction, 2 SISC nodes
 begin;
 savepoint s1;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback to s1;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback;
 -- No error, 3 SISC nodes
 explain (verbose, costs off)
@@ -697,15 +692,15 @@ select (select count(*) from cte t1 join cte t2 on t1.j = t2.j) as a,
 from cte t4;
  a  | b  | i  
 ----+----+----
+ 10 | 10 |  5
+ 10 | 10 |  6
+ 10 | 10 |  9
+ 10 | 10 | 10
  10 | 10 |  2
  10 | 10 |  3
  10 | 10 |  4
  10 | 10 |  7
  10 | 10 |  8
- 10 | 10 |  5
- 10 | 10 |  6
- 10 | 10 |  9
- 10 | 10 | 10
  10 | 10 |  1
 (10 rows)
 
@@ -746,16 +741,16 @@ select (select count(*) from cte t1 where (select count(*) from cte t2) > 0) as 
 from cte t4;
  a  | b  | i  
 ----+----+----
- 10 | 10 |  5
- 10 | 10 |  6
- 10 | 10 |  9
- 10 | 10 | 10
  10 | 10 |  2
  10 | 10 |  3
  10 | 10 |  4
  10 | 10 |  7
  10 | 10 |  8
  10 | 10 |  1
+ 10 | 10 |  5
+ 10 | 10 |  6
+ 10 | 10 |  9
+ 10 | 10 | 10
 (10 rows)
 
 -- 2 CTEs, 4 references in 4 InitPlans

@@ -13,6 +13,7 @@ SET default_with_oids = false;
 -- Name: plpgsql; Type: PROCEDURAL LANGUAGE; Schema: -; Owner: gpadmin
 --
 CREATE LANGUAGE plpgsql;
+ERROR:  language "plpgsql" already exists
 SET search_path = public, pg_catalog;
 SET default_tablespace = '';
 --
@@ -319,13 +320,13 @@ COPY tbint (rnum, cbint) FROM stdin;
 --
 COPY tchar (rnum, cchar) FROM stdin;
 ERROR:  missing data for column "cchar"
-CONTEXT:  COPY tchar, line 3: "1"
+CONTEXT:  COPY tchar, line 4: "2"
 --
 -- Data for Name: tclob; Type: TABLE DATA; Schema: public; Owner: gpadmin
 --
 COPY tclob (rnum, cclob) FROM stdin;
 ERROR:  missing data for column "cclob"
-CONTEXT:  COPY tclob, line 3: "1"
+CONTEXT:  COPY tclob, line 4: "2"
 --
 -- Data for Name: tdbl; Type: TABLE DATA; Schema: public; Owner: gpadmin
 --
@@ -427,7 +428,7 @@ COPY tts (rnum, cts) FROM stdin;
 --
 COPY tvchar (rnum, cvchar) FROM stdin;
 ERROR:  missing data for column "cvchar"
-CONTEXT:  COPY tvchar, line 3: "1"
+CONTEXT:  COPY tvchar, line 4: "2"
 --
 -- Data for Name: tversion; Type: TABLE DATA; Schema: public; Owner: gpadmin
 --
@@ -20532,18 +20533,22 @@ RESET optimizer_enable_hashjoin;
 set gp_enable_relsize_collection = on;
 set gp_autostats_mode = none;
 -- Check heap table.
+-- start_ignore
+drop table if exists test_table;
+-- end_ignore
 create table test_table
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..434.07 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..434.07 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..434.07 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..433.88 rows=100000 width=1)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..434.06 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..434.06 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..434.06 rows=1 width=8)
+               ->  Partial Aggregate  (cost=0.00..434.06 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..433.87 rows=104204 width=1)
  Optimizer: GPORCA
-(5 rows)
+(6 rows)
 
 -- Check AO table with column orientation and compression.
 drop table test_table;
@@ -20551,14 +20556,15 @@ create table test_table with (APPENDONLY=true, ORIENTATION=column, COMPRESSTYPE=
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..433.05 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.05 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..433.05 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..432.87 rows=100000 width=1)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..433.94 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.94 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..433.94 rows=1 width=8)
+               ->  Partial Aggregate  (cost=0.00..433.94 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..433.75 rows=100000 width=1)
  Optimizer: GPORCA
-(5 rows)
+(6 rows)
 
 -- Check AO table with row orientation and compression.
 drop table test_table;
@@ -20566,14 +20572,15 @@ create table test_table with (APPENDONLY=true, ORIENTATION=row, COMPRESSTYPE=zli
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..433.04 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.04 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..433.04 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..432.86 rows=100000 width=1)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..433.94 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.94 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..433.94 rows=1 width=8)
+               ->  Partial Aggregate  (cost=0.00..433.94 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..433.75 rows=100000 width=1)
  Optimizer: GPORCA
-(5 rows)
+(6 rows)
 
 -- Check replicated AO table with row orientation and compression.
 drop table test_table;
@@ -20581,14 +20588,15 @@ create table test_table with (APPENDONLY=true, ORIENTATION=row, COMPRESSTYPE=zli
 as (select generate_series(1, 100000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed replicated;
 -- explain_processing_off
 explain select count(1) from test_table;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..437.16 rows=1 width=8)
-   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..437.16 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..437.16 rows=3 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..436.60 rows=300000 width=1)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..433.94 rows=1 width=8)
+   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..433.94 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..433.94 rows=3 width=8)
+               ->  Partial Aggregate  (cost=0.00..433.94 rows=3 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..433.75 rows=300000 width=1)
  Optimizer: GPORCA
-(5 rows)
+(6 rows)
 
 -- Check AO table with row orientation and compression and with high skew.
 drop table test_table;
@@ -20600,52 +20608,50 @@ union all
 distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..433.05 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.05 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..433.05 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..432.87 rows=100000 width=1)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..433.94 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.94 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..433.94 rows=1 width=8)
+               ->  Partial Aggregate  (cost=0.00..433.94 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..433.75 rows=100000 width=1)
  Optimizer: GPORCA
-(5 rows)
+(6 rows)
 
 -- Check 0 column tables
 drop table test_table;
 create table test_table();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
 drop table test_table;
 create table test_table() with (APPENDONLY=true, ORIENTATION=row);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
 drop table test_table;
 create table test_table() with (APPENDONLY=true, ORIENTATION=column);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
@@ -20653,40 +20659,37 @@ reset gp_enable_relsize_collection;
 -- Check 0 column tables with default gp_enable_relsize_collection
 drop table test_table;
 create table test_table();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
 drop table test_table;
 create table test_table() with (APPENDONLY=true, ORIENTATION=row);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
 drop table test_table;
 create table test_table() with (APPENDONLY=true, ORIENTATION=column);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=1)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+   ->  Seq Scan on test_table  (cost=0.00..431.00 rows=1 width=1)
  Optimizer: GPORCA
 (3 rows)
 
