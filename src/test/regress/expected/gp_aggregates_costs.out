@@ -42,8 +42,8 @@ explain select avg(b) from cost_agg_t1 group by c;
 explain select avg(b) from cost_agg_t2 group by c;
                                               QUERY PLAN                                               
 -------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=12115.67..17309.12 rows=296769 width=36)
-   ->  HashAggregate  (cost=12115.67..13352.20 rows=98923 width=36)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=12115.67..17138.46 rows=287017 width=36)
+   ->  HashAggregate  (cost=12115.67..13311.57 rows=95672 width=36)
          Group Key: c
          Planned Partitions: 8
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..10449.00 rows=333333 width=8)
@@ -57,15 +57,15 @@ explain select avg(b) from cost_agg_t2 group by c;
 insert into cost_agg_t2 select i, random() * 99999,1 from generate_series(1, 200000) i;
 analyze cost_agg_t2;
 explain select avg(b) from cost_agg_t2 group by c;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10113.08..11916.68 rows=103063 width=36)
-   ->  Finalize HashAggregate  (cost=10113.08..10542.51 rows=34354 width=36)
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10021.85..11777.52 rows=100324 width=36)
+   ->  Finalize HashAggregate  (cost=10021.85..10439.86 rows=33441 width=36)
          Group Key: c
          Planned Partitions: 8
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6538.00..9602.35 rows=102145 width=36)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6538.00..9524.16 rows=99539 width=36)
                Hash Key: c
-               ->  Partial HashAggregate  (cost=6538.00..7559.45 rows=102145 width=36)
+               ->  Partial HashAggregate  (cost=6538.00..7533.39 rows=99539 width=36)
                      Group Key: c
                      Planned Partitions: 8
                      ->  Seq Scan on cost_agg_t2  (cost=0.00..4538.00 rows=400000 width=8)
@@ -88,30 +88,33 @@ show gp_eager_two_phase_agg;
 -- the GUC gp_eager_two_phase_agg is default false, the table contains no data
 -- so one stage agg will win.
 explain (costs off) select b, sum(a) from t_planner_force_multi_stage group by b;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: b
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: b
-               ->  Seq Scan on t_planner_force_multi_stage
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region.c1
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on t_planner_force_multi_stage
  Optimizer: Postgres query optimizer
-(7 rows)
+(9 rows)
 
 set gp_eager_two_phase_agg = on;
 -- when forcing two stage, it should generate two stage agg plan.
 explain (costs off) select b, sum(a) from t_planner_force_multi_stage group by b;
-                        QUERY PLAN                         
------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Finalize HashAggregate
-   Group Key: b
+   Group Key: vector_region.c1
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial HashAggregate
-               Group Key: b
-               ->  Seq Scan on t_planner_force_multi_stage
+         ->  Custom Scan (VectorRegion)
+               ->  Partial HashAggregate
+                     Group Key: t_planner_force_multi_stage.b
+                     ->  Seq Scan on t_planner_force_multi_stage
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 reset gp_eager_two_phase_agg;
 drop table t_planner_force_multi_stage;

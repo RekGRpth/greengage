@@ -271,8 +271,8 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-     | cow
    1 | 100
+     | cow
    2 | 100
 (3 rows)
 
@@ -285,9 +285,9 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-   1 | 100
-   2 | boo
      | cow
+   2 | boo
+   1 | 100
 (3 rows)
 
 ------------------------
@@ -386,24 +386,27 @@ INFO:  (slice 1) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Prepare' to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL contents: 0 1 2
 EXPLAIN SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=10000000000.00..10000002519.51 rows=3707 width=8)
-   ->  Nested Loop  (cost=10000000000.00..10000002445.38 rows=1236 width=8)
-         Join Filter: (SubPlan 1)
-         ->  Seq Scan on mpp_22019_a a  (cost=0.00..1176.25 rows=29 width=8)
-               Filter: (i = 1)
-         ->  Materialize  (cost=0.00..1176.68 rows=29 width=8)
-               ->  Seq Scan on mpp_22019_b b  (cost=0.00..1176.25 rows=29 width=8)
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=10000000000.00..10000000845.29 rows=3707 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000795.87 rows=1236 width=8)
+         ->  Nested Loop  (cost=10000000000.00..10000000795.87 rows=1236 width=8)
+               Join Filter: (SubPlan 1)
+               ->  Seq Scan on mpp_22019_a a  (cost=0.00..392.75 rows=29 width=8)
                      Filter: (i = 1)
-         SubPlan 1
-           ->  Result  (cost=0.00..3974.50 rows=86100 width=4)
-                 Filter: (a2.j = b.j)
-                 ->  Materialize  (cost=0.00..3113.50 rows=86100 width=4)
-                       ->  Broadcast Motion 3:1  (slice2; segments: 3)  (cost=0.00..2683.00 rows=28700 width=4)
-                             ->  Seq Scan on mpp_22019_a a2  (cost=0.00..961.00 rows=28700 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..392.89 rows=29 width=8)
+                     ->  Materialize  (cost=0.00..392.89 rows=29 width=8)
+                           ->  Seq Scan on mpp_22019_b b  (cost=0.00..392.75 rows=29 width=8)
+                                 Filter: (i = 1)
+               SubPlan 1
+                 ->  Result  (cost=0.00..2760.50 rows=86100 width=4)
+                       Filter: (vector_region_2.c1 = vector_region.c2)
+                       ->  Materialize  (cost=0.00..1899.50 rows=86100 width=4)
+                             ->  Broadcast Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
+                                   ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
+                                         ->  Seq Scan on mpp_22019_a a2  (cost=0.00..321.00 rows=28700 width=4)
  Optimizer: Postgres query optimizer
-(15 rows)
+(18 rows)
 
 SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
@@ -474,7 +477,6 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 -- One partition is randomly distributed, while others are distributed by key.
 alter table ddtesttab_1_prt_2 set distributed randomly;
 ERROR:  can't set the distribution policy of "ddtesttab_1_prt_2"
-HINT:  Distribution policy can be set for an entire partitioned table, not for one of its leaf parts or an interior branch.
 insert into ddtesttab values (1, 1, 5);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
@@ -658,18 +660,19 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
 (4 rows)
 
 explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by gp_segment_id;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize HashAggregate
-         Group Key: gp_segment_id
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: gp_segment_id
-               ->  Partial HashAggregate
-                     Group Key: gp_segment_id
-                     ->  Seq Scan on bar_randdistr
+   ->  Custom Scan (VectorRegion)
+         ->  Finalize HashAggregate
+               Group Key: bar_randdistr.gp_segment_id
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: bar_randdistr.gp_segment_id
+                     ->  Partial HashAggregate
+                           Group Key: bar_randdistr.gp_segment_id
+                           ->  Seq Scan on bar_randdistr
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- Case2: Conjunction scenario with filter condition on gp_segment_id and column
 explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_id=0 and col1 between 1 and 10;
@@ -748,10 +751,11 @@ explain (costs off) select * from bar_randDistr where col1 = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on bar_randdistr
-         Filter: (col1 = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on bar_randdistr
+               Filter: (col1 = 1)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
                 QUERY PLAN                 
@@ -901,21 +905,22 @@ INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | gp_segment_id | id | id 
 ---------------+---------------+----+----
              1 |             1 |  1 |  1
-             2 |             0 |  5 |  2
              2 |             0 |  6 |  2
+             2 |             0 |  5 |  2
 (3 rows)
 
 explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize HashAggregate
-         Group Key: gp_segment_id
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: gp_segment_id
-               ->  Partial HashAggregate
-                     Group Key: gp_segment_id
-                     ->  Seq Scan on t_test_dd_via_segid
+   ->  Custom Scan (VectorRegion)
+         ->  Finalize HashAggregate
+               Group Key: t_test_dd_via_segid.gp_segment_id
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: t_test_dd_via_segid.gp_segment_id
+                     ->  Partial HashAggregate
+                           Group Key: t_test_dd_via_segid.gp_segment_id
+                           ->  Seq Scan on t_test_dd_via_segid
  Optimizer: Postgres query optimizer
 (10 rows)
 
@@ -924,9 +929,9 @@ INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | count 
 ---------------+-------
-             0 |     3
-             1 |     1
              2 |     2
+             1 |     1
+             0 |     3
 (3 rows)
 
 -- test direct dispatch via gp_segment_id qual with conjunction
@@ -1130,11 +1135,11 @@ select gp_segment_id,  * from t1_varchar where col1_varchar <>'c';
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | col1_varchar | col2_int 
 ---------------+--------------+----------
-             1 | b            |        2
-             1 | e            |        5
              0 | d            |        4
              2 | a            |        1
              2 | 97           |        6
+             1 | b            |        2
+             1 | e            |        5
 (5 rows)
 
 --test direct dispatch if distribution column is of varchar type and disjunction scenario
@@ -1319,13 +1324,14 @@ insert into t3 values ('2015-07-03 00:00:00'::timestamp without time zone);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) select c1 from t3 where c1 = '2015-07-03'::date;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t3
-         Filter: (c1 = '07-03-2015'::date)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t3
+               Filter: (c1 = '07-03-2015'::date)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 select c1 from t3 where c1 = '2015-07-03'::date;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
@@ -1367,13 +1373,14 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 -- different segments. Therefore, the gather motion applies to all 3
 -- segments, and no direct dispatch occurs.
 explain (costs off) select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
-                  QUERY PLAN                  
-----------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on srt_dd
-         Filter: ((name)::text = 'ABA'::text)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on srt_dd
+               Filter: ((name)::text = 'ABA'::text)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
@@ -1413,8 +1420,8 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INFO:  Distributed transaction command 'Distributed Prepare' to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL contents: 0 1 2
 explain (costs off) insert into t_sql_value_function1 values(1, current_timestamp);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function1
    ->  Result
  Optimizer: Postgres query optimizer
@@ -1424,8 +1431,8 @@ insert into t_sql_value_function1 values(1, current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(current_timestamp);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function2
    ->  Result
  Optimizer: Postgres query optimizer
@@ -1435,8 +1442,8 @@ insert into t_sql_value_function2 values(current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function1 values(2, now());
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function1
    ->  Result
  Optimizer: Postgres query optimizer
@@ -1446,8 +1453,8 @@ insert into t_sql_value_function1 values(2, now());
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(now());
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function2
    ->  Result
  Optimizer: Postgres query optimizer
@@ -1623,10 +1630,11 @@ explain select * from t_14887 where a = 'a'::bpchar;
                                    QUERY PLAN                                   
 --------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..254.70 rows=53 width=32)
-   ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
-         Filter: ((a)::bpchar = 'a'::bpchar)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..254.00 rows=18 width=32)
+         ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
+               Filter: ((a)::bpchar = 'a'::bpchar)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 select * from t_14887 where a = 'a'::bpchar;
   a   
@@ -1650,10 +1658,11 @@ explain select * from t_14887 where a = 'a'::text;
                                    QUERY PLAN                                   
 --------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..254.70 rows=53 width=32)
-   ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
-         Filter: ((a)::text = 'a'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..254.00 rows=18 width=32)
+         ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
+               Filter: ((a)::text = 'a'::text)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 select * from t_14887 where a = 'a'::text;
  a 
@@ -1675,15 +1684,16 @@ explain select * from t_14887 where a = 'a'::text;
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..764.38 rows=158 width=32)
-   ->  Append  (cost=0.00..762.26 rows=53 width=32)
-         ->  Seq Scan on t0_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
-         ->  Seq Scan on t1_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
-         ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..762.26 rows=53 width=32)
+         ->  Append  (cost=0.00..762.26 rows=53 width=32)
+               ->  Seq Scan on t0_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
+               ->  Seq Scan on t1_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
+               ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 begin;
 drop table if exists direct_test;
