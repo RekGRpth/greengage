@@ -2374,3 +2374,22 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_hjdl_o;
 DROP TABLE vector_hjdl_i;
+-- ---- Region projection runs once per batch fill ----
+-- With a sort above the region, the batch is refilled only after all its
+-- rows are consumed, but the projection was re-evaluated on every pull,
+-- allocating a fresh copy of the whole batch's pass-by-reference payload
+-- per row; a 1MB-wide projection on a few hundred rows grew the batch's
+-- varlena context by gigabytes and hit the memory limit.
+CREATE TABLE vector_projgen (a int, t text) DISTRIBUTED BY (a);
+INSERT INTO vector_projgen SELECT i, 'abcdefghijklmnopqrstuvwxyz'
+FROM generate_series(1, 500) i;
+ANALYZE vector_projgen;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SET statement_timeout = '30s';
+SELECT count(*) FROM
+  (SELECT repeat(t, 50000) AS x FROM vector_projgen ORDER BY x LIMIT 20) s;
+RESET statement_timeout;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_projgen;

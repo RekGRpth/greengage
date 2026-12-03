@@ -35,8 +35,10 @@
 #include "executor/vectorHashJoin.h"
 #include "executor/nodeMotion.h"
 #include "nodes/extensible.h"
+#include "nodes/nodeFuncs.h"	/* exprType */
 #include "optimizer/optimizer.h"
 #include "utils/rel.h"
+#include "utils/lsyscache.h"	/* get_typlenbyval, exprType via nodes */
 
 #define VECTOR_REGION_NAME "VectorRegion"
 
@@ -148,6 +150,17 @@ typedef struct VectorRegionState
 	int			position;
 	bool		eof;
 	bool		packed_i32;
+	/*
+	 * Rows to fill a scan batch with when the region's projection computes
+	 * pass-by-reference values: a full 2048-row batch of 5MB projected
+	 * values allocates ten gigabytes in the batch's varlena context before
+	 * anyone consumes a row.  Starts small and doubles while the batch
+	 * payload stays under VECTOR_BATCH_VARLENA_CAP; flat without such a
+	 * projection (fill_rows == 0 means capacity).
+	 */
+	int			fill_rows;
+	bool		fill_adaptive;
+	uint64		proj_gen;	/* batch generation the projection last ran for */
 	/* Per-child layout remap for a divergent Append child (NULL arrays
 	 * for children laid out like the first one). */
 	AttrNumber **append_remaps;	/* child attno (1-based) -> batch attno, or 0 */
@@ -187,6 +200,9 @@ static bool VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **b
 static bool VectorRegionProbeSourceFeed(void *arg, VectorBatch **batch);
 static Node *VectorRegionCreateState(CustomScan *cscan);
 static void VectorRegionBegin(CustomScanState *node, EState *estate, int eflags);
+/* Byte budget for one region batch's varlena payload (fill + projection). */
+#define VECTOR_BATCH_VARLENA_CAP	(256L * 1024 * 1024)
+
 static TupleTableSlot *VectorRegionExec(CustomScanState *node);
 static void VectorRegionEnd(CustomScanState *node);
 static void VectorRegionRescan(CustomScanState *node);
@@ -829,6 +845,9 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 
 				if (state->output_attnos[col] == -1)
 				{
+					int16		typlen;
+					bool		typbyval;
+
 					if (state->proj == NULL)
 						state->proj = MemoryContextAllocZero(estate->es_query_cxt,
 											  sizeof(VectorExprState *) * state->output_ncols);
@@ -837,9 +856,17 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 														 state->batch, &vars);
 					if (state->proj[col] == NULL)
 						elog(ERROR, "vector region could not compile its projection");
+					/* a computed by-ref output can balloon the batch's
+					 * varlena payload: fill adaptively (see fill_rows) */
+					get_typlenbyval(exprType((Node *) te->expr),
+									&typlen, &typbyval);
+					if (!typbyval)
+						state->fill_adaptive = true;
 				}
 				col++;
 			}
+			if (state->fill_adaptive)
+				state->fill_rows = Min(VECTOR_BATCH_DEFAULT_CAPACITY, 32);
 		}
 		if (state->sort != NULL)
 		{
@@ -939,6 +966,14 @@ VectorRegionReadAdapter(VectorRegionState *state)
 		}
 		MemoryContextSwitchTo(oldcontext);
 		nrows++;
+		/*
+		 * Lossless early stop: the unread rows stay with the child, and
+		 * oversized by-ref rows (a row-executor sibling feeding huge
+		 * values through) cannot push one batch past the byte budget.
+		 */
+		if (MemoryContextMemAllocated(batch->varlena_context, true) >
+			VECTOR_BATCH_VARLENA_CAP)
+			break;
 	}
 	VectorBatchSetRowCount(batch, nrows);
 	state->position = 0;
@@ -992,13 +1027,13 @@ VectorRegionMotionInputNext(VectorRegionState *state)
 static bool
 VectorScanRowsToBatch(VectorBatch *batch, TupleTableSlot *slot,
 					  TableScanDesc scandesc, ScanDirection dir,
-					  bool *read_attrs, bool *eof)
+					  bool *read_attrs, bool *eof, int maxrows)
 {
 	int			nrows = 0;
 	int			col;
 
 	VectorBatchReset(batch);
-	while (nrows < batch->capacity)
+	while (nrows < maxrows)
 	{
 		MemoryContext oldcontext;
 
@@ -1043,7 +1078,9 @@ VectorRegionReadRowScan(VectorRegionState *state, TableScanDesc scandesc,
 
 	return VectorScanRowsToBatch(batch, slot, scandesc,
 								 state->scan->ss.ps.state->es_direction,
-								 read_attrs, &state->eof);
+								 read_attrs, &state->eof,
+								 state->fill_rows > 0 ?
+								 state->fill_rows : batch->capacity);
 }
 
 /*
@@ -2208,12 +2245,38 @@ VectorRegionExec(CustomScanState *node)
 			cursor = state->nested_batches ? &state->join_position : &state->position;
 		}
 
-		/* evaluate projection steps once per batch, after the qual filter */
-		if (state->proj != NULL)
+		/*
+		 * Evaluate projection steps once per batch fill, after the qual
+		 * filter.  The exec loop re-enters per output row; without the
+		 * generation guard the sort branch (whose batch is refilled only
+		 * after all its rows are consumed) re-evaluated the whole batch's
+		 * pass-by-reference projections on every pull, accumulating a
+		 * fresh copy of the payload in the varlena context each time.
+		 */
+		if (state->proj != NULL && out_batch->gen != state->proj_gen)
 		{
+			state->proj_gen = out_batch->gen;
 			for (col = 0; col < state->output_ncols; col++)
 				if (state->proj[col] != NULL)
 					VectorExprEval(out_batch, state->proj[col]);
+			/*
+			 * Adapt the scan fill size to the batch payload this cycle
+			 * actually produced (fill + projection share the varlena
+			 * context).  Oversized payloads halve the next batch; cheap
+			 * ones double it back toward the capacity.
+			 */
+			if (state->fill_adaptive)
+			{
+				Size		bytes = MemoryContextMemAllocated(out_batch->varlena_context,
+															  true);
+
+				if (bytes > VECTOR_BATCH_VARLENA_CAP)
+					state->fill_rows = Max(1, state->fill_rows / 2);
+				else if (bytes < VECTOR_BATCH_VARLENA_CAP / 4 &&
+						 state->fill_rows < out_batch->capacity)
+					state->fill_rows = Min(out_batch->capacity,
+										   state->fill_rows * 2);
+			}
 		}
 
 		while (*cursor < out_batch->nselected)
