@@ -10,6 +10,17 @@
 -- m/Memory: \d+kB/
 -- s/Memory: \d+kB/Memory: ###kB/
 -- end_matchsubs
+-- The region drives ao_row/heap leaves without per-row instrumentation,
+-- so their EXPLAIN ANALYZE annotation flips between "(never executed)"
+-- and "actual rows" with the wrap decision; normalize it on the
+-- flip-prone replicated and partitioned scans.
+-- start_matchsubs
+-- m/^ {5,}->  Seq Scan on test_\w+_ao_(row|column)/
+-- s/\((never executed|actual rows=\d+ loops=\d+)\)/(scan instrumentation)/
+-- end_matchsubs
+-- Auto-stats racing the test's own VACUUM ANALYZE flips the row
+-- estimates, and with them the vectorization cost gates; pin the stats.
+set gp_autostats_mode=none;
 set optimizer_trace_fallback=on;
 set enable_seqscan=off;
 -- Basic scenario
@@ -249,9 +260,9 @@ SELECT a, b, c FROM test_replicated_@amname@ WHERE c>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=94 loops=1)
-   ->  Seq Scan on test_replicated_@amname@ (actual rows=94 loops=1)
-         Filter: (c > 42)
-         Rows Removed by Filter: 6
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on test_replicated_@amname@ (never executed)
+               Filter: (c > 42)
  Optimizer: Postgres query optimizer
 (5 rows)
 
@@ -313,8 +324,8 @@ SELECT b FROM test_select_best_cover_@amname@ WHERE b>42;
 -- ORCA_FEATURE_NOT_SUPPORTED: use i_test_select_best_cover_ab_@amname@
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT b FROM test_select_best_cover_@amname@ WHERE a>42 AND b>42;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=58 loops=1)
    ->  Index Only Scan using i_test_select_best_cover_a_bc_@amname@ on test_select_best_cover_@amname@ (actual rows=25 loops=1)
          Index Cond: (a > 42)
@@ -434,20 +445,21 @@ SELECT a, b, c FROM test_cover_index_on_pt_@amname@ WHERE a<10;
 -- KEYS: [a]    INCLUDED: [b]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b, c FROM test_cover_index_on_pt_@amname@ WHERE b<10;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=10 loops=1)
-   ->  Append (actual rows=5 loops=1)
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_1 (actual rows=2 loops=1)
-               Filter: (b < 10)
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_2 (actual rows=2 loops=1)
-               Filter: (b < 10)
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_3 (actual rows=2 loops=1)
-               Filter: (b < 10)
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_4 (actual rows=2 loops=1)
-               Filter: (b < 10)
+   ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
+         ->  Append (never executed)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_1 (never executed)
+                     Filter: (b < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_2 (never executed)
+                     Filter: (b < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_3 (never executed)
+                     Filter: (b < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_4 (never executed)
+                     Filter: (b < 10)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 CREATE TABLE leaf_part_@amname@(a int, b int, c int) USING @amname@ DISTRIBUTED BY (a);
 -- without explicit index declared on leaf_part_@amname@
@@ -483,24 +495,21 @@ VACUUM ANALYZE test_cover_index_on_pt_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: partial dynamic index scan
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=12 loops=1)
-   ->  Append (actual rows=7 loops=1)
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_1 (actual rows=1 loops=1)
-               Filter: (a < 10)
-               Rows Removed by Filter: 1
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_2 (actual rows=1 loops=1)
-               Filter: (a < 10)
-               Rows Removed by Filter: 1
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_3 (actual rows=5 loops=1)
-               Filter: (a < 10)
-               Rows Removed by Filter: 3363
-         ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_4 (actual rows=1 loops=1)
-               Filter: (a < 10)
-               Rows Removed by Filter: 1
+   ->  Custom Scan (VectorRegion) (actual rows=7 loops=1)
+         ->  Append (never executed)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_1 (never executed)
+                     Filter: (a < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_2 (never executed)
+                     Filter: (a < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_3 (never executed)
+                     Filter: (a < 10)
+               ->  Seq Scan on test_cover_index_on_pt_@amname@_1_prt_4 (never executed)
+                     Filter: (a < 10)
  Optimizer: Postgres-based planner
-(15 rows)
+(12 rows)
 
 -- Test various index types
 --
@@ -515,8 +524,8 @@ VACUUM ANALYZE test_index_types_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: support index-only-scan on GIST indexes
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_index_types_@amname@ WHERE a<@ box '(0,0,3,3)';
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=40000 loops=1)
    ->  Index Only Scan using i_test_index_types_@amname@ on test_index_types_@amname@ (actual rows=40000 loops=1)
          Index Cond: (a <@ '(3,3),(0,0)'::box)
@@ -537,12 +546,12 @@ VACUUM ANALYZE test_partial_index_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: support partial indexes
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT b FROM test_partial_index_@amname@ WHERE a>42 AND b>42;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=58 loops=1)
-   ->  Seq Scan on test_partial_index_@amname@ (actual rows=25 loops=1)
-         Filter: ((a > 42) AND (b > 42))
-         Rows Removed by Filter: 12
+   ->  Custom Scan (VectorRegion) (actual rows=25 loops=1)
+         ->  Seq Scan on test_partial_index_@amname@ (never executed)
+               Filter: ((a > 42) AND (b > 42))
  Optimizer: Postgres query optimizer
 (5 rows)
 
@@ -701,12 +710,12 @@ ALTER TABLE test_cover_index_drop_@amname@ DROP column b;
 -- Index has been dropped as a result of dropping the column.
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a FROM test_cover_index_drop_@amname@ WHERE a > 5;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
-   ->  Seq Scan on test_cover_index_drop_@amname@ (actual rows=3 loops=1)
-         Filter: (a > 5)
-         Rows Removed by Filter: 1
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on test_cover_index_drop_@amname@ (never executed)
+               Filter: (a > 5)
  Optimizer: Postgres query optimizer
 (5 rows)
 

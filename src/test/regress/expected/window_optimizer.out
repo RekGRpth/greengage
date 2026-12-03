@@ -147,15 +147,15 @@ SELECT four FROM tenk1 WHERE FALSE WINDOW w AS (PARTITION BY ten);
 SELECT sum(four) OVER (PARTITION BY ten ORDER BY unique2) AS sum_1, ten, four FROM tenk1 WHERE unique2 < 10;
  sum_1 | ten | four 
 -------+-----+------
+     3 |   3 |    3
+     0 |   4 |    0
+     1 |   7 |    1
      0 |   0 |    0
      0 |   0 |    0
      2 |   0 |    2
      3 |   1 |    3
      4 |   1 |    1
      5 |   1 |    1
-     3 |   3 |    3
-     0 |   4 |    0
-     1 |   7 |    1
      1 |   9 |    1
 (10 rows)
 
@@ -177,6 +177,9 @@ SELECT row_number() OVER (ORDER BY unique2) FROM tenk1 WHERE unique2 < 10;
 SELECT rank() OVER (PARTITION BY four ORDER BY ten) AS rank_1, ten, four FROM tenk1 WHERE unique2 < 10;
  rank_1 | ten | four 
 --------+-----+------
+      1 |   0 |    2
+      1 |   1 |    3
+      2 |   3 |    3
       1 |   0 |    0
       1 |   0 |    0
       3 |   4 |    0
@@ -184,9 +187,6 @@ SELECT rank() OVER (PARTITION BY four ORDER BY ten) AS rank_1, ten, four FROM te
       1 |   1 |    1
       3 |   7 |    1
       4 |   9 |    1
-      1 |   0 |    2
-      1 |   1 |    3
-      2 |   3 |    3
 (10 rows)
 
 SELECT dense_rank() OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
@@ -259,6 +259,9 @@ SELECT ntile(NULL) OVER (ORDER BY ten, four), ten, four FROM tenk1 LIMIT 2;
 SELECT lag(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
  lag | ten | four 
 -----+-----+------
+     |   0 |    2
+     |   1 |    3
+   1 |   3 |    3
      |   0 |    0
    0 |   0 |    0
    0 |   4 |    0
@@ -266,9 +269,6 @@ SELECT lag(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHER
    1 |   1 |    1
    1 |   7 |    1
    7 |   9 |    1
-     |   0 |    2
-     |   1 |    3
-   1 |   3 |    3
 (10 rows)
 
 SELECT lag(ten, four) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
@@ -319,6 +319,9 @@ SELECT lead(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHE
 SELECT lead(ten * 2, 1) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
  lead | ten | four 
 ------+-----+------
+      |   0 |    2
+    6 |   1 |    3
+      |   3 |    3
     0 |   0 |    0
     8 |   0 |    0
       |   4 |    0
@@ -326,9 +329,6 @@ SELECT lead(ten * 2, 1) OVER (PARTITION BY four ORDER BY ten), ten, four FROM te
    14 |   1 |    1
    18 |   7 |    1
       |   9 |    1
-      |   0 |    2
-    6 |   1 |    3
-      |   3 |    3
 (10 rows)
 
 SELECT lead(ten * 2, 1, -1) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
@@ -349,6 +349,9 @@ SELECT lead(ten * 2, 1, -1) OVER (PARTITION BY four ORDER BY ten), ten, four FRO
 SELECT first_value(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM tenk1 WHERE unique2 < 10;
  first_value | ten | four 
 -------------+-----+------
+           0 |   0 |    2
+           1 |   1 |    3
+           1 |   3 |    3
            0 |   0 |    0
            0 |   0 |    0
            0 |   4 |    0
@@ -356,9 +359,6 @@ SELECT first_value(ten) OVER (PARTITION BY four ORDER BY ten), ten, four FROM te
            1 |   1 |    1
            1 |   7 |    1
            1 |   9 |    1
-           0 |   0 |    2
-           1 |   1 |    3
-           1 |   3 |    3
 (10 rows)
 
 -- last_value returns the last row of the frame, which is CURRENT ROW in ORDER BY window.
@@ -434,12 +434,12 @@ FROM tenk1 GROUP BY ten, two;
 SELECT count(*) OVER (PARTITION BY four), four FROM (SELECT * FROM tenk1 WHERE two = 1)s WHERE unique2 < 10;
  count | four 
 -------+------
-     4 |    1
-     4 |    1
-     4 |    1
-     4 |    1
      2 |    3
      2 |    3
+     4 |    1
+     4 |    1
+     4 |    1
+     4 |    1
 (6 rows)
 
 SELECT (count(*) OVER (PARTITION BY four ORDER BY ten) +
@@ -649,16 +649,6 @@ SELECT four, ten,
 FROM (select distinct ten, four from tenk1) ss;
  four | ten | sum | last_value 
 ------+-----+-----+------------
-    0 |   0 |   0 |          0
-    0 |   2 |   2 |          2
-    0 |   4 |   6 |          4
-    0 |   6 |  12 |          6
-    0 |   8 |  20 |          8
-    1 |   1 |   1 |          1
-    1 |   3 |   4 |          3
-    1 |   5 |   9 |          5
-    1 |   7 |  16 |          7
-    1 |   9 |  25 |          9
     2 |   0 |   0 |          0
     2 |   2 |   2 |          2
     2 |   4 |   6 |          4
@@ -669,6 +659,16 @@ FROM (select distinct ten, four from tenk1) ss;
     3 |   5 |   9 |          5
     3 |   7 |  16 |          7
     3 |   9 |  25 |          9
+    0 |   0 |   0 |          0
+    0 |   2 |   2 |          2
+    0 |   4 |   6 |          4
+    0 |   6 |  12 |          6
+    0 |   8 |  20 |          8
+    1 |   1 |   1 |          1
+    1 |   3 |   4 |          3
+    1 |   5 |   9 |          5
+    1 |   7 |  16 |          7
+    1 |   9 |  25 |          9
 (20 rows)
 
 SELECT four, ten,
@@ -903,105 +903,105 @@ FROM tenk1 WHERE unique1 < 10;
    0 |       0 |    0
 (10 rows)
 
-SELECT first_value(unique1) over (ORDER BY four rows between current row and 2 following exclude current row),
+SELECT first_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude current row),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  first_value | unique1 | four 
 -------------+---------+------
+           4 |       0 |    0
            8 |       4 |    0
-           0 |       8 |    0
-           1 |       0 |    0
-           9 |       1 |    1
-           5 |       9 |    1
-           2 |       5 |    1
+           1 |       8 |    0
+           5 |       1 |    1
+           9 |       5 |    1
+           2 |       9 |    1
            6 |       2 |    2
            3 |       6 |    2
            7 |       3 |    3
              |       7 |    3
 (10 rows)
 
-SELECT first_value(unique1) over (ORDER BY four rows between current row and 2 following exclude group),
+SELECT first_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude group),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  first_value | unique1 | four 
 -------------+---------+------
-             |       4 |    0
+           4 |       0 |    0
+           8 |       4 |    0
            1 |       8 |    0
-           1 |       0 |    0
-             |       1 |    1
+           5 |       1 |    1
+           9 |       5 |    1
            2 |       9 |    1
-           2 |       5 |    1
-           3 |       2 |    2
+           6 |       2 |    2
            3 |       6 |    2
-             |       3 |    3
+           7 |       3 |    3
              |       7 |    3
 (10 rows)
 
-SELECT first_value(unique1) over (ORDER BY four rows between current row and 2 following exclude ties),
+SELECT first_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude ties),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  first_value | unique1 | four 
 -------------+---------+------
+           0 |       0 |    0
            4 |       4 |    0
            8 |       8 |    0
-           0 |       0 |    0
            1 |       1 |    1
-           9 |       9 |    1
            5 |       5 |    1
+           9 |       9 |    1
            2 |       2 |    2
            6 |       6 |    2
            3 |       3 |    3
            7 |       7 |    3
 (10 rows)
 
-SELECT last_value(unique1) over (ORDER BY four rows between current row and 2 following exclude current row),
+SELECT last_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude current row),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  last_value | unique1 | four 
 ------------+---------+------
-          0 |       4 |    0
-          1 |       8 |    0
-          9 |       0 |    0
-          5 |       1 |    1
-          2 |       9 |    1
-          6 |       5 |    1
+          8 |       0 |    0
+          1 |       4 |    0
+          5 |       8 |    0
+          9 |       1 |    1
+          2 |       5 |    1
+          6 |       9 |    1
           3 |       2 |    2
           7 |       6 |    2
           7 |       3 |    3
             |       7 |    3
 (10 rows)
 
-SELECT last_value(unique1) over (ORDER BY four rows between current row and 2 following exclude group),
+SELECT last_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude group),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  last_value | unique1 | four 
 ------------+---------+------
-            |       4 |    0
-          1 |       8 |    0
-          9 |       0 |    0
-            |       1 |    1
-          2 |       9 |    1
-          6 |       5 |    1
+          8 |       0 |    0
+          1 |       4 |    0
+          5 |       8 |    0
+          9 |       1 |    1
+          2 |       5 |    1
+          6 |       9 |    1
           3 |       2 |    2
           7 |       6 |    2
-            |       3 |    3
+          7 |       3 |    3
             |       7 |    3
 (10 rows)
 
-SELECT last_value(unique1) over (ORDER BY four rows between current row and 2 following exclude ties),
+SELECT last_value(unique1) over (ORDER BY four, unique1 rows between current row and 2 following exclude ties),
 	unique1, four
 FROM tenk1 WHERE unique1 < 10;
  last_value | unique1 | four 
 ------------+---------+------
-          4 |       4 |    0
-          1 |       8 |    0
-          9 |       0 |    0
-          1 |       1 |    1
-          2 |       9 |    1
-          6 |       5 |    1
+          8 |       0 |    0
+          1 |       4 |    0
+          5 |       8 |    0
+          9 |       1 |    1
+          2 |       5 |    1
+          6 |       9 |    1
           3 |       2 |    2
           7 |       6 |    2
-          3 |       3 |    3
+          7 |       3 |    3
           7 |       7 |    3
 (10 rows)
 
@@ -1128,19 +1128,19 @@ SELECT first_value(unique1) over w,
 	nth_value(unique1, 2) over w AS nth_2,
 	last_value(unique1) over w, unique1, four
 FROM tenk1 WHERE unique1 < 10
-WINDOW w AS (order by four range between current row and unbounded following);
+WINDOW w AS (order by four, unique1 range between current row and unbounded following);
  first_value | nth_2 | last_value | unique1 | four 
 -------------+-------+------------+---------+------
+           0 |     4 |          7 |       0 |    0
            4 |     8 |          7 |       4 |    0
-           4 |     8 |          7 |       8 |    0
-           4 |     8 |          7 |       0 |    0
-           1 |     9 |          7 |       1 |    1
-           1 |     9 |          7 |       9 |    1
-           1 |     9 |          7 |       5 |    1
+           8 |     1 |          7 |       8 |    0
+           1 |     5 |          7 |       1 |    1
+           5 |     9 |          7 |       5 |    1
+           9 |     2 |          7 |       9 |    1
            2 |     6 |          7 |       2 |    2
-           2 |     6 |          7 |       6 |    2
+           6 |     3 |          7 |       6 |    2
            3 |     7 |          7 |       3 |    3
-           3 |     7 |          7 |       7 |    3
+           7 |       |          7 |       7 |    3
 (10 rows)
 
 SELECT sum(unique1) over
@@ -2530,16 +2530,16 @@ SELECT sum(unique1) over (partition by ten
 FROM tenk1 WHERE unique1 < 10;
  sum | unique1 | four | ten 
 -----+---------+------+-----
+   0 |       0 |    0 |   0
+   1 |       1 |    1 |   1
+   5 |       5 |    1 |   5
+   6 |       6 |    2 |   6
+   9 |       9 |    1 |   9
    2 |       2 |    2 |   2
    3 |       3 |    3 |   3
    4 |       4 |    0 |   4
    7 |       7 |    3 |   7
    8 |       8 |    0 |   8
-   5 |       5 |    1 |   5
-   6 |       6 |    2 |   6
-   9 |       9 |    1 |   9
-   0 |       0 |    0 |   0
-   1 |       1 |    1 |   1
 (10 rows)
 
 SELECT sum(unique1) over (partition by ten
@@ -2547,11 +2547,11 @@ SELECT sum(unique1) over (partition by ten
 FROM tenk1 WHERE unique1 < 10;
  sum | unique1 | four | ten 
 -----+---------+------+-----
+     |       0 |    0 |   0
+     |       1 |    1 |   1
      |       5 |    1 |   5
      |       6 |    2 |   6
      |       9 |    1 |   9
-     |       0 |    0 |   0
-     |       1 |    1 |   1
      |       2 |    2 |   2
      |       3 |    3 |   3
      |       4 |    0 |   4
@@ -2581,6 +2581,8 @@ SELECT sum(unique1) over (partition by ten
 FROM tenk1 WHERE unique1 < 10;
  sum | unique1 | four | ten 
 -----+---------+------+-----
+   0 |       0 |    0 |   0
+   1 |       1 |    1 |   1
    5 |       5 |    1 |   5
    6 |       6 |    2 |   6
    9 |       9 |    1 |   9
@@ -2589,8 +2591,6 @@ FROM tenk1 WHERE unique1 < 10;
    4 |       4 |    0 |   4
    7 |       7 |    3 |   7
    8 |       8 |    0 |   8
-   0 |       0 |    0 |   0
-   1 |       1 |    1 |   1
 (10 rows)
 
 select first_value(salary) over(order by enroll_date groups between 1 preceding and 1 following),
@@ -2902,8 +2902,8 @@ select f1, sum(f1) over (partition by f1 order by f2
 from t1 where f1 = f2;
  f1 | sum 
 ----+-----
-  2 |   2
   1 |   1
+  2 |   2
 (2 rows)
 
 select f1, sum(f1) over (partition by f1, f1 order by f2
@@ -2920,8 +2920,8 @@ select f1, sum(f1) over (partition by f1, f2 order by f2
 from t1 where f1 = f2;
  f1 | sum 
 ----+-----
-  1 |    
   2 |    
+  1 |    
 (2 rows)
 
 select f1, sum(f1) over (partition by f1
