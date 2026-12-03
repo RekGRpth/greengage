@@ -793,6 +793,19 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 			InstrStopNode(instr, 0);
 		return false;
 	}
+	/*
+	 * Build before the first probe pull, like the row executor: reading
+	 * an outer batch first and building lazily on its first row lets a
+	 * receiver sit on the outer motion while the inner motion's senders
+	 * block on full buffers - the cross-motion deadlock the plan-time
+	 * sanity walker warns about (gpcheckcat's pg_description FK check:
+	 * hash anti join with a redistribute on each side).
+	 */
+	if (!state->built)
+	{
+		VectorHashJoinBuild(state);
+		state->built = true;
+	}
 	do
 	{
 		nrows = 0;

@@ -2347,3 +2347,30 @@ RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_ojf_l;
 DROP TABLE vector_ojf_r;
+-- ---- Hash join builds before pulling the first probe batch ----
+-- With a motion on each join side, pulling the first probe batch before
+-- building deadlocked: the receiver sat on the outer motion, the outer
+-- senders blocked on its full buffer, and the inner build waited for
+-- the inner senders blocked on the receivers still probing.  Without
+-- the fix this query times out instead of finishing.
+CREATE TABLE vector_hjdl_o (a int, b int) DISTRIBUTED BY (a);
+CREATE TABLE vector_hjdl_i (a int, b int) DISTRIBUTED BY (a);
+-- The expression key keeps the join on the machine probe path (the fast
+-- path builds early and never deadlocks), and the skewed outer value
+-- desynchronizes the segments the way the catalog data did.
+INSERT INTO vector_hjdl_o SELECT i, CASE WHEN i % 10 < 9 THEN 1 ELSE i % 100000 END
+FROM generate_series(1, 200000) i;
+INSERT INTO vector_hjdl_i SELECT i, CASE WHEN i % 10 < 9 THEN 1 ELSE i % 100000 END
+FROM generate_series(1, 200000) i;
+ANALYZE vector_hjdl_o;
+ANALYZE vector_hjdl_i;
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SET statement_timeout = '60s';
+SELECT count(*) FROM vector_hjdl_o o
+WHERE NOT EXISTS (SELECT 1 FROM vector_hjdl_i i WHERE o.b + 0 = i.b);
+RESET statement_timeout;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_hjdl_o;
+DROP TABLE vector_hjdl_i;
