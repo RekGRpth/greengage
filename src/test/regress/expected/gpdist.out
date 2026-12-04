@@ -308,12 +308,12 @@ select * from pt;
  i | j | k 
 ---+---+---
  2 | 2 | 2
- 6 | 6 | 6
- 1 | 1 | 1
  3 | 3 | 3
  4 | 4 | 4
- 5 | 5 | 5
  7 | 7 | 7
+ 5 | 5 | 5
+ 6 | 6 | 6
+ 1 | 1 | 1
 (7 rows)
 
 create table pt_1 (i int, j int, k int) distributed by (j);
@@ -533,8 +533,8 @@ INSERT INTO inhdisttest_c (ssn, lastname, junk, id, morejunk, uid1, uid2, uid3) 
 select * from inhdisttest_a;
  ssn |  lastname  | junk 
 -----+------------+------
-   1 | lastname a |   42
    1 | lastname c |   42
+   1 | lastname a |   42
 (2 rows)
 
 select * from inhdisttest_b;
@@ -566,16 +566,16 @@ select count(distinct gp_segment_id) from ctas_x where a is null;
 select a from ctas_x group by a;
  a  
 ----
- 18
+ 12
+ 20
+   
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
-   
+ 18
+  6
+ 10
  14
 (11 rows)
 
@@ -591,17 +591,17 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 select a from ctas_y group by a;
  a  
 ----
+ 12
+ 20
+  6
+ 10
  14
- 18
+   
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
-   
+ 18
 (11 rows)
 
 -- Same for INSERT.
@@ -618,50 +618,55 @@ select count(distinct gp_segment_id) from insert_z where a is null;
 select a from insert_z group by a;
  a  
 ----
- 18
+   
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
-   
+ 18
+  6
+ 10
  14
+ 12
+ 20
 (11 rows)
 
 -- This doesn't need a Redistribute Motion.
 explain (costs off) select even.i from even left outer join odd on (even.i = odd.i) group by (even.i);
-                QUERY PLAN                 
--------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: even.i
-         ->  Hash Left Join
-               Hash Cond: (even.i = odd.i)
-               ->  Seq Scan on even
-               ->  Hash
-                     ->  Seq Scan on odd
- Optimizer: Postgres query optimizer
-(9 rows)
-
--- But this does.
-explain (costs off) select even.i from even right outer join odd on (even.i = odd.i) group by (even.i);
                          QUERY PLAN                         
 ------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: even.i
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: even.i
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: even.i
                ->  Hash Left Join
-                     Hash Cond: (odd.i = even.i)
-                     ->  Seq Scan on odd
+                     Hash Cond: (even.i = vector_region.c1)
+                     ->  Seq Scan on even
                      ->  Hash
-                           ->  Seq Scan on even
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on odd
  Optimizer: Postgres query optimizer
 (11 rows)
+
+-- But this does.
+explain (costs off) select even.i from even right outer join odd on (even.i = odd.i) group by (even.i);
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region_1.c1
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region_1.c1
+                     ->  Custom Scan (VectorRegion)
+                           ->  Hash Left Join
+                                 Hash Cond: (odd.i = vector_region.c1)
+                                 ->  Seq Scan on odd
+                                 ->  Hash
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on even
+ Optimizer: Postgres query optimizer
+(14 rows)
 
 -- Check that we can track the distribution through multiple FULL OUTER JOINs.
 -- This query should not need Redistribute Motion.
@@ -669,31 +674,34 @@ create temporary table a as select generate_series(1, 5) as i distributed by (i)
 create temporary table b as select generate_series(2, 6) as i distributed by (i);
 create temporary table c as select generate_series(3, 7) as i distributed by (i);
 explain (costs off) select * from a full join b on (a.i=b.i) full join c on (b.i=c.i);
-                QUERY PLAN                
-------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Full Join
-         Hash Cond: (b.i = c.i)
-         ->  Hash Full Join
-               Hash Cond: (a.i = b.i)
-               ->  Seq Scan on a
-               ->  Hash
-                     ->  Seq Scan on b
+         Hash Cond: (vector_region_1.c2 = vector_region_2.c1)
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Full Join
+                     Hash Cond: (a.i = vector_region.c1)
+                     ->  Seq Scan on a
+                     ->  Hash
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on b
          ->  Hash
-               ->  Seq Scan on c
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on c
  Optimizer: Postgres query optimizer
-(11 rows)
+(14 rows)
 
 select * from a full join b on (a.i=b.i) full join c on (b.i=c.i);
  i | i | i 
 ---+---+---
- 4 | 4 | 4
-   |   | 7
- 2 | 2 |  
+ 1 |   |  
  5 | 5 | 5
    | 6 | 6
- 1 |   |  
+ 2 | 2 |  
  3 | 3 | 3
+ 4 | 4 | 4
+   |   | 7
 (7 rows)
 
 --
@@ -726,21 +734,21 @@ select * from xidtab a, xidtab b, xidtab c where a.x=b.x and b.x = c.x;
 select * from xidtab group by x;
  x 
 ---
- 5
- 1
  2
- 4
  3
+ 5
+ 4
+ 1
 (5 rows)
 
 select distinct x from xidtab;
  x 
 ---
- 5
- 1
  2
- 4
  3
+ 5
+ 4
+ 1
 (5 rows)
 
 -- Simple sanity tests for gp_dist_random()
@@ -749,11 +757,11 @@ INSERT INTO gp_dist_random_table SELECT generate_series(1,5);
 SELECT * FROM gp_dist_random('gp_dist_random_table');
  a 
 ---
+ 1
  5
  2
  3
  4
- 1
 (5 rows)
 
 CREATE SCHEMA "gp.dist.random.schema";

@@ -25,8 +25,8 @@ with recursive r(i) as (
 select * from recursive_table_1 where recursive_table_1.id IN (select * from r limit 10);
  id 
 ----
-  1
   2
+  1
 (2 rows)
 
 -- WITH RECURSIVE ref used with NOT IN without correlation
@@ -50,8 +50,8 @@ with recursive r(i) as (
 select * from recursive_table_1 where EXISTS (select * from r limit 10);
  id  
 -----
-   1
    2
+   1
  100
 (3 rows)
 
@@ -88,12 +88,12 @@ with recursive r(i) as (
 select recursive_table_1.id from recursive_table_1, recursive_table_2 where recursive_table_1.id NOT IN (select * from r where r.i = recursive_table_2.id);
  id  
 -----
-   1
-   1
-   1
    2
    2
    2
+   1
+   1
+   1
  100
  100
  100
@@ -219,8 +219,8 @@ y as (
 select * from y;
  id  
 -----
-   1
    2
+   1
  100
 (3 rows)
 
@@ -297,8 +297,8 @@ y as (
 select * from y;
  id  
 -----
-   1
    2
+   1
  100
 (3 rows)
 
@@ -313,8 +313,8 @@ y as (
 select * from y;
  id  
 -----
-   1
    2
+   1
  100
 (3 rows)
 
@@ -413,9 +413,9 @@ with recursive r(i, j) as (
 select avg(i) over(partition by j) from r limit 100;
         avg         
 --------------------
+ 1.5000000000000000
+ 1.5000000000000000
  2.0000000000000000
- 1.5000000000000000
- 1.5000000000000000
 (3 rows)
 
 -- WITH RECURSIVE ref used within a UDF
@@ -566,16 +566,16 @@ union
 (select * from z limit 10);
             i            
 -------------------------
-                       1
+  8.00000000000000000000
+  6.00000000000000000000
+                       5
+  9.00000000000000000000
                        2
                        3
-                       4
-                       5
-  6.00000000000000000000
-  7.00000000000000000000
-  8.00000000000000000000
-  9.00000000000000000000
  10.00000000000000000000
+  7.00000000000000000000
+                       1
+                       4
 (10 rows)
 
 -- WTIH RECURSIVE and replicated table
@@ -596,15 +596,17 @@ select * from the_cte_here;
 ----------------------------------------------------------------------------------------------
  Recursive Union  (cost=1.02..15.27 rows=34 width=4)
    ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.02 rows=1 width=4)
-         ->  Seq Scan on t_rep_test_rcte  (cost=0.00..1.01 rows=1 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
+               ->  Seq Scan on t_rep_test_rcte  (cost=0.00..1.01 rows=1 width=4)
    ->  Hash Join  (cost=1.09..1.36 rows=3 width=4)
-         Hash Cond: (the_cte_here.n = t_rand_test_rcte.c)
+         Hash Cond: (the_cte_here.n = vector_region_1.c1)
          ->  WorkTable Scan on the_cte_here  (cost=0.00..0.20 rows=10 width=4)
          ->  Hash  (cost=1.05..1.05 rows=3 width=4)
                ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.05 rows=3 width=4)
-                     ->  Seq Scan on t_rand_test_rcte  (cost=0.00..1.01 rows=1 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
+                           ->  Seq Scan on t_rand_test_rcte  (cost=0.00..1.01 rows=1 width=4)
  Optimizer: Postgres query optimizer
-(10 rows)
+(12 rows)
 
 with recursive the_cte_here(n) as (
   select * from t_rep_test_rcte
@@ -666,27 +668,29 @@ SELECT i, j FROM cte;
 $query$ AS qry \gset
 EXPLAIN (COSTS OFF)
     :qry ;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Recursive Union
-         ->  Seq Scan on recursive_table_6
-               Filter: (a = '0'::numeric)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on recursive_table_6
+                     Filter: (a = '0'::numeric)
          ->  Hash Join
-               Hash Cond: (cte.i = (recursive_table_6_1.b)::numeric)
+               Hash Cond: (cte.i = (vector_region_1.c2)::numeric)
                ->  WorkTable Scan on cte
                ->  Hash
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on recursive_table_6 recursive_table_6_1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on recursive_table_6 recursive_table_6_1
  Optimizer: Postgres query optimizer
-(11 rows)
+(13 rows)
 
 :qry ;
  i | j 
 ---+---
  0 | 3
- 2 | 0
  5 | 0
+ 2 | 0
 (3 rows)
 
 -- Test recursive CTE doesnt create a plan with motion on top of worktablescan
@@ -711,18 +715,20 @@ select count(*) from rcte;
          ->  Partial Aggregate
                ->  Recursive Union
                      ->  Sort
-                           Sort Key: t1.a
-                           ->  Seq Scan on t1
+                           Sort Key: vector_region.a
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on t1
                      ->  Nested Loop
-                           Join Filter: (t1_1.a = rcte.b)
+                           Join Filter: (vector_region_1.c1 = rcte.b)
                            ->  WorkTable Scan on rcte
                            ->  Materialize
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Sort
-                                             Sort Key: t1_1.a
-                                             ->  Seq Scan on t1 t1_1
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Sort
+                                                   Sort Key: t1_1.a
+                                                   ->  Seq Scan on t1 t1_1
  Optimizer: Postgres-based planner
-(16 rows)
+(18 rows)
 
 RESET enable_nestloop;
 RESET enable_hashjoin;
@@ -741,19 +747,21 @@ WITH RECURSIVE x(a) as
     select a+1 from x where a<10
 )
 select * from x ;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: tmp.a
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: tmp.a
-               ->  Recursive Union
-                     ->  Seq Scan on tmp
-                     ->  WorkTable Scan on x
-                           Filter: (a < 10)
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region.c1
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c1
+                     ->  Recursive Union
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on tmp
+                           ->  WorkTable Scan on x
+                                 Filter: (a < 10)
  Optimizer: Postgres-based planner
-(10 rows)
+(12 rows)
 
 WITH RECURSIVE x(a) as
 (
@@ -764,14 +772,14 @@ WITH RECURSIVE x(a) as
 select * from x ;
  a  
 ----
+  7
   8
   2
-  4
   3
-  7
+  4
   1
-  6
   5
+  6
   9
  10
 (10 rows)
@@ -794,27 +802,30 @@ WITH RECURSIVE r(c1, c2) as
   on r.c1 = tmp_table.c1
 )
 select * from r join test_cte on r.c1 = a;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (test_cte_1.a = test_cte.a)
+         Hash Cond: (vector_region.c1 = vector_region_2.c1)
          ->  Recursive Union
-               ->  Seq Scan on test_cte test_cte_1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on test_cte test_cte_1
                ->  Hash Join
                      Hash Cond: (r.c1 = tmp_table.c1)
                      ->  WorkTable Scan on r
                      ->  Hash
                            ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                  ->  Subquery Scan on tmp_table
-                                       ->  HashAggregate
-                                             Group Key: test_cte_2.a
-                                             ->  Seq Scan on test_cte test_cte_2
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  HashAggregate
+                                                   Group Key: test_cte_2.a
+                                                   ->  Seq Scan on test_cte test_cte_2
          ->  Hash
                ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                     ->  Seq Scan on test_cte
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on test_cte
  Optimizer: Postgres-based planner
-(18 rows)
+(21 rows)
 
 -- Without a reference to CTE in subselect and with a distinct clause
 EXPLAIN (costs off)
@@ -830,28 +841,32 @@ WITH RECURSIVE r(c1, c2) as
   on r.c1 = tmp_table.c1
 )
 select * from r join test_cte on r.c1 = a;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (test_cte_1.a = test_cte.a)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: test_cte_1.a
-               ->  Recursive Union
-                     ->  Seq Scan on test_cte test_cte_1
-                     ->  Hash Join
-                           Hash Cond: (r.c1 = tmp_table.c1)
-                           ->  WorkTable Scan on r
-                           ->  Hash
-                                 ->  Broadcast Motion 1:3  (slice3; segments: 1)
-                                       ->  Subquery Scan on tmp_table
-                                             ->  Finalize Aggregate
-                                                   ->  Gather Motion 3:1  (slice4; segments: 3)
-                                                         ->  Partial Aggregate
-                                                               ->  Seq Scan on test_cte test_cte_2
-         ->  Hash
-               ->  Seq Scan on test_cte
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c1 = vector_region_2.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c1
+                     ->  Recursive Union
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on test_cte test_cte_1
+                           ->  Hash Join
+                                 Hash Cond: (r.c1 = tmp_table.c1)
+                                 ->  WorkTable Scan on r
+                                 ->  Hash
+                                       ->  Broadcast Motion 1:3  (slice3; segments: 1)
+                                             ->  Subquery Scan on tmp_table
+                                                   ->  Finalize Aggregate
+                                                         ->  Gather Motion 3:1  (slice4; segments: 3)
+                                                               ->  Custom Scan (VectorRegion)
+                                                                     ->  Partial Aggregate
+                                                                           ->  Seq Scan on test_cte test_cte_2
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on test_cte
  Optimizer: Postgres-based planner
-(20 rows)
+(24 rows)
 
 Drop TABLE test_cte;

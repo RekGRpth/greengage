@@ -33,26 +33,29 @@ EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT a FROM empty_table;
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Seq Scan on empty_table (actual rows=0 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on empty_table (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(3 rows)
+(4 rows)
 
 -- explain_processing_on
 -- For a node that is truly never executed, we still expect "never executed" to
 -- be reported
 -- explain_processing_off
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT t1.a FROM empty_table t1 join empty_table t2 on t1.a = t2.a;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Hash Join (actual rows=0 loops=1)
-         Hash Cond: (t1.a = t2.a)
-         ->  Seq Scan on empty_table t1 (never executed)
-         ->  Hash (actual rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Seq Scan on empty_table t2 (actual rows=0 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=0 loops=1)
+               Hash Cond: (t1.a = vector_region.a)
+               ->  Seq Scan on empty_table t1 (never executed)
+               ->  Hash (never executed)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                     ->  Custom Scan (VectorRegion) (never executed)
+                           ->  Seq Scan on empty_table t2 (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+(10 rows)
 
 -- explain_processing_on
 -- If all QEs hit errors when executing sort, we might not receive stat data for sort.
@@ -109,25 +112,26 @@ explain (analyze, timing off, costs off) select a.i from slice_test a
                                       QUERY PLAN                                      
 --------------------------------------------------------------------------------------
  Result (actual rows=2 loops=1)
-   Filter: (a.j = (SubPlan 1))
+   Filter: (vector_region.j = (SubPlan 1))
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=102 loops=1)
-         ->  Seq Scan on slice_test a (actual rows=39 loops=1)
-               Filter: (i = j)
-               Rows Removed by Filter: 37
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on slice_test a (never executed)
+                     Filter: (i = j)
    SubPlan 1
      ->  Result (actual rows=1 loops=102)
-           Filter: ((a.i = 0) OR (b.i = 0))
+           Filter: ((vector_region.i = 0) OR (vector_region_1.i = 0))
            ->  Materialize (actual rows=1 loops=103)
                  ->  Gather Motion 3:1  (slice2; segments: 3) (actual rows=1 loops=1)
-                       ->  Seq Scan on slice_test2 b (actual rows=1 loops=1)
+                       ->  Custom Scan (VectorRegion) (never executed)
+                             ->  Seq Scan on slice_test2 b (never executed)
  Optimizer: GPORCA
- Planning Time: 6.096 ms
-   (slice0)    Executor memory: 49K bytes.  Work_mem: 17K bytes max.
-   (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).
-   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
+ Planning Time: 15.121 ms
+   (slice0)    Executor memory: 260K bytes.  Work_mem: 17K bytes max.
+   (slice1)    Executor memory: 118K bytes avg x 3 workers, 118K bytes max (seg0).
+   (slice2)    Executor memory: 60K bytes avg x 3 workers, 65K bytes max (seg1).
  Memory used:  128000kB
- Execution Time: 5.096 ms
-(19 rows)
+ Execution Time: 6.736 ms
+(20 rows)
 
 -- checking this didn't break previous behavior
 -- create multiple initplans in slice 0 (should be printed as two slices)
@@ -145,12 +149,12 @@ explain (analyze, timing off, costs off)
      ->  Result (actual rows=1 loops=2)
            One-Time Filter: ((x.x)::integer = 0)
  Optimizer: Postgres-based planner
- Planning Time: 2.920 ms
+ Planning Time: 4.844 ms
    (slice0)    Executor memory: 19K bytes.
    (slice1)    Executor memory: 36K bytes.  Work_mem: 17K bytes max.
  Memory used:  128000kB
- Execution Time: 0.085 ms
-(14 rows)
+ Execution Time: 0.153 ms
+(13 rows)
 
 -- explain_processing_on
 drop table slice_test;
@@ -177,12 +181,12 @@ WITH cte AS (
                      Hash Key: i.i
                      ->  Function Scan on generate_series i (actual rows=5 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 2.969 ms
-   (slice0)    Executor memory: 36K bytes.
+ Planning Time: 1.719 ms
+   (slice0)    Executor memory: 37K bytes.
    (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).  Work_mem: 17K bytes max.
    (slice2)    Executor memory: 40K bytes (seg2).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 7.598 ms
+ Memory used:  128000kB
+ Execution Time: 7.280 ms
 (13 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -197,11 +201,11 @@ WITH cte AS (
          ->  Update on with_dml (actual rows=3 loops=1)
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 2.896 ms
+ Planning Time: 2.557 ms
    (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 1.348 ms
+   (slice1)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 1.236 ms
 (10 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -217,11 +221,11 @@ WITH cte AS (
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
                      Filter: (i > 0)
  Optimizer: Postgres-based planner
- Planning Time: 2.691 ms
+ Planning Time: 1.719 ms
    (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 1.059 ms
+   (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 0.993 ms
 (11 rows)
 
 DROP TABLE with_dml;
@@ -241,11 +245,11 @@ SELECT (SELECT count(*) FROM mat_cte), (SELECT count(*) FROM mat_cte);
      ->  Aggregate (actual rows=1 loops=1)
            ->  Shared Scan (share slice:id 0:0) (actual rows=10 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 0.426 ms
+ Planning Time: 3.091 ms
    (slice0)    Executor memory: 52K bytes.  Work_mem: 17K bytes max.
    (slice1)    Executor memory: 54K bytes.
    (slice2)    Executor memory: 54K bytes.  Work_mem: 17K bytes max.
  Memory used:  128000kB
- Execution Time: 0.119 ms
+ Execution Time: 0.199 ms
 (16 rows)
 

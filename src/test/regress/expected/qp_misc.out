@@ -13,6 +13,7 @@ SET default_with_oids = false;
 -- Name: plpgsql; Type: PROCEDURAL LANGUAGE; Schema: -; Owner: gpadmin
 --
 CREATE LANGUAGE plpgsql;
+ERROR:  language "plpgsql" already exists
 SET search_path = public, pg_catalog;
 SET default_tablespace = '';
 --
@@ -20528,14 +20529,15 @@ create table test_table
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..434.07 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..434.07 rows=3 width=8)
-         ->  Partial Aggregate  (cost=0.00..434.07 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..433.88 rows=100000 width=0)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=1462.61..1462.62 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1462.55..1462.60 rows=3 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1462.55..1462.56 rows=1 width=8)
+               ->  Partial Aggregate  (cost=1462.55..1462.56 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..1202.04 rows=104204 width=0)
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 -- Check AO table with column orientation and compression.
 drop table test_table;
@@ -20543,14 +20545,15 @@ create table test_table with (APPENDONLY=true, ORIENTATION=column, COMPRESSTYPE=
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..433.05 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.05 rows=3 width=8)
-         ->  Partial Aggregate  (cost=0.00..433.05 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..432.87 rows=100000 width=0)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=1252.06..1252.07 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1252.00..1252.05 rows=3 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1252.00..1252.01 rows=1 width=8)
+               ->  Partial Aggregate  (cost=1252.00..1252.01 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..1002.00 rows=100000 width=0)
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 -- Check AO table with row orientation and compression.
 drop table test_table;
@@ -20558,14 +20561,15 @@ create table test_table with (APPENDONLY=true, ORIENTATION=row, COMPRESSTYPE=zli
 as (select generate_series(1, 300000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..433.04 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..433.04 rows=3 width=8)
-         ->  Partial Aggregate  (cost=0.00..433.04 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..432.86 rows=100000 width=0)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=1263.06..1263.07 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1263.00..1263.05 rows=3 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1263.00..1263.01 rows=1 width=8)
+               ->  Partial Aggregate  (cost=1263.00..1263.01 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..1013.00 rows=100000 width=0)
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 -- Check replicated AO table with row orientation and compression.
 drop table test_table;
@@ -20573,11 +20577,11 @@ create table test_table with (APPENDONLY=true, ORIENTATION=row, COMPRESSTYPE=zli
 as (select generate_series(1, 100000)::int as col_1, 1::int as col_2, 1::int as col_3, 1::int as col_4, 1::int as col_5) distributed replicated;
 -- explain_processing_off
 explain select count(1) from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Aggregate  (cost=1263.00..1263.01 rows=1 width=8)
-   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=1263.00..1263.01 rows=100000 width=0)
-         ->  Seq Scan on test_table  (cost=0.00..1013.00 rows=100000 width=0)
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Aggregate  (cost=1262.00..1262.01 rows=1 width=8)
+   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=1012.00..1012.00 rows=100000 width=0)
+         ->  Seq Scan on test_table  (cost=0.00..1012.00 rows=100000 width=0)
  Optimizer: Postgres-based planner
 (4 rows)
 
@@ -20591,14 +20595,15 @@ union all
 distributed by (col_1);
 -- explain_processing_off
 explain select count(1) from test_table;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=3778.06..3778.07 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=3778.00..3778.05 rows=3 width=8)
-         ->  Partial Aggregate  (cost=3778.00..3778.01 rows=1 width=8)
-               ->  Seq Scan on test_table  (cost=0.00..3028.00 rows=100000 width=0)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=1259.06..1259.07 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1259.00..1259.05 rows=3 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1259.00..1259.01 rows=1 width=8)
+               ->  Partial Aggregate  (cost=1259.00..1259.01 rows=1 width=8)
+                     ->  Seq Scan on test_table  (cost=0.00..1009.00 rows=100000 width=0)
  Optimizer: Postgres-based planner
-(5 rows)
+(6 rows)
 
 -- Check 0 column tables
 drop table test_table;
@@ -20607,10 +20612,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..0.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..0.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 
@@ -20620,10 +20625,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..0.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..0.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 
@@ -20633,10 +20638,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..0.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..0.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 
@@ -20648,10 +20653,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..34.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..34.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 
@@ -20661,10 +20666,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..34.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..34.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 
@@ -20674,10 +20679,10 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suita
 WARNING:  creating a table with no columns.
 -- explain_processing_off
 explain select * from test_table;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..430.00 rows=1 width=0)
-   ->  Seq Scan on test_table  (cost=0.00..430.00 rows=1 width=0)
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..34.03 rows=1 width=0)
+   ->  Seq Scan on test_table  (cost=0.00..34.01 rows=1 width=0)
  Optimizer: Postgres-based planner
 (3 rows)
 

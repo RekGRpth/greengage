@@ -456,10 +456,10 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
  a | d | grouping 
 ---+---+----------
- 1 | 1 |        1
- 1 | 1 |        2
  2 | 2 |        1
  2 | 2 |        2
+ 1 | 1 |        1
+ 1 | 1 |        2
 (4 rows)
 
 -- check that distinct grouping columns are kept separate
@@ -576,27 +576,29 @@ cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (GROUPING((SubPlan 1))), ((SubPlan 2))
+   Output: (GROUPING((SubPlan 1))), vector_region.c1
    ->  GroupAggregate
-         Output: GROUPING((SubPlan 1)), ((SubPlan 2))
-         Group Key: ((SubPlan 2))
+         Output: GROUPING((SubPlan 1)), vector_region.c1
+         Group Key: vector_region.c1
          ->  Sort
-               Output: ((SubPlan 2)), i1.q1
-               Sort Key: ((SubPlan 2))
+               Output: vector_region.c1, vector_region.c2
+               Sort Key: vector_region.c1
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ((SubPlan 2)), i1.q1
-                     Hash Key: ((SubPlan 2))
-                     ->  Seq Scan on public.int8_tbl i1
-                           Output: (SubPlan 2), i1.q1
-                           SubPlan 2
-                             ->  Result
-                                   Output: i1.q1
+                     Output: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Seq Scan on public.int8_tbl i1
+                                 Output: (SubPlan 2), i1.q1
+                                 SubPlan 2
+                                   ->  Result
+                                         Output: i1.q1
  Optimizer: Postgres query optimizer
  Settings: enable_hashagg = 'off'
-(18 rows)
+(20 rows)
 
 select grouping(ss.x)
 from int8_tbl i1
@@ -617,30 +619,32 @@ cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 2)), ((SubPlan 3))
+   Output: ((SubPlan 2)), vector_region.c1
    ->  GroupAggregate
-         Output: (SubPlan 2), ((SubPlan 3))
-         Group Key: ((SubPlan 3))
+         Output: (SubPlan 2), vector_region.c1
+         Group Key: vector_region.c1
          ->  Sort
-               Output: ((SubPlan 3)), i1.q1
-               Sort Key: ((SubPlan 3))
+               Output: vector_region.c1, vector_region.c2
+               Sort Key: vector_region.c1
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ((SubPlan 3)), i1.q1
-                     Hash Key: ((SubPlan 3))
-                     ->  Seq Scan on public.int8_tbl i1
-                           Output: (SubPlan 3), i1.q1
-                           SubPlan 3
-                             ->  Result
-                                   Output: i1.q1
+                     Output: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Seq Scan on public.int8_tbl i1
+                                 Output: (SubPlan 3), i1.q1
+                                 SubPlan 3
+                                   ->  Result
+                                         Output: i1.q1
          SubPlan 2
            ->  Result
                  Output: GROUPING((SubPlan 1))
  Optimizer: Postgres query optimizer
  Settings: enable_hashagg = 'off'
-(21 rows)
+(23 rows)
 
 select (select grouping(ss.x))
 from int8_tbl i1
@@ -682,7 +686,7 @@ LINE 3:        lateral (select a, b, sum(v.x) from gstest_data(v.x) ...
 -- min max optimization should still work with GROUP BY ()
 explain (costs off)
   select min(unique1) from tenk1 GROUP BY ();
-                              QUERY PLAN
+                              QUERY PLAN                              
 ----------------------------------------------------------------------
  Aggregate
    ->  Limit
@@ -746,24 +750,24 @@ select(select (select grouping(c) from (values (1)) v2(c) GROUP BY c) from (valu
 select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  a | b | c | d 
 ---+---+---+---
- 1 | 1 | 1 |  
- 1 |   | 1 |  
-   |   | 1 |  
- 1 | 1 | 2 |  
- 1 | 2 | 2 |  
- 1 |   | 2 |  
- 2 | 2 | 2 |  
- 2 |   | 2 |  
-   |   | 2 |  
  1 | 1 |   | 1
- 1 |   |   | 1
-   |   |   | 1
  1 | 1 |   | 2
  1 | 2 |   | 2
+ 1 | 1 | 1 |  
+ 1 | 1 | 2 |  
+ 1 | 2 | 2 |  
+ 1 |   |   | 1
  1 |   |   | 2
+ 1 |   | 1 |  
+ 1 |   | 2 |  
+   |   |   | 1
+   |   | 1 |  
  2 | 2 |   | 2
+ 2 | 2 | 2 |  
  2 |   |   | 2
+ 2 |   | 2 |  
    |   |   | 2
+   |   | 2 |  
 (18 rows)
 
 select a, b from (values (1,2),(2,3)) v(a,b) group by a,b, grouping sets(a);
@@ -841,7 +845,6 @@ select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
 select a, b, sum(c) from (values (1,1,10),(1,1,11),(1,2,12),(1,2,13),(1,3,14),(2,3,15),(3,3,16),(3,4,17),(4,1,18),(4,1,19)) v(a,b,c) group by rollup (a,b);
  a | b | sum 
 ---+---+-----
-   |   | 145
  1 | 1 |  21
  1 | 2 |  25
  1 | 3 |  14
@@ -853,6 +856,7 @@ select a, b, sum(c) from (values (1,1,10),(1,1,11),(1,2,12),(1,2,13),(1,3,14),(2
  4 |   |  37
  2 |   |  15
  3 |   |  33
+   |   | 145
 (12 rows)
 
 select a, b, sum(v.x)
@@ -927,11 +931,14 @@ group by grouping sets((ten,four),(ten))
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
-   2 |   2
-   4 |   2
-   8 |   2
    0 |   2
    6 |   2
+   4 |   2
+   2 |   2
+   8 |   2
+   0 |   2
+   2 |   2
+   3 |   3
    1 |   3
    4 |   2
    5 |   3
@@ -939,9 +946,9 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    8 |   2
    9 |   3
    6 |   2
-   0 |   2
-   2 |   2
-   3 |   3
+   5 |   1
+   7 |   1
+   8 |   0
    1 |   1
    4 |   0
    0 |   0
@@ -949,9 +956,6 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    3 |   1
    6 |   0
    9 |   1
-   5 |   1
-   7 |   1
-   8 |   0
 (25 rows)
 
 -- Tests around pushdown of HAVING clauses, partially testing against previous bugs
@@ -1022,10 +1026,11 @@ explain (costs off)
                ->  Materialize
                      ->  Finalize Aggregate
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Partial Aggregate
-                                       ->  Seq Scan on gstest2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Partial Aggregate
+                                             ->  Seq Scan on gstest2
  Optimizer: GPORCA
-(12 rows)
+(13 rows)
 
 -- HAVING with GROUPING queries
 select ten, grouping(ten) from onek
@@ -1363,20 +1368,21 @@ explain (costs off)
    order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Sort
-   Sort Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+   Sort Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
    ->  MixedAggregate
-         Hash Key: unsortable_col
-         Group Key: unhashable_col
+         Hash Key: vector_region.c2
+         Group Key: vector_region.c1
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: unhashable_col
-               ->  Sort
-                     Sort Key: unhashable_col
-                     ->  Seq Scan on gstest4
+               Merge Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: gstest4.unhashable_col
+                           ->  Seq Scan on gstest4
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select unhashable_col, unsortable_col,
        grouping(unhashable_col, unsortable_col),
@@ -1413,22 +1419,23 @@ explain (costs off)
    order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+   Merge Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
    ->  Sort
-         Sort Key: (GROUPING(unhashable_col, unsortable_col)), (sum(v))
+         Sort Key: (GROUPING(vector_region.c1, vector_region.c2)), (sum(vector_region.c3))
          ->  MixedAggregate
-               Hash Key: v, unsortable_col
-               Group Key: v, unhashable_col
+               Hash Key: vector_region.c3, vector_region.c2
+               Group Key: vector_region.c3, vector_region.c1
                ->  Sort
-                     Sort Key: v, unhashable_col
+                     Sort Key: vector_region.c3, vector_region.c1
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: v
-                           ->  Seq Scan on gstest4
+                           Hash Key: vector_region.c3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest4
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1453,22 +1460,24 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
+   Merge Key: vector_region_1.c3, vector_region_1.c5
    ->  Sort
-         Sort Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
-         ->  Finalize HashAggregate
-               Group Key: unsortable_col1, unsortable_col2, (GROUPINGSET_ID())
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (GROUPINGSET_ID())
-                     ->  Partial HashAggregate
-                           Hash Key: unsortable_col1
-                           Hash Key: unsortable_col2
-                           ->  Seq Scan on gstest5
+         Sort Key: vector_region_1.c3, vector_region_1.c5
+         ->  Custom Scan (VectorRegion)
+               ->  Finalize HashAggregate
+                     Group Key: vector_region.c3, vector_region.c4, (GROUPINGSET_ID())
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: (GROUPINGSET_ID())
+                           ->  Partial HashAggregate
+                                 Hash Key: vector_region.c3
+                                 Hash Key: vector_region.c4
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on gstest5
  Optimizer: Postgres query optimizer
-(13 rows)
+(15 rows)
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1494,23 +1503,25 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
+   Merge Key: vector_region_1.c3, vector_region_1.c5
    ->  Sort
-         Sort Key: (GROUPING(unsortable_col1, unsortable_col2)), (sum(v))
-         ->  Finalize HashAggregate
-               Group Key: unsortable_col1, unsortable_col2, (GROUPINGSET_ID())
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (GROUPINGSET_ID())
-                     ->  Partial MixedAggregate
-                           Hash Key: unsortable_col1
-                           Hash Key: unsortable_col2
-                           Group Key: ()
-                           ->  Seq Scan on gstest5
+         Sort Key: vector_region_1.c3, vector_region_1.c5
+         ->  Custom Scan (VectorRegion)
+               ->  Finalize HashAggregate
+                     Group Key: vector_region.c1, vector_region.c2, vector_region.c5
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c5
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Partial MixedAggregate
+                                       Hash Key: gstest5.unsortable_col1
+                                       Hash Key: gstest5.unsortable_col2
+                                       Group Key: ()
+                                       ->  Seq Scan on gstest5
  Optimizer: Postgres query optimizer
-(14 rows)
+(16 rows)
 
 -- empty input: first is 0 rows, second 1, third 3 etc.
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
@@ -1520,25 +1531,28 @@ select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a)
 
 explain (costs off)
   select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
          ->  Append
-               ->  GroupAggregate
-                     Group Key: share0_ref2.a
-                     ->  Sort
-                           Sort Key: share0_ref2.a
-                           ->  Shared Scan (share slice:id 1:0)
-               ->  GroupAggregate
-                     Group Key: share0_ref3.a, share0_ref3.b
-                     ->  Sort
-                           Sort Key: share0_ref3.a, share0_ref3.b
-                           ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref2.a
+                           ->  Sort
+                                 Sort Key: share0_ref2.a
+                                 ->  Shared Scan (share slice:id 1:0)
+               ->  Custom Scan (VectorRegion)
+                     ->  GroupAggregate
+                           Group Key: share0_ref3.a, share0_ref3.b
+                           ->  Sort
+                                 Sort Key: share0_ref3.a, share0_ref3.b
+                                 ->  Shared Scan (share slice:id 1:0)
  Optimizer: GPORCA
-(16 rows)
+(19 rows)
 
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),());
  a | b | sum | count 
@@ -1561,7 +1575,8 @@ explain (costs off)
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
    ->  Append
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
@@ -1575,7 +1590,7 @@ explain (costs off)
                      Sort Key: share0_ref5.a, share0_ref5.b
                      ->  Shared Scan (share slice:id 0:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(18 rows)
 
 select sum(v), count(*) from gstest_empty group by grouping sets ((),(),());
  sum | count 
@@ -1592,7 +1607,8 @@ explain (costs off)
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on gstest_empty
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on gstest_empty
    ->  Append
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
@@ -1601,7 +1617,7 @@ explain (costs off)
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(13 rows)
 
 -- check that functionally dependent cols are not nulled
 select a, d, grouping(a,b,c)
@@ -1611,10 +1627,10 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
  a | d | grouping 
 ---+---+----------
- 1 | 1 |        1
- 1 | 1 |        2
  2 | 2 |        1
  2 | 2 |        2
+ 1 | 1 |        1
+ 1 | 1 |        2
 (4 rows)
 
 explain (costs off)
@@ -1623,15 +1639,16 @@ explain (costs off)
    group by grouping sets ((a,b), (a,c));
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                QUERY PLAN                
-------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  HashAggregate
-         Hash Key: a, b
-         Hash Key: a, c
-         ->  Seq Scan on gstest3
+         Hash Key: vector_region.c1, vector_region.c2
+         Hash Key: vector_region.c1, vector_region.c3
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on gstest3
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 -- simple rescan tests
 select a, b, sum(v.x)
@@ -2262,8 +2279,8 @@ explain (costs off)
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by cube(v1);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with outer references
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  MixedAggregate
    Hash Key: $2
    Group Key: ()
@@ -2288,8 +2305,8 @@ explain (costs off)
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with outer references
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  GroupAggregate
    Group Key: $2
    InitPlan 1 (returns $1)
@@ -2334,20 +2351,21 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Sort
-   Sort Key: "*VALUES*".column1, bug_16784.i, bug_16784.j
+   Sort Key: "*VALUES*".column1, vector_region.c1, vector_region.c2
    ->  Nested Loop
          ->  Values Scan on "*VALUES*"
          ->  Materialize
                ->  MixedAggregate
-                     Hash Key: bug_16784.i, bug_16784.j
-                     Hash Key: bug_16784.i
-                     Hash Key: bug_16784.j
+                     Hash Key: vector_region.c1, vector_region.c2
+                     Hash Key: vector_region.c1
+                     Hash Key: vector_region.c2
                      Group Key: ()
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Seq Scan on bug_16784
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on bug_16784
  Optimizer: Postgres query optimizer
-(14 rows)
+(15 rows)
 
 select * from
   (values (1),(2)) v(a),
@@ -2722,12 +2740,12 @@ group by rollup (a,b) order by a;
  a | b | rank 
 ---+---+------
  1 | 1 |    1
- 1 | 4 |    1
  1 |   |    4
  1 | 5 |    1
- 3 |   |    3
- 3 | 1 |    1
+ 1 | 4 |    1
  3 | 2 |    1
+ 3 | 1 |    1
+ 3 |   |    3
    |   |    6
 (8 rows)
 

@@ -521,13 +521,14 @@ create table partitioned2
   partition of partitioned for values in ('(2,4)'::partitioned);
 explain (costs off)
 select * from partitioned where row(a,b)::partitioned = '(1,2)'::partitioned;
-                        QUERY PLAN                         
------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on partitioned1
-         Filter: (ROW(a, b)::partitioned = '(1,2)'::partitioned)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on partitioned1
+               Filter: (ROW(a, b)::partitioned = '(1,2)'::partitioned)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 drop table partitioned;
 -- check that dependencies of partition columns are handled correctly
@@ -1184,8 +1185,8 @@ create trigger trig_part_create before insert on tab_part_create
   for each statement execute procedure func_part_create();
 ERROR:  Triggers for statements are not yet supported
 insert into tab_part_create values (1);
-DETAIL:  Partition key of the failing row contains (a) = (1).
 ERROR:  no partition of relation "tab_part_create" found for row
+DETAIL:  Partition key of the failing row contains (a) = (1).
 drop table tab_part_create;
 drop function func_part_create();
 -- test using a volatile expression as partition bound
@@ -1278,7 +1279,9 @@ DROP TABLE IF EXISTS parent_vol;
 DROP TABLE IF EXISTS parent_val;
 DROP TABLE IF EXISTS child;
 DROP FUNCTION IF EXISTS fn_vol CASCADE;
+NOTICE:  function fn_vol() does not exist, skipping
 DROP FUNCTION IF EXISTS fn_val CASCADE;
+NOTICE:  function fn_val() does not exist, skipping
 -- end_ignore
 CREATE FUNCTION fn_vol()
         RETURNS int
@@ -1308,8 +1311,8 @@ CREATE TABLE dist_replicated(id int, x int DEFAULT fn_val()) DISTRIBUTED REPLICA
 CREATE TABLE parent_vol (a int DEFAULT fn_vol()) DISTRIBUTED BY (a);
 CREATE TABLE parent_val (a int DEFAULT fn_val()) DISTRIBUTED BY (a);
 CREATE TABLE child (LIKE parent_vol INCLUDING DEFAULTS) DISTRIBUTED REPLICATED;
-DETAIL:  Volatile expression(s) originate from the table(s) specified in the LIKE clause(s)
 ERROR:  volatile expressions are not supported as default values for columns in replicated tables
+DETAIL:  Volatile expression(s) originate from the table(s) specified in the LIKE clause(s)
 CREATE TABLE child (LIKE parent_val INCLUDING DEFAULTS) DISTRIBUTED REPLICATED;
 DROP TABLE dist_replicated;
 DROP TABLE parent_vol;

@@ -521,10 +521,10 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -- end_matchsubs
 -- Filter out irrelevant LOG messages from segments other than seg2.
 \! cat /tmp/bfv_cte.out | grep -P '^(?!LOG)|^(LOG.*seg2)' | grep -vP 'LOG.*fault|decreased xslice state refcount'
-LOG:  SISC (file=SIRW_1048_5_0, slice=4): initialized shared state  (seg2 slice4 127.0.1.1:7004 pid=502227)
+LOG:  SISC (file=SIRW_458_5_0, slice=4): initialized shared state
 LOG:  SISC WRITER (shareid=0, slice=1): No tuplestore yet, creating tuplestore  (seg2 slice1 127.0.1.1:7004 pid=502209)
-LOG:  SISC WRITER (file=SIRW_1048_5_0, slice=1): wrote notify_ready  (seg2 slice1 127.0.1.1:7004 pid=502209)
-LOG:  SISC (file=SIRW_1048_5_0, slice=1): file deleted  (seg2 slice1 127.0.1.1:7004 pid=502209)
+LOG:  SISC WRITER (file=SIRW_458_5_0, slice=1): wrote notify_ready
+LOG:  SISC (file=SIRW_458_5_0, slice=1): file deleted
  a | a 
 ---+---
  1 | 2
@@ -571,16 +571,17 @@ explain (analyze off, costs off, verbose off)
 with cte1 as ( select *,row_number() over ( partition by i) as rank_desc from rep),
 cte2 as ( select 'col1' tblnm,count(*) diffcnt from ( select * from cte1) x)
 select * from ( select 'col1' tblnm from cte1) a left join cte2 c on a.tblnm=c.tblnm;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 1:1  (slice1; segments: 1)
                ->  WindowAgg
-                     Partition By: rep.i
-                     ->  Sort
-                           Sort Key: rep.i
-                           ->  Seq Scan on rep
+                     Partition By: vector_region.i
+                     ->  Custom Scan (VectorRegion)
+                           ->  Sort
+                                 Sort Key: rep.i
+                                 ->  Seq Scan on rep
    ->  Hash Right Join
          Hash Cond: (('col1'::text) = ('col1'::text))
          ->  Result
@@ -591,7 +592,7 @@ select * from ( select 'col1' tblnm from cte1) a left join cte2 c on a.tblnm=c.t
                ->  Result
                      ->  Shared Scan (share slice:id 0:0)
  Optimizer: GPORCA
-(18 rows)
+(19 rows)
 
 with cte1 as ( select *,row_number() over ( partition by i) as rank_desc from rep),
      cte2 as ( select 'col1' tblnm,count(*) diffcnt from ( select * from cte1) x)
@@ -619,15 +620,15 @@ with
     t1 as (select * from rep1),
     t2 as (select id, rc from rep2 where ri = 101991)
 select p.*from t1 p join t2 r on p.isc = r.rc join t2 r1 on p.iscd = r1.rc;
-                                             QUERY PLAN                                             
------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:1)
                ->  Result
                      Filter: (rep2.ri = '101991'::numeric)
                      ->  Result
-                           One-Time Filter: (gp_execution_segment() = 2)
+                           One-Time Filter: (gp_execution_segment() = 1)
                            ->  Seq Scan on rep2
          ->  Hash Join
                Hash Cond: ((rep1.isc)::text = (share1_ref2.rc)::text)
@@ -645,7 +646,7 @@ select p.*from t1 p join t2 r on p.isc = r.rc join t2 r1 on p.iscd = r1.rc;
                            ->  Result
                                  ->  Shared Scan (share slice:id 3:1)
  Optimizer: GPORCA
-(15 rows)
+(24 rows)
 
 with
     t1 as (select * from rep1),
@@ -681,7 +682,7 @@ case when (t2.b in (1,2)) then (select rep_cte.a from rep_cte)
 when (t2.b in (1,2)) then (select rep_cte.a from rep_cte)
 end as rep_cte_a
 from t1_cte join t2 on t1_cte.b = t2.b;
-                                                          QUERY PLAN                                                          
+                                        QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
@@ -832,33 +833,35 @@ end;
 $$ language plpgsql;
 -- Actual number of rows is 5000
 explain analyze with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)) select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1296.22 rows=5001 width=12) (actual time=5.938..9.406 rows=5000 loops=1)
-   ->  Result  (cost=0.00..1296.00 rows=1667 width=12) (actual time=5.607..8.672 rows=1686 loops=1)
-         Filter: (bfv_cte_left.id1 IS NULL)
-         ->  Hash Left Join  (cost=0.00..1295.89 rows=3334 width=12) (actual time=5.604..8.242 rows=3385 loops=1)
-               Hash Cond: (bfv_cte_t1.a = bfv_cte_left.id1)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1696 of 262144 buckets.
-               ->  Seq Scan on bfv_cte_t1  (cost=0.00..431.06 rows=3334 width=4) (actual time=0.042..0.419 rows=3385 loops=1)
-               ->  Hash  (cost=863.44..863.44 rows=1667 width=8) (actual time=4.258..4.260 rows=1714 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2115kB
-                     ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=2.120..3.725 rows=1714 loops=1)
-                           Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
-                           Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-                           ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (actual time=0.032..0.462 rows=3385 loops=1)
-                           ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (actual time=1.035..1.037 rows=1714 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2109kB
-                                 ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (actual time=0.249..0.634 rows=1714 loops=1)
-                                       Filter: (id2 > 5000)
-                                       Rows Removed by Filter: 1654
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1296.22 rows=5001 width=12) (actual time=6.564..12.473 rows=5000 loops=1)
+   ->  Result  (cost=0.00..1296.00 rows=1667 width=12) (actual time=4.123..13.499 rows=1686 loops=1)
+         Filter: (vector_region_2.id1 IS NULL)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1295.89 rows=3334 width=12) (actual time=4.117..8.108 rows=3385 loops=1)
+               ->  Hash Left Join  (cost=0.00..1295.89 rows=3334 width=12) (actual time=4.115..4.491 rows=3385 loops=1)
+                     Hash Cond: (bfv_cte_t1.a = vector_region_1.id1)
+                     Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1696 of 262144 buckets.
+                     ->  Seq Scan on bfv_cte_t1  (cost=0.00..431.06 rows=3334 width=4) (never executed)
+                     ->  Hash  (cost=863.44..863.44 rows=1667 width=8) (never executed)
+                           Buckets: 262144  Batches: 1  Memory Usage: 2115kB
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..863.44 rows=1667 width=8) (never executed)
+                                 ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=2.318..2.321 rows=1714 loops=1)
+                                       Hash Cond: (bfv_cte_left.id1 = vector_region.id2)
+                                       Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
+                                       ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (never executed)
+                                       ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (never executed)
+                                             Buckets: 262144  Batches: 1  Memory Usage: 2109kB
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                                   ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                                         Filter: (id2 > 5000)
  Optimizer: GPORCA
- Planning Time: 53.231 ms
-   (slice0)    Executor memory: 64K bytes.
-   (slice1)    Executor memory: 4308K bytes avg x 3 workers, 4329K bytes max (seg0).  Work_mem: 2115K bytes max.
+ Planning Time: 36.002 ms
+   (slice0)    Executor memory: 348K bytes.
+   (slice1)    Executor memory: 4604K bytes avg x 3 workers, 4625K bytes max (seg0).  Work_mem: 2115K bytes max.
  Memory used:  128000kB
- Execution Time: 10.099 ms
-(24 rows)
+ Execution Time: 18.148 ms
+(26 rows)
 
 select bfv_cte_est_rows($$
 with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000))
@@ -873,46 +876,49 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 
 -- Actual number of rows is 10000
 explain analyze with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)) select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null union all select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null;
-                                                                        QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2591.15 rows=10002 width=12) (actual time=4.390..10.585 rows=10000 loops=1)
-   ->  Sequence  (cost=0.00..2590.70 rows=3334 width=12) (actual time=3.923..9.435 rows=3372 loops=1)
-         ->  Shared Scan (share slice:id 1:0)  (cost=0.00..863.44 rows=1667 width=1) (actual time=3.135..3.225 rows=1714 loops=1)
-               ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=1.734..2.867 rows=1714 loops=1)
-                     Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
-                     Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 1698 of 131072 buckets.
-                     ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (actual time=0.021..0.421 rows=3385 loops=1)
-                     ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (actual time=0.980..0.980 rows=1714 loops=1)
-                           Buckets: 131072  Batches: 1  Memory Usage: 1085kB
-                           ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (actual time=0.241..0.599 rows=1714 loops=1)
-                                 Filter: (id2 > 5000)
-                                 Rows Removed by Filter: 1654
-         ->  Append  (cost=0.00..1727.22 rows=3334 width=12) (actual time=0.396..5.641 rows=3372 loops=1)
-               ->  Result  (cost=0.00..863.59 rows=1667 width=12) (actual time=0.395..2.555 rows=1686 loops=1)
-                     Filter: (share0_ref2.id1 IS NULL)
-                     ->  Hash Left Join  (cost=0.00..863.48 rows=3334 width=12) (actual time=0.394..2.125 rows=3385 loops=1)
-                           Hash Cond: (bfv_cte_t1.a = share0_ref2.id1)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1691 of 131072 buckets.
-                           ->  Seq Scan on bfv_cte_t1  (cost=0.00..431.06 rows=3334 width=4) (actual time=0.027..0.388 rows=3385 loops=1)
-                           ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=0.343..0.343 rows=1714 loops=1)
-                                 Buckets: 131072  Batches: 1  Memory Usage: 1091kB
-                                 ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.000..0.099 rows=1714 loops=1)
-               ->  Result  (cost=0.00..863.59 rows=1667 width=12) (actual time=0.382..2.802 rows=1686 loops=1)
-                     Filter: (share0_ref3.id1 IS NULL)
-                     ->  Hash Left Join  (cost=0.00..863.48 rows=3334 width=12) (actual time=0.381..2.342 rows=3385 loops=1)
-                           Hash Cond: (bfv_cte_t1_1.a = share0_ref3.id1)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1691 of 131072 buckets.
-                           ->  Seq Scan on bfv_cte_t1 bfv_cte_t1_1  (cost=0.00..431.06 rows=3334 width=4) (actual time=0.014..0.422 rows=3385 loops=1)
-                           ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=0.341..0.342 rows=1714 loops=1)
-                                 Buckets: 131072  Batches: 1  Memory Usage: 1091kB
-                                 ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.000..0.098 rows=1714 loops=1)
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2591.15 rows=10002 width=12) (actual time=16.594..43.715 rows=10000 loops=1)
+   ->  Sequence  (cost=0.00..2590.70 rows=3334 width=12) (actual time=13.487..49.379 rows=3372 loops=1)
+         ->  Shared Scan (share slice:id 1:0)  (cost=0.00..863.44 rows=1667 width=1) (actual time=5.430..7.295 rows=1714 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..863.44 rows=1667 width=8) (actual time=1.747..3.571 rows=1714 loops=1)
+                     ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=1.744..1.747 rows=1714 loops=1)
+                           Hash Cond: (bfv_cte_left.id1 = vector_region.id2)
+                           Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 1688 of 65536 buckets.
+                           ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (never executed)
+                           ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (never executed)
+                                 Buckets: 65536  Batches: 1  Memory Usage: 573kB
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                       ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                             Filter: (id2 > 5000)
+         ->  Append  (cost=0.00..1727.22 rows=3334 width=12) (actual time=4.269..33.361 rows=3372 loops=1)
+               ->  Result  (cost=0.00..863.59 rows=1667 width=12) (actual time=4.267..13.501 rows=1686 loops=1)
+                     Filter: (vector_region_2.id1 IS NULL)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..863.48 rows=3334 width=12) (actual time=4.263..8.243 rows=3385 loops=1)
+                           ->  Hash Left Join  (cost=0.00..863.48 rows=3334 width=12) (actual time=4.260..4.737 rows=3385 loops=1)
+                                 Hash Cond: (bfv_cte_t1.a = share0_ref2.id1)
+                                 Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1681 of 65536 buckets.
+                                 ->  Seq Scan on bfv_cte_t1  (cost=0.00..431.06 rows=3334 width=4) (never executed)
+                                 ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=3.571..3.573 rows=1714 loops=1)
+                                       Buckets: 65536  Batches: 1  Memory Usage: 579kB
+                                       ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.001..1.722 rows=1714 loops=1)
+               ->  Result  (cost=0.00..863.59 rows=1667 width=12) (actual time=4.124..13.083 rows=1686 loops=1)
+                     Filter: (vector_region_3.id1 IS NULL)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..863.48 rows=3334 width=12) (actual time=4.120..7.988 rows=3385 loops=1)
+                           ->  Hash Left Join  (cost=0.00..863.48 rows=3334 width=12) (actual time=4.118..4.567 rows=3385 loops=1)
+                                 Hash Cond: (bfv_cte_t1_1.a = share0_ref3.id1)
+                                 Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1681 of 65536 buckets.
+                                 ->  Seq Scan on bfv_cte_t1 bfv_cte_t1_1  (cost=0.00..431.06 rows=3334 width=4) (never executed)
+                                 ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=3.507..3.510 rows=1714 loops=1)
+                                       Buckets: 65536  Batches: 1  Memory Usage: 579kB
+                                       ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.002..1.710 rows=1714 loops=1)
  Optimizer: GPORCA
- Planning Time: 66.203 ms
-   (slice0)    Executor memory: 96K bytes.
-   (slice1)    Executor memory: 1257K bytes avg x 3 workers, 1269K bytes max (seg0).  Work_mem: 1091K bytes max.
+ Planning Time: 45.790 ms
+   (slice0)    Executor memory: 457K bytes.
+   (slice1)    Executor memory: 2310K bytes avg x 3 workers, 2344K bytes max (seg0).  Work_mem: 579K bytes max.
  Memory used:  128000kB
- Execution Time: 11.612 ms
-(37 rows)
+ Execution Time: 54.879 ms
+(40 rows)
 
 select bfv_cte_est_rows($$
 with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000))
@@ -931,34 +937,35 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 explain analyze with c1 as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)), c2 as (select * from c1 where val1 > 0) select * from c1 join c2 using (id1);
                                                                   QUERY PLAN                                                                  
 ----------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1727.10 rows=4999 width=12) (actual time=4.643..6.354 rows=5000 loops=1)
-   ->  Sequence  (cost=0.00..1726.88 rows=1667 width=12) (actual time=4.120..5.670 rows=1714 loops=1)
-         ->  Shared Scan (share slice:id 1:0)  (cost=0.00..863.44 rows=1667 width=1) (actual time=3.607..3.700 rows=1714 loops=1)
-               ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=2.027..3.348 rows=1714 loops=1)
-                     Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
-                     Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 1698 of 131072 buckets.
-                     ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (actual time=0.026..0.389 rows=3385 loops=1)
-                     ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (actual time=1.253..1.254 rows=1714 loops=1)
-                           Buckets: 131072  Batches: 1  Memory Usage: 1085kB
-                           ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (actual time=0.273..0.735 rows=1714 loops=1)
-                                 Filter: (id2 > 5000)
-                                 Rows Removed by Filter: 1654
-         ->  Hash Join  (cost=0.00..863.42 rows=1667 width=12) (actual time=0.376..1.803 rows=1714 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1727.10 rows=4999 width=12) (actual time=14.900..23.131 rows=5000 loops=1)
+   ->  Sequence  (cost=0.00..1726.88 rows=1667 width=12) (actual time=12.758..25.401 rows=1714 loops=1)
+         ->  Shared Scan (share slice:id 1:0)  (cost=0.00..863.44 rows=1667 width=1) (actual time=5.461..7.172 rows=1714 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..863.44 rows=1667 width=8) (actual time=1.827..3.611 rows=1714 loops=1)
+                     ->  Hash Semi Join  (cost=0.00..863.44 rows=1667 width=8) (actual time=1.825..1.828 rows=1714 loops=1)
+                           Hash Cond: (bfv_cte_left.id1 = vector_region.id2)
+                           Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 1698 of 131072 buckets.
+                           ->  Seq Scan on bfv_cte_left  (cost=0.00..431.07 rows=3334 width=8) (never executed)
+                           ->  Hash  (cost=431.19..431.19 rows=1667 width=4) (never executed)
+                                 Buckets: 131072  Batches: 1  Memory Usage: 1085kB
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                       ->  Seq Scan on bfv_cte_right  (cost=0.00..431.19 rows=1667 width=4) (never executed)
+                                             Filter: (id2 > 5000)
+         ->  Hash Join  (cost=0.00..863.42 rows=1667 width=12) (actual time=3.881..12.980 rows=1714 loops=1)
                Hash Cond: (share0_ref3.id1 = share0_ref2.id1)
                Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 1698 of 131072 buckets.
-               ->  Result  (cost=0.00..431.09 rows=3334 width=8) (actual time=0.002..0.464 rows=1714 loops=1)
+               ->  Result  (cost=0.00..431.09 rows=3334 width=8) (actual time=0.006..5.290 rows=1714 loops=1)
                      Filter: (share0_ref3.val1 > 0)
-                     ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.000..0.112 rows=1714 loops=1)
-               ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=0.344..0.344 rows=1714 loops=1)
+                     ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.001..1.760 rows=1714 loops=1)
+               ->  Hash  (cost=431.03..431.03 rows=1667 width=8) (actual time=3.608..3.612 rows=1714 loops=1)
                      Buckets: 131072  Batches: 1  Memory Usage: 1091kB
-                     ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.000..0.098 rows=1714 loops=1)
+                     ->  Shared Scan (share slice:id 1:0)  (cost=0.00..431.03 rows=1667 width=8) (actual time=0.002..1.746 rows=1714 loops=1)
  Optimizer: GPORCA
- Planning Time: 55.562 ms
-   (slice0)    Executor memory: 68K bytes.
-   (slice1)    Executor memory: 1231K bytes avg x 3 workers, 1244K bytes max (seg0).  Work_mem: 1091K bytes max.
+ Planning Time: 39.410 ms
+   (slice0)    Executor memory: 260K bytes.
+   (slice1)    Executor memory: 2531K bytes avg x 3 workers, 2554K bytes max (seg0).  Work_mem: 1091K bytes max.
  Memory used:  128000kB
- Execution Time: 7.102 ms
-(27 rows)
+ Execution Time: 28.702 ms
+(28 rows)
 
 select bfv_cte_est_rows($$
 with c1 as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)),

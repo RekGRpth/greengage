@@ -130,28 +130,31 @@ SELECT DISTINCT p.age FROM person* p ORDER BY age using >;
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Output: (PARTIAL count(*))
          ->  Partial Aggregate
                Output: PARTIAL count(*)
-               ->  HashAggregate
-                     Output: tenk1.two, tenk1.four, tenk1.two
-                     Group Key: tenk1.two, tenk1.four, tenk1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: tenk1.two, tenk1.four, tenk1.two
-                           Hash Key: tenk1.two, tenk1.four, tenk1.two
-                           ->  HashAggregate
-                                 Output: tenk1.two, tenk1.four, tenk1.two
-                                 Group Key: tenk1.two, tenk1.four, tenk1.two
-                                 ->  Seq Scan on public.tenk1
-                                       Output: tenk1.two, tenk1.four, tenk1.two
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3
+                     ->  HashAggregate
+                           Output: vector_region.c1, vector_region.c2, vector_region.c3
+                           Group Key: vector_region.c1, vector_region.c2, vector_region.c3
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Output: vector_region.c1, vector_region.c2, vector_region.c3
+                                 Hash Key: vector_region.c1, vector_region.c2, vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.c1, vector_region.c2, vector_region.c3
+                                       ->  HashAggregate
+                                             Output: tenk1.two, tenk1.four, tenk1.two
+                                             Group Key: tenk1.two, tenk1.four, tenk1.two
+                                             ->  Seq Scan on public.tenk1
+                                                   Output: tenk1.two, tenk1.four, tenk1.two
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(19 rows)
+(23 rows)
 
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
@@ -178,7 +181,8 @@ SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
    ->  Sort
          Sort Key: ((g % 1000))
          ->  Function Scan on generate_series g
-(4 rows)
+ Optimizer: Postgres query optimizer
+(6 rows)
 
 CREATE TABLE distinct_group_1 AS
 SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
@@ -197,7 +201,8 @@ SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
  HashAggregate
    Group Key: (g % 1000)
    ->  Function Scan on generate_series g
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 CREATE TABLE distinct_hash_1 AS
 SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
@@ -238,10 +243,10 @@ INSERT INTO DISTTABLE VALUES(NULL);
 SELECT f1, f1 IS DISTINCT FROM 2 as "not 2" FROM disttable;
  f1 | not 2 
 ----+-------
-  1 | t
   2 | f
   3 | t
     | t
+  1 | t
 (4 rows)
 
 SELECT f1, f1 IS DISTINCT FROM NULL as "not null" FROM disttable;
@@ -256,19 +261,19 @@ SELECT f1, f1 IS DISTINCT FROM NULL as "not null" FROM disttable;
 SELECT f1, f1 IS DISTINCT FROM f1 as "false" FROM disttable;
  f1 | false 
 ----+-------
-  1 | f
   2 | f
   3 | f
     | f
+  1 | f
 (4 rows)
 
 SELECT f1, f1 IS DISTINCT FROM f1+1 as "not null" FROM disttable;
  f1 | not null 
 ----+----------
-  1 | t
   2 | t
   3 | t
     | f
+  1 | t
 (4 rows)
 
 -- check that optimizer constant-folds it properly
@@ -333,88 +338,98 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INSERT INTO distinct_1 VALUES(1),(2),(NULL);
 INSERT INTO distinct_2 VALUES(1),(NULL);
 EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10214778180.80 rows=9264416310 width=8)
-   ->  Nested Loop  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
-         ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+         ->  Nested Loop  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+               Join Filter: (distinct_1.a IS DISTINCT FROM vector_region.c1)
+               ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
  Optimizer: Postgres query optimizer
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10214778180.80 rows=9264416310 width=8)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
-         ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+               Join Filter: (distinct_1.a IS DISTINCT FROM vector_region.c1)
+               ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
  Optimizer: Postgres query optimizer
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10214778180.80 rows=9264416310 width=8)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
-         ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3088138770 width=8)
+               Join Filter: (vector_region.c1 IS DISTINCT FROM distinct_2.a)
+               ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
  Optimizer: Postgres query optimizer
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10091376279.20 rows=9273690 width=8)
-   ->  Nested Loop  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
-         Join Filter: (NOT (distinct_1.a IS DISTINCT FROM distinct_2.a))
-         ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+         ->  Nested Loop  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+               Join Filter: (NOT (distinct_1.a IS DISTINCT FROM vector_region.c1))
+               ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
  Optimizer: Postgres query optimizer
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10091376279.20 rows=9273690 width=8)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
-         Join Filter: (NOT (distinct_1.a IS DISTINCT FROM distinct_2.a))
-         ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+               Join Filter: (NOT (distinct_1.a IS DISTINCT FROM vector_region.c1))
+               ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10091376279.20 rows=9273690 width=8)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
-         Join Filter: (NOT (distinct_1.a IS DISTINCT FROM distinct_2.a))
-         ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-                     ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10091252630.00 rows=3091230 width=8)
+               Join Filter: (NOT (vector_region.c1 IS DISTINCT FROM distinct_2.a))
+               ->  Seq Scan on distinct_2  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Materialize  (cost=0.00..2120.50 rows=96300 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+                                 ->  Seq Scan on distinct_1  (cost=0.00..355.00 rows=32100 width=4)
+(10 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 2 |  
  2 | 1
+ 2 |  
    | 1
  1 |  
 (4 rows)
@@ -431,25 +446,25 @@ SELECT * FROM distinct_1 left join  distinct_2 on distinct_1.a IS DISTINCT FROM 
 SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 |  
- 2 |  
  2 | 1
    | 1
+ 2 |  
+ 1 |  
 (4 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 | 1
    |  
+ 1 | 1
 (2 rows)
 
 SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 | 1
  2 |  
    |  
+ 1 | 1
 (3 rows)
 
 SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -543,8 +558,8 @@ SELECT * FROM t1_issue_15033;
 (1 row)
 
 INSERT INTO t2_issue_15033 VALUES(10);
-DETAIL:  Failing row contains (10).
 ERROR:  new row for relation "t2_issue_15033" violates check constraint "t2_issue_15033_check"
+DETAIL:  Failing row contains (10).
 SELECT * FROM t2_issue_15033;
  c 
 ---

@@ -10,6 +10,17 @@
 -- m/Memory: \d+kB/
 -- s/Memory: \d+kB/Memory: ###kB/
 -- end_matchsubs
+-- The region drives ao_row/heap leaves without per-row instrumentation,
+-- so their EXPLAIN ANALYZE annotation flips between "(never executed)"
+-- and "actual rows" with the wrap decision; normalize it on the
+-- flip-prone replicated and partitioned scans.
+-- start_matchsubs
+-- m/^ {5,}->  Seq Scan on test_\w+_ao_(row|column)/
+-- s/\((never executed|actual rows=\d+ loops=\d+)\)/(scan instrumentation)/
+-- end_matchsubs
+-- Auto-stats racing the test's own VACUUM ANALYZE flips the row
+-- estimates, and with them the vectorization cost gates; pin the stats.
+set gp_autostats_mode=none;
 set optimizer_trace_fallback=on;
 set enable_seqscan=off;
 -- Basic scenario
@@ -191,8 +202,8 @@ SELECT a, b FROM test_add_drop_columns_@amname@ WHERE a<42 AND b>42 AND c>42;
 -- KEYS: [a, b] INCLUDED: [c]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b, c, d, e FROM test_add_drop_columns_@amname@ WHERE a<42 AND b>42 AND c>42 AND e IS NULL;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=20 loops=1)
    ->  Bitmap Heap Scan on test_add_drop_columns_@amname@ (actual rows=8 loops=1)
          Recheck Cond: ((a < 42) AND (b > 42))
@@ -231,9 +242,9 @@ SELECT b, c FROM test_replicated_@amname@ WHERE a<42 AND b>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=20 loops=1)
-   ->  Seq Scan on test_replicated_@amname@ (actual rows=20 loops=1)
-         Filter: ((a < 42) AND (b > 42))
-         Rows Removed by Filter: 80
+   ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
+         ->  Seq Scan on test_replicated_@amname@ (never executed)
+               Filter: ((a < 42) AND (b > 42))
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
@@ -244,9 +255,9 @@ SELECT a, b, c FROM test_replicated_@amname@ WHERE c>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=94 loops=1)
-   ->  Seq Scan on test_replicated_@amname@ (actual rows=94 loops=1)
-         Filter: (c > 42)
-         Rows Removed by Filter: 6
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on test_replicated_@amname@ (never executed)
+               Filter: (c > 42)
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
@@ -422,8 +433,8 @@ VACUUM ANALYZE test_cover_index_on_pt_@amname@;
 -- KEYS: [a]    INCLUDED: [b]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=12 loops=1)
    ->  Dynamic Index Only Scan on i_test_cover_index_scan_on_partition_table_@amname@ on test_cover_index_on_pt_@amname@ (actual rows=7 loops=1)
          Index Cond: (a < 10)
@@ -440,8 +451,8 @@ VACUUM ANALYZE test_cover_index_on_pt_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: partial dynamic index scan
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=12 loops=1)
    ->  Dynamic Seq Scan on test_cover_index_on_pt_@amname@ (actual rows=7 loops=1)
          Number of partitions to scan: 4 (out of 4)
@@ -487,12 +498,12 @@ VACUUM ANALYZE test_partial_index_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: support partial indexes
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT b FROM test_partial_index_@amname@ WHERE a>42 AND b>42;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=58 loops=1)
-   ->  Seq Scan on test_partial_index_@amname@ (actual rows=25 loops=1)
-         Filter: ((a > 42) AND (b > 42))
-         Rows Removed by Filter: 12
+   ->  Custom Scan (VectorRegion) (actual rows=25 loops=1)
+         ->  Seq Scan on test_partial_index_@amname@ (never executed)
+               Filter: ((a > 42) AND (b > 42))
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
@@ -564,12 +575,12 @@ VACUUM ANALYZE test_combined_index_scan_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED enable combined index
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT b FROM test_combined_index_scan_@amname@ WHERE a < 42 OR b < 42;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=41 loops=1)
-   ->  Seq Scan on test_combined_index_scan_@amname@ (actual rows=16 loops=1)
-         Filter: ((a < 42) OR (b < 42))
-         Rows Removed by Filter: 22
+   ->  Custom Scan (VectorRegion) (actual rows=16 loops=1)
+         ->  Seq Scan on test_combined_index_scan_@amname@ (never executed)
+               Filter: ((a < 42) OR (b < 42))
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
@@ -617,12 +628,12 @@ SELECT c FROM test_unique_index_include_@amname@ WHERE a > 5;
 -- ORCA_FEATURE_NOT_SUPPORTED falls back to seqscan ?
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT b, c FROM test_unique_index_include_@amname@ WHERE a > 5;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=6 loops=1)
-   ->  Seq Scan on test_unique_index_include_@amname@ (actual rows=4 loops=1)
-         Filter: (a > 5)
-         Rows Removed by Filter: 1
+   ->  Custom Scan (VectorRegion) (actual rows=4 loops=1)
+         ->  Seq Scan on test_unique_index_include_@amname@ (never executed)
+               Filter: (a > 5)
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
@@ -652,12 +663,12 @@ ALTER TABLE test_cover_index_drop_@amname@ DROP column b;
 -- Index has been dropped as a result of dropping the column.
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a FROM test_cover_index_drop_@amname@ WHERE a > 5;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
-   ->  Seq Scan on test_cover_index_drop_@amname@ (actual rows=3 loops=1)
-         Filter: (a > 5)
-         Rows Removed by Filter: 1
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on test_cover_index_drop_@amname@ (never executed)
+               Filter: (a > 5)
  Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 

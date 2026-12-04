@@ -30,6 +30,7 @@ CREATE TABLE brintest (id int,
 	lsncol pg_lsn,
 	boxcol box
 ) WITH (fillfactor=10, autovacuum_enabled=off);
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO brintest SELECT
 	1,
 	repeat(stringu1, 8)::bytea,
@@ -523,13 +524,14 @@ SELECT brin_summarize_range('brin_summarize_idx', 5);
 
 -- invalid block number values
 SELECT brin_summarize_range('brin_summarize_idx', -1);
-ERROR:  block number out of range: -1  (seg0 slice1 127.0.0.1:7002 pid=11998)
+ERROR:  block number out of range: -1
 SELECT brin_summarize_range('brin_summarize_idx', 4294967296);
-ERROR:  block number out of range: 4294967296  (seg0 slice1 127.0.0.1:7002 pid=11998)
+ERROR:  block number out of range: 4294967296
 -- test brin cost estimates behave sanely based on correlation of values
 -- GPDB: use more rows, and a larger statistics sample, to get the same plan
 -- as in upstream.
 CREATE TABLE brin_test (a INT, b INT);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 alter table brin_test alter column b set statistics 1000;
 INSERT INTO brin_test SELECT x/100,x%100 FROM generate_series(1,200000) x(x);
 CREATE INDEX brin_test_a_idx ON brin_test USING brin (a) WITH (pages_per_range = 2);
@@ -553,10 +555,11 @@ EXPLAIN (COSTS OFF) SELECT * FROM brin_test WHERE b = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on brin_test
-         Filter: (b = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on brin_test
+               Filter: (b = 1)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- make sure data are properly de-toasted in BRIN index
 CREATE TABLE brintest_3 (a text, b text, c text, d text);
@@ -614,8 +617,6 @@ UPDATE brin_insert_optimization SET a = a;
 DROP TABLE brin_insert_optimization;
 -- test that bitmap scan is preferred
 CREATE TABLE brin_bitmap_test (a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX ON brin_bitmap_test USING brin (a);
 INSERT INTO brin_bitmap_test SELECT generate_series(1, 100000);
 ANALYZE brin_bitmap_test;

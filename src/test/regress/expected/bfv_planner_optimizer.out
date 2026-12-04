@@ -205,11 +205,11 @@ delete from p where b = 1 or (b=2 and a in (select r.a from r));
 select * from p;
  a | b 
 ---+---
- 3 | 3
  1 | 2
  1 | 3
  2 | 2
  2 | 3
+ 3 | 3
 (5 rows)
 
 delete from p where b = 1 or (b=2 and a in (select b from r));
@@ -234,8 +234,8 @@ select * from booltest a, booltest b where (a.b = b.b) is not false;
  b | b 
 ---+---
    | 
-   | t
  t | 
+   | t
  t | t
 (4 rows)
 
@@ -404,18 +404,19 @@ explain (costs off)
 select * from
 (select a from generate_series(1, 10)a) x, t_hashdist
 where x.a > random();
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Nested Loop
-         Join Filter: true
-         ->  Seq Scan on t_hashdist
-         ->  Materialize
-               ->  Result
-                     Filter: ((generate_series.generate_series)::double precision > random())
-                     ->  Function Scan on generate_series
+   ->  Custom Scan (VectorRegion)
+         ->  Nested Loop
+               Join Filter: true
+               ->  Seq Scan on t_hashdist
+               ->  Materialize
+                     ->  Result
+                           Filter: ((generate_series.generate_series)::double precision > random())
+                           ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 ---- join qual
 explain (costs off) select * from
@@ -423,48 +424,51 @@ t_hashdist,
 (select a from generate_series(1, 1000) a) x,
 (select a from generate_series(1, 1000) a) y
 where x.a + y.a > random();
-                                                            QUERY PLAN                                                             
------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Nested Loop
-         Join Filter: true
-         ->  Seq Scan on t_hashdist
+   ->  Custom Scan (VectorRegion)
          ->  Nested Loop
-               Join Filter: (((generate_series_1.generate_series + generate_series.generate_series))::double precision > random())
-               ->  Function Scan on generate_series generate_series_1
-               ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
-
----- sublink & subquery
-explain (costs off) select * from t_hashdist where a > All (select random() from generate_series(1, 10));
-                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                   
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Result
-   Filter: (SubPlan 1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on t_hashdist
-   SubPlan 1
-     ->  Result
-           Filter: ((CASE WHEN (sum((CASE WHEN ((t_hashdist.a)::double precision <= random()) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (random() IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN ((t_hashdist.a)::double precision IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN ((t_hashdist.a)::double precision <= random()) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
-           ->  Aggregate
-                 ->  Function Scan on generate_series
+               Join Filter: true
+               ->  Seq Scan on t_hashdist
+               ->  Nested Loop
+                     Join Filter: (((generate_series_1.generate_series + generate_series.generate_series))::double precision > random())
+                     ->  Function Scan on generate_series generate_series_1
+                     ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
-explain (costs off) select * from t_hashdist where a in (select random()::int from generate_series(1, 10));
-                        QUERY PLAN                        
-----------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Semi Join
-         Hash Cond: (t_hashdist.a = (int4(random())))
-         ->  Seq Scan on t_hashdist
-         ->  Hash
-               ->  Redistribute Motion 1:3  (slice2)
-                     Hash Key: (int4(random()))
-                     ->  Function Scan on generate_series
+---- sublink & subquery
+explain (costs off) select * from t_hashdist where a > All (select random() from generate_series(1, 10));
+                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Result
+   Filter: (SubPlan 1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t_hashdist
+   SubPlan 1
+     ->  Result
+           Filter: ((CASE WHEN (sum((CASE WHEN ((vector_region.a)::double precision <= random()) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (random() IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN ((vector_region.a)::double precision IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN ((vector_region.a)::double precision <= random()) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+           ->  Aggregate
+                 ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(11 rows)
+
+explain (costs off) select * from t_hashdist where a in (select random()::int from generate_series(1, 10));
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Semi Join
+               Hash Cond: (t_hashdist.a = (int4(random())))
+               ->  Seq Scan on t_hashdist
+               ->  Hash
+                     ->  Redistribute Motion 1:3  (slice2)
+                           Hash Key: (int4(random()))
+                           ->  Function Scan on generate_series
+ Optimizer: Pivotal Optimizer (GPORCA)
+(10 rows)
 
 -- subplan
 explain (costs off, verbose) select * from
@@ -501,16 +505,17 @@ explain (costs off) select * from t_hashdist cross join (select random () from g
    ->  Nested Loop
          Join Filter: true
          ->  Broadcast Motion 3:3  (slice2; segments: 3)
-               ->  Seq Scan on t_hashdist
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_hashdist
          ->  Materialize
                ->  Result
-                     One-Time Filter: (gp_execution_segment() = 2)
+                     One-Time Filter: (gp_execution_segment() = 0)
                      ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 explain (costs off) select * from t_hashdist cross join (select a, sum(random()) from generate_series(1, 10) a group by a) x;
-                              QUERY PLAN                              
+                      QUERY PLAN                      
 ------------------------------------------------------
  Nested Loop
    Join Filter: true
@@ -519,60 +524,66 @@ explain (costs off) select * from t_hashdist cross join (select a, sum(random())
          ->  Function Scan on generate_series
    ->  Materialize
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on t_hashdist
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_hashdist
  Optimizer: GPORCA
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from t_hashdist cross join (select random() as k, sum(a) from generate_series(1, 10) a group by k) x;
-                          QUERY PLAN                           
----------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
-         ->  HashAggregate
-               Group Key: (random())
-               ->  Redistribute Motion 1:3  (slice3)
-                     Hash Key: (random())
-                     ->  Function Scan on generate_series
+         ->  Custom Scan (VectorRegion)
+               ->  HashAggregate
+                     Group Key: (random())
+                     ->  Redistribute Motion 1:3  (slice3)
+                           Hash Key: (random())
+                           ->  Function Scan on generate_series
          ->  Materialize
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                     ->  Seq Scan on t_hashdist
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on t_hashdist
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(14 rows)
 
 explain (costs off) select * from t_hashdist cross join (select a, count(1) as s from generate_series(1, 10) a group by a having count(1) > random() order by a) x ;
-                            QUERY PLAN                             
--------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
          ->  Result
                Filter: (((count(1)))::double precision > random())
-               ->  HashAggregate
-                     Group Key: generate_series.generate_series
-                     ->  Function Scan on generate_series
-         ->  Seq Scan on t_hashdist
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: generate_series.generate_series
+                           ->  Function Scan on generate_series
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t_hashdist
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(12 rows)
 
 -- limit
 explain (costs off) select * from t_hashdist cross join (select * from generate_series(1, 10) limit random()) x;
-                     QUERY PLAN                     
-----------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Nested Loop
-         Join Filter: true
-         ->  Seq Scan on t_hashdist
-         ->  Limit
-               ->  Function Scan on generate_series
+   ->  Custom Scan (VectorRegion)
+         ->  Nested Loop
+               Join Filter: true
+               ->  Seq Scan on t_hashdist
+               ->  Limit
+                     ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 -- CTAS on general locus into replicated table
 create temp SEQUENCE test_seq;
 explain (costs off) create table t_rep as select nextval('test_seq') from (select generate_series(1, 10)) t1 distributed replicated;
-              QUERY PLAN               
----------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Result
    ->  Broadcast Motion 1:3  (slice1)
          ->  Result
@@ -597,18 +608,19 @@ select count(distinct nextval) from gp_dist_random('t_rep1');
 drop table t_rep1;
 -- CTAS on general locus into replicated table with HAVING
 explain (costs off) create table t_rep as select i from generate_series(5, 15) as i group by i having i < nextval('test_seq') distributed replicated;
-                               QUERY PLAN                                
--------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Result
    ->  Broadcast Motion 3:3  (slice1; segments: 3)
          ->  Result
-               Filter: (generate_series < nextval('test_seq'::regclass))
-               ->  HashAggregate
-                     Group Key: generate_series
-                     ->  Result
-                           ->  Function Scan on generate_series
+               Filter: (vector_region.generate_series < nextval('test_seq'::regclass))
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: generate_series.generate_series
+                           ->  Result
+                                 ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 create table t_rep2 as select i from generate_series(5, 15) as i group by i having i < nextval('test_seq') distributed replicated;
 select count(*) from gp_dist_random('t_rep2');
@@ -626,19 +638,20 @@ select count(distinct i) from gp_dist_random('t_rep2');
 drop table t_rep2;
 -- CTAS on general locus into replicated table with GROUP BY
 explain (costs off) create table t_rep as select i > nextval('test_seq') from generate_series(5, 15) as i group by i > nextval('test_seq') distributed replicated;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Result
    ->  Broadcast Motion 3:3  (slice1; segments: 3)
-         ->  GroupAggregate
-               Group Key: ((generate_series > nextval('test_seq'::regclass)))
-               ->  Sort
-                     Sort Key: ((generate_series > nextval('test_seq'::regclass)))
-                     ->  Redistribute Motion 1:3  (slice2)
-                           Hash Key: ((generate_series > nextval('test_seq'::regclass)))
-                           ->  Function Scan on generate_series
+         ->  Custom Scan (VectorRegion)
+               ->  GroupAggregate
+                     Group Key: ((generate_series.generate_series > nextval('test_seq'::regclass)))
+                     ->  Sort
+                           Sort Key: ((generate_series.generate_series > nextval('test_seq'::regclass)))
+                           ->  Redistribute Motion 1:3  (slice2)
+                                 Hash Key: ((generate_series.generate_series > nextval('test_seq'::regclass)))
+                                 ->  Function Scan on generate_series
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 create table t_rep3 as select i > nextval('test_seq') as a from generate_series(5, 15) as i group by i > nextval('test_seq') distributed replicated;
 select count(*) from gp_dist_random('t_rep3');
@@ -732,36 +745,43 @@ from
   from t3_12146 join t4_12146 on t3_12146.b = t4_12146.a
   )
 ) x;
-                                                                  QUERY PLAN                                                                  
-----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate  (cost=60000000416.93..60000000416.94 rows=1 width=8)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=60000000416.88..60000000416.93 rows=3 width=8)
          ->  Partial Aggregate  (cost=60000000416.88..60000000416.89 rows=1 width=8)
                ->  Append  (cost=20000000001.29..60000000391.87 rows=10003 width=0)
                      ->  Subquery Scan on "*SELECT* 1"  (cost=20000000001.29..20000000169.80 rows=5000 width=0)
-                           ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
-                                 Hash Cond: (t1_12146.b = t3_12146.b)
-                                 ->  Seq Scan on t1_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
-                                 ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
-                                             ->  Seq Scan on t3_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                 ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                       Hash Cond: (t1_12146.b = vector_region.c1)
+                                       ->  Seq Scan on t1_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
+                                       ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
+                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
+                                                   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                                         ->  Seq Scan on t3_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
                      ->  Subquery Scan on "*SELECT* 2"  (cost=20000000001.29..20000000169.80 rows=5000 width=0)
-                           ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
-                                 Hash Cond: (t2_12146.b = t4_12146.b)
-                                 ->  Seq Scan on t2_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
-                                 ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
-                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
-                                             ->  Seq Scan on t4_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                 ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                       Hash Cond: (t2_12146.b = vector_region_2.c1)
+                                       ->  Seq Scan on t2_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
+                                       ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
+                                                   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                                         ->  Seq Scan on t4_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
                      ->  Subquery Scan on "*SELECT* 3"  (cost=20000000001.08..20000000002.25 rows=3 width=0)
-                           ->  Hash Join  (cost=20000000001.08..20000000002.22 rows=3 width=16)
-                                 Hash Cond: (t3_12146_1.b = t4_12146_1.a)
-                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=10000000000.00..10000000001.10 rows=3 width=4)
-                                       Hash Key: t3_12146_1.b
-                                       ->  Seq Scan on t3_12146 t3_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
-                                 ->  Hash  (cost=10000000001.03..10000000001.03 rows=3 width=4)
-                                       ->  Seq Scan on t4_12146 t4_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=20000000001.08..20000000002.22 rows=3 width=16)
+                                 ->  Hash Join  (cost=20000000001.08..20000000002.22 rows=3 width=16)
+                                       Hash Cond: (vector_region_4.c1 = vector_region_5.c1)
+                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=10000000000.00..10000000001.10 rows=3 width=4)
+                                             Hash Key: vector_region_4.c1
+                                             ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                                   ->  Seq Scan on t3_12146 t3_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                       ->  Hash  (cost=10000000001.03..10000000001.03 rows=3 width=4)
+                                             ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                                   ->  Seq Scan on t4_12146 t4_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
  Optimizer: Postgres query optimizer
-(27 rows)
+(34 rows)
 
 select count(*)
 from
@@ -933,37 +953,41 @@ explain (costs off, verbose) with cte as (
     select a, count(*) from generate_series(1, 5) a group by a having count(*) > random()
 )
 select * from cte join t_hashdist using(a);
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: share0_ref2.generate_series, share0_ref2.count, t_hashdist.b, t_hashdist.c
+   Output: share0_ref2.generate_series, share0_ref2.count, vector_region_1.b, vector_region_1.c
    ->  Sequence
-         Output: share0_ref2.generate_series, share0_ref2.count, t_hashdist.b, t_hashdist.c
+         Output: share0_ref2.generate_series, share0_ref2.count, vector_region_1.b, vector_region_1.c
          ->  Shared Scan (share slice:id 1:0)
                Output: share0_ref1.generate_series, share0_ref1.count
                ->  Result
-                     Output: generate_series.generate_series, (count())
+                     Output: vector_region.generate_series, (count())
                      Filter: (((count()))::double precision > random())
-                     ->  HashAggregate
-                           Output: count(), count(), generate_series.generate_series
-                           Group Key: generate_series.generate_series
-                           ->  Function Scan on pg_catalog.generate_series
-                                 Output: generate_series.generate_series
-                                 Function Call: generate_series(1, 5)
+                     ->  Custom Scan (VectorRegion)
+                           Output: (count()), (count()), vector_region.generate_series
+                           ->  HashAggregate
+                                 Output: count(), count(), generate_series.generate_series
+                                 Group Key: generate_series.generate_series
+                                 ->  Function Scan on pg_catalog.generate_series
+                                       Output: generate_series.generate_series
+                                       Function Call: generate_series(1, 5)
          ->  Hash Join
-               Output: share0_ref2.generate_series, share0_ref2.count, t_hashdist.b, t_hashdist.c
-               Hash Cond: (share0_ref2.generate_series = t_hashdist.a)
+               Output: share0_ref2.generate_series, share0_ref2.count, vector_region_1.b, vector_region_1.c
+               Hash Cond: (share0_ref2.generate_series = vector_region_1.a)
                ->  Result
                      Output: share0_ref2.generate_series, share0_ref2.count
                      ->  Shared Scan (share slice:id 1:0)
                            Output: share0_ref2.generate_series, share0_ref2.count
                ->  Hash
-                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-                     ->  Seq Scan on public.t_hashdist
-                           Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+                     Output: vector_region_1.a, vector_region_1.b, vector_region_1.c
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region_1.a, vector_region_1.b, vector_region_1.c
+                           ->  Seq Scan on public.t_hashdist
+                                 Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
  Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(28 rows)
+(32 rows)
 
 reset gp_cte_sharing;
 -- ensure that the volatile function is executed on one segment
@@ -974,40 +998,44 @@ explain (costs off, verbose) select * from (
     select random() as a from generate_series(1, 5)
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (random()), t_hashdist.a, t_hashdist.b, t_hashdist.c
+   Output: vector_region.a, vector_region_1.a, vector_region_1.b, vector_region_1.c
    ->  Hash Join
-         Output: (random()), t_hashdist.a, t_hashdist.b, t_hashdist.c
-         Hash Cond: ((random()) = (t_hashdist.a)::double precision)
-         ->  HashAggregate
-               Output: (random())
-               Group Key: (random())
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+         Output: vector_region.a, vector_region_1.a, vector_region_1.b, vector_region_1.c
+         Hash Cond: (vector_region.a = (vector_region_1.a)::double precision)
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.a
+               ->  HashAggregate
                      Output: (random())
-                     Hash Key: (random())
-                     ->  Append
-                           ->  Result
-                                 Output: random()
-                                 One-Time Filter: (gp_execution_segment() = 1)
-                                 ->  Function Scan on pg_catalog.generate_series
-                                       Function Call: generate_series(1, 5)
-                           ->  Result
-                                 Output: random()
-                                 One-Time Filter: (gp_execution_segment() = 1)
-                                 ->  Function Scan on pg_catalog.generate_series generate_series_1
-                                       Function Call: generate_series(1, 5)
+                     Group Key: (random())
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: (random())
+                           Hash Key: (random())
+                           ->  Append
+                                 ->  Result
+                                       Output: random()
+                                       One-Time Filter: (gp_execution_segment() = 1)
+                                       ->  Function Scan on pg_catalog.generate_series
+                                             Function Call: generate_series(1, 5)
+                                 ->  Result
+                                       Output: random()
+                                       One-Time Filter: (gp_execution_segment() = 2)
+                                       ->  Function Scan on pg_catalog.generate_series generate_series_1
+                                             Function Call: generate_series(1, 5)
          ->  Hash
-               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+               Output: vector_region_1.a, vector_region_1.b, vector_region_1.c
                ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-                     Hash Key: (t_hashdist.a)::double precision
-                     ->  Seq Scan on public.t_hashdist
-                           Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+                     Output: vector_region_1.a, vector_region_1.b, vector_region_1.c
+                     Hash Key: (vector_region_1.a)::double precision
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region_1.a, vector_region_1.b, vector_region_1.c
+                           ->  Seq Scan on public.t_hashdist
+                                 Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
  Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(31 rows)
+(35 rows)
 
 explain (costs off, verbose) select * from (
     select a, count(*) from generate_series(1, 5) a group by a having count(*) > random()
@@ -1015,72 +1043,79 @@ explain (costs off, verbose) select * from (
     select a, count(*) from generate_series(1, 5) a group by a
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: generate_series.generate_series, (count()), t_hashdist.a, t_hashdist.b, t_hashdist.c
+   Output: vector_region.generate_series, (count()), vector_region_2.a, vector_region_2.b, vector_region_2.c
    ->  Hash Join
-         Output: generate_series.generate_series, (count()), t_hashdist.a, t_hashdist.b, t_hashdist.c
-         Hash Cond: (generate_series.generate_series = t_hashdist.a)
+         Output: vector_region.generate_series, (count()), vector_region_2.a, vector_region_2.b, vector_region_2.c
+         Hash Cond: (vector_region.generate_series = vector_region_2.a)
          ->  Result
-               Output: generate_series.generate_series, (count())
+               Output: vector_region.generate_series, (count())
                ->  HashAggregate
-                     Output: generate_series.generate_series, (count())
-                     Group Key: generate_series.generate_series, (count())
+                     Output: vector_region.generate_series, (count())
+                     Group Key: vector_region.generate_series, (count())
                      ->  Append
                            ->  Result
-                                 Output: generate_series.generate_series, (count())
+                                 Output: vector_region.generate_series, (count())
                                  Filter: (((count()))::double precision > random())
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: (count()), (count()), vector_region.generate_series
+                                       ->  HashAggregate
+                                             Output: count(), count(), generate_series.generate_series
+                                             Group Key: generate_series.generate_series
+                                             ->  Function Scan on pg_catalog.generate_series
+                                                   Output: generate_series.generate_series
+                                                   Function Call: generate_series(1, 5)
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region_1.generate_series, (count())
                                  ->  HashAggregate
-                                       Output: count(), count(), generate_series.generate_series
-                                       Group Key: generate_series.generate_series
-                                       ->  Function Scan on pg_catalog.generate_series
-                                             Output: generate_series.generate_series
+                                       Output: generate_series_1.generate_series, count()
+                                       Group Key: generate_series_1.generate_series
+                                       ->  Function Scan on pg_catalog.generate_series generate_series_1
+                                             Output: generate_series_1.generate_series
                                              Function Call: generate_series(1, 5)
-                           ->  HashAggregate
-                                 Output: generate_series_1.generate_series, count()
-                                 Group Key: generate_series_1.generate_series
-                                 ->  Function Scan on pg_catalog.generate_series generate_series_1
-                                       Output: generate_series_1.generate_series
-                                       Function Call: generate_series(1, 5)
          ->  Hash
-               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-               ->  Seq Scan on public.t_hashdist
-                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+               Output: vector_region_2.a, vector_region_2.b, vector_region_2.c
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region_2.a, vector_region_2.b, vector_region_2.c
+                     ->  Seq Scan on public.t_hashdist
+                           Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
  Optimizer: GPORCA
  Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(32 rows)
+(38 rows)
 
 -- ensure that the volatile function is executed on one segment
 -- if it is in target list or having qual of subplan of multiset function
 explain (costs off, verbose) select * from (
     SELECT count(*) as a FROM anytable_out( TABLE( SELECT random()::int from generate_series(1, 5) a ) )
 ) a join t_hashdist using(a);
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (count(*)), t_hashdist.b, t_hashdist.c
-   ->  Hash Join
-         Output: (count(*)), t_hashdist.b, t_hashdist.c
-         Inner Unique: true
-         Hash Cond: (t_hashdist.a = (count(*)))
-         ->  Seq Scan on public.t_hashdist
-               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-         ->  Hash
-               Output: (count(*))
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)
+   Output: vector_region.a, vector_region.b, vector_region.c
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.a, vector_region.b, vector_region.c
+         ->  Hash Join
+               Output: (count(*)), t_hashdist.b, t_hashdist.c
+               Inner Unique: true
+               Hash Cond: (t_hashdist.a = (count(*)))
+               ->  Seq Scan on public.t_hashdist
+                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+               ->  Hash
                      Output: (count(*))
-                     Hash Key: (count(*))
-                     ->  Aggregate
-                           Output: count(*)
-                           ->  Table Function Scan on pg_catalog.anytable_out
-                                 Output: anytable_out
-                                 ->  Function Scan on pg_catalog.generate_series a
-                                       Output: (random())::integer
-                                       Function Call: generate_series(1, 5)
+                     ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                           Output: (count(*))
+                           Hash Key: (count(*))
+                           ->  Aggregate
+                                 Output: count(*)
+                                 ->  Table Function Scan on pg_catalog.anytable_out
+                                       Output: anytable_out
+                                       ->  Function Scan on pg_catalog.generate_series a
+                                             Output: (random())::integer
+                                             Function Call: generate_series(1, 5)
  Optimizer: Postgres-based planner
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(22 rows)
+(24 rows)
 
 explain (costs off, verbose) select * from (
     SELECT anytable_out::varchar::int as a, count(*) FROM anytable_out( TABLE( SELECT * from generate_series(1, 5) a ) )
@@ -1089,30 +1124,33 @@ explain (costs off, verbose) select * from (
                                                QUERY PLAN                                               
 --------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((anytable_out)::character varying)::integer), (count(*)), t_hashdist.b, t_hashdist.c
-   ->  Hash Join
-         Output: (((anytable_out)::character varying)::integer), (count(*)), t_hashdist.b, t_hashdist.c
-         Inner Unique: true
-         Hash Cond: (t_hashdist.a = (((anytable_out)::character varying)::integer))
-         ->  Seq Scan on public.t_hashdist
-               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-         ->  Hash
-               Output: (((anytable_out)::character varying)::integer), (count(*))
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                     Output: (((anytable_out)::character varying)::integer), (count(*))
-                     Hash Key: (((anytable_out)::character varying)::integer)
-                     ->  HashAggregate
-                           Output: (((anytable_out)::character varying)::integer), count(*)
-                           Group Key: ((anytable_out)::character varying)::integer
-                           Filter: ((count(*))::double precision > random())
-                           ->  Table Function Scan on pg_catalog.anytable_out
-                                 Output: ((anytable_out)::character varying)::integer
-                                 ->  Function Scan on pg_catalog.generate_series a
-                                       Output: a.a
-                                       Function Call: generate_series(1, 5)
+   Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
+         ->  Hash Join
+               Output: vector_region.c1, (count(*)), t_hashdist.b, t_hashdist.c
+               Inner Unique: true
+               Hash Cond: (t_hashdist.a = vector_region.c1)
+               ->  Seq Scan on public.t_hashdist
+                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+               ->  Hash
+                     Output: vector_region.c1, (count(*))
+                     ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                           Output: vector_region.c1, (count(*))
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region.c1, (count(*))
+                                 ->  HashAggregate
+                                       Output: (((anytable_out)::character varying)::integer), count(*)
+                                       Group Key: ((anytable_out)::character varying)::integer
+                                       Filter: ((count(*))::double precision > random())
+                                       ->  Table Function Scan on pg_catalog.anytable_out
+                                             Output: ((anytable_out)::character varying)::integer
+                                             ->  Function Scan on pg_catalog.generate_series a
+                                                   Output: a.a
+                                                   Function Call: generate_series(1, 5)
  Optimizer: Postgres-based planner
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(24 rows)
+(28 rows)
 
 -- if there is a volatile function in the target list of a plan with the locus type
 -- General or Segment General, then such a plan should be executed on single

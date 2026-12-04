@@ -99,9 +99,9 @@ drop table if exists toy;
 drop type if exists ema_type cascade;
 NOTICE:  type "ema_type" does not exist, skipping
 drop function if exists ema_adv(t ema_type, v float, x float) cascade;
-ERROR:  type "ema_type" does not exist
+NOTICE:  type "ema_type" does not exist, skipping
 drop function if exists ema_fin(t ema_type) cascade;
-ERROR:  type "ema_type" does not exist
+NOTICE:  type "ema_type" does not exist, skipping
 drop aggregate if exists ema(float, float);
 NOTICE:  aggregate ema(pg_catalog.float8,pg_catalog.float8) does not exist, skipping
 drop table if exists ema_test cascade;
@@ -417,31 +417,31 @@ insert into test1 select a, b, a*10 + b from generate_series(1, 5) a, generate_s
 select sum(z) over (partition by x) as sumx, sum(z) over (partition by y) as sumy from test1;
  sumx | sumy 
 ------+------
-   65 |  155
-   65 |  160
-   65 |  165
-   65 |  170
-   65 |  175
-  115 |  155
-  115 |  160
-  115 |  165
-  115 |  170
-  115 |  175
-  165 |  155
-  165 |  160
-  165 |  165
-  165 |  170
-  165 |  175
-  215 |  155
-  215 |  160
-  215 |  165
-  215 |  170
-  215 |  175
   265 |  155
   265 |  160
   265 |  165
   265 |  170
   265 |  175
+  115 |  170
+  115 |  165
+  115 |  155
+  115 |  175
+  115 |  160
+  165 |  165
+  165 |  155
+  165 |  160
+  165 |  170
+  165 |  175
+  215 |  175
+  215 |  160
+  215 |  155
+  215 |  165
+  215 |  170
+   65 |  155
+   65 |  160
+   65 |  165
+   65 |  170
+   65 |  175
 (25 rows)
 
 drop table test1;
@@ -462,51 +462,53 @@ where g in (
 -- Test to check the query plan for a ROLLUP query.
 --
 explain (costs off) select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn,vn,pn);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize HashAggregate
-         Group Key: cn, vn, pn, (GROUPINGSET_ID())
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: cn, vn, pn, (GROUPINGSET_ID())
-               ->  Partial GroupAggregate
-                     Group Key: cn, vn, pn
-                     Group Key: cn, vn
-                     Group Key: cn
-                     Group Key: ()
-                     ->  Index Scan using sale_pkey on sale
+   ->  Custom Scan (VectorRegion)
+         ->  Finalize HashAggregate
+               Group Key: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.prc
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.prc
+                     ->  Custom Scan (VectorRegion)
+                           ->  Partial GroupAggregate
+                                 Group Key: sale.cn, sale.vn, sale.pn
+                                 Group Key: sale.cn, sale.vn
+                                 Group Key: sale.cn
+                                 Group Key: ()
+                                 ->  Index Scan using sale_pkey on sale
  Optimizer: Postgres query optimizer
-(12 rows)
+(14 rows)
 
 select cn, vn, pn, sum(qty*prc) from sale group by rollup(cn,vn,pn);
  cn | vn | pn  |   sum   
 ----+----+-----+---------
-  1 | 50 | 400 |       0
-  1 | 10 |     |       0
-  2 | 40 |     | 2640000
-  2 | 40 | 100 | 2640000
-  3 | 40 | 200 |       0
+  1 | 30 | 300 |       0
+  1 |    |     |      60
+  2 |    |     | 2640000
+  4 | 40 | 700 |       1
+  4 | 40 |     |       2
+    |    |     | 2640182
+  3 | 30 |     |     120
+  1 | 10 | 200 |       0
   1 | 30 | 500 |      60
+  1 | 50 | 400 |       0
+  2 | 40 | 100 | 2640000
+  2 | 40 |     | 2640000
+  3 | 40 | 200 |       0
   3 | 40 |     |       0
   4 | 40 | 800 |       1
-  4 |    |     |       2
-  1 | 50 |     |       0
+  1 | 10 |     |       0
   1 | 20 | 100 |       0
-  3 | 30 | 500 |      60
-  3 | 30 | 600 |      60
+  1 | 20 |     |       0
+  1 | 30 |     |      60
+  1 | 50 |     |       0
+  3 |    |     |     120
+  4 |    |     |       2
   2 | 50 | 400 |       0
   2 | 50 |     |       0
-  3 |    |     |     120
-  1 | 30 |     |      60
-  1 | 20 |     |       0
-  2 |    |     | 2640000
-  3 | 30 |     |     120
-  4 | 40 |     |       2
-  4 | 40 | 700 |       1
-  1 | 30 | 300 |       0
-  1 | 10 | 200 |       0
-  1 |    |     |      60
-    |    |     | 2640182
+  3 | 30 | 600 |      60
+  3 | 30 | 500 |      60
 (26 rows)
 
 --
@@ -544,26 +546,30 @@ WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
  vn 
 ----
- 40
    
    
- 20
    
    
+ 50
+   
+   
+ 30
  30
    
    
    
+   
+ 30
  10
+   
+   
+   
  40
-   
-   
+ 40
+ 20
  50
    
-   
- 30
-   
-   
+ 40
  40
    
    
@@ -571,13 +577,9 @@ GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
    
    
    
- 30
    
- 50
    
  30
- 40
-   
 (34 rows)
 
 EXPLAIN (costs off)
@@ -616,12 +618,12 @@ WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( (sale.dt,sale.cn),(sale.pn),(sale.vn));
  vn 
 ----
- 10
- 20
- 30
- 40
- 50
    
+ 50
+ 30
+ 20
+ 40
+ 10
 (6 rows)
 
 --
@@ -634,12 +636,12 @@ WHERE sale.vn=vendor.vn
 GROUP BY ROLLUP( sale.vn);
  vn | rank 
 ----+------
-    |    1
- 10 |    1
  20 |    1
  30 |    1
  40 |    1
  50 |    1
+ 10 |    1
+    |    1
 (6 rows)
 
 --
@@ -690,10 +692,10 @@ select cn, sum(qty) from sale group by rollup(cn,vn) having sum(qty)=1;
  cn | sum 
 ----+-----
   1 |   1
-  1 |   1
+  3 |   1
   1 |   1
   2 |   1
-  3 |   1
+  1 |   1
 (5 rows)
 
 -- same, but the HAVING clause matches a rolled up row.
@@ -728,27 +730,29 @@ explain select (select name from t1_github_issue_10143 where code = a.code limit
 ,sum(sum(a.salary)) over()
 from t2_github_issue_10143 a
 group by a.code;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
- WindowAgg  (cost=1.02..3157.82 rows=2 width=176)
-   ->  Finalize GroupAggregate  (cost=1.02..1823.76 rows=2 width=38)
-         Group Key: a.code
-         ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=1.02..1823.72 rows=3 width=38)
-               Merge Key: a.code
-               ->  Partial GroupAggregate  (cost=1.02..1.04 rows=1 width=38)
-                     Group Key: a.code
-                     ->  Sort  (cost=1.02..1.02 rows=1 width=11)
-                           Sort Key: a.code
-                           ->  Seq Scan on t2_github_issue_10143 a  (cost=0.00..1.01 rows=1 width=11)
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
+ WindowAgg  (cost=1.02..4003.16 rows=2 width=176)
+   ->  Finalize GroupAggregate  (cost=1.02..2001.09 rows=2 width=38)
+         Group Key: vector_region.c1
+         ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=1.02..2001.04 rows=3 width=38)
+               Merge Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=1.02..1.04 rows=1 width=38)
+                     ->  Partial GroupAggregate  (cost=1.02..1.04 rows=1 width=38)
+                           Group Key: a.code
+                           ->  Sort  (cost=1.02..1.02 rows=1 width=11)
+                                 Sort Key: a.code
+                                 ->  Seq Scan on t2_github_issue_10143 a  (cost=0.00..1.01 rows=1 width=11)
    SubPlan 1
-     ->  Limit  (cost=0.00..667.02 rows=1 width=6)
-           ->  Result  (cost=0.00..2001.06 rows=3 width=6)
-                 Filter: ((t1_github_issue_10143.code)::text = (a.code)::text)
-                 ->  Materialize  (cost=0.00..2001.03 rows=3 width=12)
-                       ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2001.01 rows=3 width=12)
-                             ->  Seq Scan on t1_github_issue_10143  (cost=0.00..1.01 rows=1 width=12)
+     ->  Limit  (cost=0.00..1001.02 rows=1 width=6)
+           ->  Result  (cost=0.00..1001.02 rows=1 width=6)
+                 Filter: ((vector_region_1.c2)::text = (vector_region.c1)::text)
+                 ->  Materialize  (cost=0.00..1001.01 rows=1 width=12)
+                       ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1001.01 rows=1 width=12)
+                             ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=12)
+                                   ->  Seq Scan on t1_github_issue_10143  (cost=0.00..1.01 rows=1 width=12)
  Optimizer: Postgres query optimizer
-(18 rows)
+(20 rows)
 
 select (select name from t1_github_issue_10143 where code = a.code limit 1) as dongnm
 ,sum(sum(a.salary)) over()
@@ -802,4 +806,11 @@ reset optimizer_trace_fallback;
 -- CLEANUP
 -- start_ignore
 drop schema bfv_olap cascade;
+NOTICE:  drop cascades to 6 other objects
+DETAIL:  drop cascades to table customer
+drop cascades to table vendor
+drop cascades to table sale
+drop cascades to table testtab
+drop cascades to table t1_github_issue_10143
+drop cascades to table t2_github_issue_10143
 -- end_ignore

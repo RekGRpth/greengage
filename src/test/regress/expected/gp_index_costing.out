@@ -26,20 +26,22 @@ explain select * from foo where a=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..1.12 rows=6 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
-         Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.04 rows=2 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
+               Filter: (a = 1)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
     -- Index idx_foo_ba should be selected
 explain select * from foo where b=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.12 rows=6 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
-         Filter: (b = 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.04 rows=2 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
+               Filter: (b = 1)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 drop index idx_foo_ab;
 drop index idx_foo_ba;
@@ -52,20 +54,22 @@ explain select * from foo where a=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..1.12 rows=6 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
-         Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.04 rows=2 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
+               Filter: (a = 1)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
     --  Index idx_foo_cba should be selected
 explain select * from foo where c=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.12 rows=6 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
-         Filter: (c = 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.04 rows=2 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
+               Filter: (c = 1)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 drop index idx_foo_abc;
 drop index idx_foo_cba;
@@ -88,20 +92,22 @@ explain select * from bar_PT join foo on bar_PT.a =foo.a;
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..7.23 rows=5 width=24)
    ->  Hash Join  (cost=1.04..7.16 rows=2 width=24)
-         Hash Cond: (bar_pt_1_prt_1.a = foo.a)
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               Partition Selectors: $0
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: (vector_region.c1 = vector_region_1.c1)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     Partition Selectors: $0
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.02..1.02 rows=2 width=12)
                ->  Partition Selector (selector id: $0)  (cost=0.00..1.02 rows=2 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(15 rows)
+(17 rows)
 
     --  Index idx_bar_PT_ba should be selected
 explain select * from bar_PT join foo on bar_PT.b =foo.b;
@@ -109,19 +115,21 @@ explain select * from bar_PT join foo on bar_PT.b =foo.b;
 --------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.15..7.34 rows=5 width=24)
    ->  Hash Join  (cost=1.15..7.27 rows=2 width=24)
-         Hash Cond: (bar_pt_1_prt_1.b = foo.b)
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: (vector_region.c2 = vector_region_1.c2)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.08..1.08 rows=5 width=12)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.08 rows=5 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(14 rows)
+(16 rows)
 
 drop index idx_bar_PT_ab;
 drop index idx_bar_PT_ba;
@@ -135,20 +143,22 @@ explain select * from bar_PT join foo on bar_PT.a =foo.a;
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..7.23 rows=5 width=24)
    ->  Hash Join  (cost=1.04..7.16 rows=2 width=24)
-         Hash Cond: (bar_pt_1_prt_1.a = foo.a)
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               Partition Selectors: $0
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: (vector_region.c1 = vector_region_1.c1)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     Partition Selectors: $0
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.02..1.02 rows=2 width=12)
                ->  Partition Selector (selector id: $0)  (cost=0.00..1.02 rows=2 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(15 rows)
+(17 rows)
 
     --  Index idx_bar_PT_cba should be selected
 explain select * from bar_PT join foo on bar_PT.c =foo.c;
@@ -156,19 +166,21 @@ explain select * from bar_PT join foo on bar_PT.c =foo.c;
 --------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.15..7.34 rows=5 width=24)
    ->  Hash Join  (cost=1.15..7.27 rows=2 width=24)
-         Hash Cond: (bar_pt_1_prt_1.c = foo.c)
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: (vector_region.c3 = vector_region_1.c3)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.08..1.08 rows=5 width=12)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.08 rows=5 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(14 rows)
+(16 rows)
 
 drop table if exists foo;
 drop table if exists bar_PT;
@@ -192,20 +204,22 @@ explain select * from foo where a=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..1.12 rows=6 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
-         Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.04 rows=2 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.04 rows=2 width=12)
+               Filter: (a = 1)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 -- Query2 - Index idx_foo_abc should be selected.
 explain select * from foo where a=1 and b=1 and c=1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..1.11 rows=4 width=12)
-   ->  Seq Scan on foo  (cost=0.00..1.06 rows=1 width=12)
-         Filter: ((a = 1) AND (b = 1) AND (c = 1))
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.06 rows=1 width=12)
+         ->  Seq Scan on foo  (cost=0.00..1.06 rows=1 width=12)
+               Filter: ((a = 1) AND (b = 1) AND (c = 1))
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 drop index idx_foo_a;
 drop index idx_foo_abc;
@@ -228,41 +242,45 @@ explain select * from bar_PT join foo on bar_PT.a =foo.a ;
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..7.23 rows=5 width=24)
    ->  Hash Join  (cost=1.04..7.16 rows=2 width=24)
-         Hash Cond: (bar_pt_1_prt_1.a = foo.a)
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               Partition Selectors: $0
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: (vector_region.c1 = vector_region_1.c1)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     Partition Selectors: $0
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.02..1.02 rows=2 width=12)
                ->  Partition Selector (selector id: $0)  (cost=0.00..1.02 rows=2 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(15 rows)
+(17 rows)
 
 -- Query2 : Index idx_bar_PT_abc should be selected.
 explain select * from bar_PT join foo on bar_PT.a =foo.a and bar_PT.b =foo.b and bar_PT.c =foo.c;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.05..7.25 rows=3 width=24)
    ->  Hash Join  (cost=1.05..7.20 rows=1 width=24)
-         Hash Cond: ((bar_pt_1_prt_1.a = foo.a) AND (bar_pt_1_prt_1.b = foo.b) AND (bar_pt_1_prt_1.c = foo.c))
-         ->  Append  (cost=0.00..6.09 rows=6 width=12)
-               Partition Selectors: $0
-               ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
+         Hash Cond: ((vector_region.c1 = vector_region_1.c1) AND (vector_region.c2 = vector_region_1.c2) AND (vector_region.c3 = vector_region_1.c3))
+         ->  Custom Scan (VectorRegion)  (cost=0.00..6.09 rows=6 width=12)
+               ->  Append  (cost=0.00..6.09 rows=6 width=12)
+                     Partition Selectors: $0
+                     ->  Seq Scan on bar_pt_1_prt_1  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_2  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_3  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_4  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_5  (cost=0.00..1.01 rows=1 width=12)
+                     ->  Seq Scan on bar_pt_1_prt_6  (cost=0.00..1.01 rows=1 width=12)
          ->  Hash  (cost=1.02..1.02 rows=2 width=12)
                ->  Partition Selector (selector id: $0)  (cost=0.00..1.02 rows=2 width=12)
-                     ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=12)
+                           ->  Seq Scan on foo  (cost=0.00..1.02 rows=2 width=12)
  Optimizer: Postgres-based planner
-(15 rows)
+(17 rows)
 
 drop table if exists foo;
 drop table if exists bar_PT;

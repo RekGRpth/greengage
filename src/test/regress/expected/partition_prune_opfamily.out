@@ -18,6 +18,7 @@ set search_path=partition_prune_opfamily;
 SET optimizer_trace_fallback=on;
 -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 -- proc for int4
 create function abseq4(a int4, b int4) returns bool as $$
@@ -280,13 +281,14 @@ explain select * from t1 where t1.b |=| 1;
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..16283.50 rows=86100 width=8)
-   ->  Append  (cost=0.00..15135.50 rows=28700 width=8)
-         ->  Seq Scan on t1_1_prt_p2  (cost=0.00..7496.00 rows=14350 width=8)
-               Filter: (b |=| 1)
-         ->  Seq Scan on t1_1_prt_p1  (cost=0.00..7496.00 rows=14350 width=8)
-               Filter: (b |=| 1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..15135.50 rows=28700 width=8)
+         ->  Append  (cost=0.00..15135.50 rows=28700 width=8)
+               ->  Seq Scan on t1_1_prt_p2  (cost=0.00..7496.00 rows=14350 width=8)
+                     Filter: (b |=| 1)
+               ->  Seq Scan on t1_1_prt_p1  (cost=0.00..7496.00 rows=14350 width=8)
+                     Filter: (b |=| 1)
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 select * from t1 where t1.b |=| 1;
  a  | b  
@@ -298,56 +300,61 @@ select * from t1 where t1.b |=| 1;
 (4 rows)
 
 explain select * from t1, t2 where t1.b = t2.b and t2.b |=| 1;
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=2794.50..426963.08 rows=13414380 width=20)
-   ->  Hash Join  (cost=2794.50..248104.68 rows=4471460 width=20)
-         Hash Cond: (t2_1_prt_p2.b = t1_1_prt_p2.b)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..14219.83 rows=25967 width=12)
-               Hash Key: t2_1_prt_p2.b
-               ->  Append  (cost=0.00..13700.50 rows=25967 width=12)
-                     ->  Seq Scan on t2_1_prt_p2  (cost=0.00..6785.33 rows=12983 width=12)
-                           Filter: (b |=| 1)
-                     ->  Seq Scan on t2_1_prt_p1  (cost=0.00..6785.33 rows=12983 width=12)
-                           Filter: (b |=| 1)
-         ->  Hash  (cost=2077.00..2077.00 rows=57400 width=8)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..2077.00 rows=57400 width=8)
-                     Hash Key: t1_1_prt_p2.b
-                     ->  Append  (cost=0.00..929.00 rows=57400 width=8)
-                           ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
-                           ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=2794.50..248104.68 rows=4471460 width=20)
+         ->  Hash Join  (cost=2794.50..248104.68 rows=4471460 width=20)
+               Hash Cond: (vector_region.c2 = vector_region_1.c2)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..14219.83 rows=25967 width=12)
+                     Hash Key: vector_region.c2
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..13700.50 rows=25967 width=12)
+                           ->  Append  (cost=0.00..13700.50 rows=25967 width=12)
+                                 ->  Seq Scan on t2_1_prt_p2  (cost=0.00..6785.33 rows=12983 width=12)
+                                       Filter: (b |=| 1)
+                                 ->  Seq Scan on t2_1_prt_p1  (cost=0.00..6785.33 rows=12983 width=12)
+                                       Filter: (b |=| 1)
+               ->  Hash  (cost=2077.00..2077.00 rows=57400 width=8)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..2077.00 rows=57400 width=8)
+                           Hash Key: vector_region_1.c2
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
+                                 ->  Append  (cost=0.00..929.00 rows=57400 width=8)
+                                       ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
+                                       ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
  Optimizer: Postgres query optimizer
-(17 rows)
+(20 rows)
 
 select * from t1, t2 where t1.b = t2.b and t2.b |=| 1;
  a  | b  | a  | b  
 ----+----+----+----
- -1 | -1 |  1 | -1
-  1 | -1 |  1 | -1
- -1 | -1 | -1 | -1
-  1 | -1 | -1 | -1
  -1 |  1 |  1 |  1
   1 |  1 |  1 |  1
  -1 |  1 | -1 |  1
   1 |  1 | -1 |  1
+ -1 | -1 |  1 | -1
+  1 | -1 |  1 | -1
+ -1 | -1 | -1 | -1
+  1 | -1 | -1 | -1
 (8 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1496.17..1344006.67 rows=13414380 width=20)
    ->  Hash Join  (cost=1496.17..1165148.27 rows=4471460 width=20)
-         Hash Cond: (t1_1_prt_p2.a = t2_1_prt_p2.a)
-         Join Filter: (t1_1_prt_p2.b |=| t2_1_prt_p2.b)
-         ->  Append  (cost=0.00..929.00 rows=57400 width=8)
-               ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
-               ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
+         Hash Cond: (vector_region.c1 = vector_region_1.c1)
+         Join Filter: (vector_region.c2 |=| vector_region_1.c2)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
+               ->  Append  (cost=0.00..929.00 rows=57400 width=8)
+                     ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
+                     ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
          ->  Hash  (cost=847.00..847.00 rows=51933 width=12)
-               ->  Append  (cost=0.00..847.00 rows=51933 width=12)
-                     ->  Seq Scan on t2_1_prt_p2  (cost=0.00..293.67 rows=25967 width=12)
-                     ->  Seq Scan on t2_1_prt_p1  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..847.00 rows=51933 width=12)
+                     ->  Append  (cost=0.00..847.00 rows=51933 width=12)
+                           ->  Seq Scan on t2_1_prt_p2  (cost=0.00..293.67 rows=25967 width=12)
+                           ->  Seq Scan on t2_1_prt_p1  (cost=0.00..293.67 rows=25967 width=12)
  Optimizer: Postgres query optimizer
-(12 rows)
+(14 rows)
 
 select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
  a  | b  | a  | b  
@@ -363,20 +370,22 @@ select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
 (8 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=358.91..1921.43 rows=6707 width=20)
    ->  Hash Join  (cost=358.91..1832.00 rows=2236 width=20)
-         Hash Cond: (t1_1_prt_p2.a = t2_1_prt_p1.a)
-         Join Filter: (t1_1_prt_p2.b |=| t2_1_prt_p1.b)
-         ->  Append  (cost=0.00..929.00 rows=57400 width=8)
-               ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
-               ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
+         Hash Cond: (vector_region.c1 = vector_region_1.c1)
+         Join Filter: (vector_region.c2 |=| vector_region_1.c2)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
+               ->  Append  (cost=0.00..929.00 rows=57400 width=8)
+                     ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
+                     ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
          ->  Hash  (cost=358.58..358.58 rows=26 width=12)
-               ->  Seq Scan on t2_1_prt_p1  (cost=0.00..358.58 rows=26 width=12)
-                     Filter: (b = 1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..358.58 rows=26 width=12)
+                     ->  Seq Scan on t2_1_prt_p1  (cost=0.00..358.58 rows=26 width=12)
+                           Filter: (b = 1)
  Optimizer: Postgres query optimizer
-(11 rows)
+(13 rows)
 
 select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
  a  | b  | a  | b 
@@ -388,3 +397,54 @@ select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
 (4 rows)
 
 -- CLEANUP
+-- start_ignore
+drop schema if exists partition_prune_opfamily cascade;
+NOTICE:  drop cascades to 47 other objects
+DETAIL:  drop cascades to function abseq4(integer,integer)
+drop cascades to function abslt4(integer,integer)
+drop cascades to function absle4(integer,integer)
+drop cascades to function absgt4(integer,integer)
+drop cascades to function absge4(integer,integer)
+drop cascades to function abscmp4(integer,integer)
+drop cascades to function abseq8(bigint,bigint)
+drop cascades to function abslt8(bigint,bigint)
+drop cascades to function absle8(bigint,bigint)
+drop cascades to function absgt8(bigint,bigint)
+drop cascades to function absge8(bigint,bigint)
+drop cascades to function abscmp8(bigint,bigint)
+drop cascades to function abseq48(integer,bigint)
+drop cascades to function abslt48(integer,bigint)
+drop cascades to function absle48(integer,bigint)
+drop cascades to function absgt48(integer,bigint)
+drop cascades to function absge48(integer,bigint)
+drop cascades to function abscmp48(integer,bigint)
+drop cascades to function abseq84(bigint,integer)
+drop cascades to function abslt84(bigint,integer)
+drop cascades to function absle84(bigint,integer)
+drop cascades to function absgt84(bigint,integer)
+drop cascades to function absge84(bigint,integer)
+drop cascades to function abscmp84(bigint,integer)
+drop cascades to operator |=|(integer,integer)
+drop cascades to operator |=|(bigint,bigint)
+drop cascades to operator |=|(bigint,integer)
+drop cascades to operator |=|(integer,bigint)
+drop cascades to operator |<|(integer,integer)
+drop cascades to operator |<|(bigint,bigint)
+drop cascades to operator |<|(bigint,integer)
+drop cascades to operator |<|(integer,bigint)
+drop cascades to operator |>|(integer,integer)
+drop cascades to operator |>|(bigint,bigint)
+drop cascades to operator |>|(bigint,integer)
+drop cascades to operator |>|(integer,bigint)
+drop cascades to operator |<=|(integer,integer)
+drop cascades to operator |<=|(bigint,bigint)
+drop cascades to operator |<=|(bigint,integer)
+drop cascades to operator |<=|(integer,bigint)
+drop cascades to operator |>=|(integer,integer)
+drop cascades to operator |>=|(bigint,bigint)
+drop cascades to operator |>=|(bigint,integer)
+drop cascades to operator |>=|(integer,bigint)
+drop cascades to operator family abs_int_ops for access method btree
+drop cascades to table t1
+drop cascades to table t2
+-- end_ignore

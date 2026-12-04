@@ -22,12 +22,12 @@ select stanullfrac, stadistinct, stanumbers1 from pg_statistic where starelid='b
 
 -- exercise GPORCA translator
 explain select * from bfv_statistics_foo where a is not null and b >= 1;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=3 width=8)
-   ->  Seq Scan on bfv_statistics_foo  (cost=0.00..431.00 rows=1 width=8)
-         Filter: NOT a IS NULL AND b >= 1
- Settings:  optimizer=on
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on bfv_statistics_foo  (cost=0.00..431.00 rows=1 width=8)
+               Filter: ((NOT (a IS NULL)) AND (b >= 1))
  Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (5 rows)
 
@@ -47,15 +47,15 @@ select stanumbers1, stavalues1 from pg_statistic where starelid='bfv_statistics_
 (1 row)
 
 explain select a from bfv_statistics_foo2 where a > 1 order by a;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=14 width=4)
-   Merge Key: a
-   ->  Sort  (cost=0.00..431.00 rows=5 width=4)
-         Sort Key: a
-         ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=5 width=4)
-               Filter: a > 1
- Settings:  optimizer=on
+   Merge Key: vector_region.a
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=5 width=4)
+         ->  Sort  (cost=0.00..431.00 rows=5 width=4)
+               Sort Key: bfv_statistics_foo2.a
+               ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=5 width=4)
+                     Filter: (a > 1)
  Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (8 rows)
 
@@ -67,15 +67,15 @@ explain select a from bfv_statistics_foo2 where a > 1 order by a;
 NOTICE:  The number of most common values and frequencies do not match on column a of table bfv_statistics_foo2.
 NOTICE:  One or more columns in the following table(s) do not have statistics: bfv_statistics_foo2
 HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=8 width=4)
-   Merge Key: a
-   ->  Sort  (cost=0.00..431.00 rows=3 width=4)
-         Sort Key: a
-         ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=3 width=4)
-               Filter: a > 1
- Settings:  optimizer=on
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=8 width=8)
+   Merge Key: vector_region.a
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=8)
+         ->  Sort  (cost=0.00..431.00 rows=3 width=8)
+               Sort Key: bfv_statistics_foo2.a
+               ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=3 width=8)
+                     Filter: (a > 1)
  Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (8 rows)
 
@@ -136,12 +136,12 @@ select stanullfrac, stadistinct, stanumbers1 from pg_statistic where starelid='b
 (1 row)
 
 explain select a from bfv_statistics_foo4 where a > 888;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-   ->  Seq Scan on bfv_statistics_foo4  (cost=0.00..431.00 rows=1 width=4)
-         Filter: a > 888
- Settings:  optimizer=on
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+         ->  Seq Scan on bfv_statistics_foo4  (cost=0.00..431.00 rows=1 width=4)
+               Filter: (a > 888)
  Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (5 rows)
 
@@ -404,25 +404,29 @@ ANALYZE test_join_card2;
 ANALYZE test_join_card3;
 EXPLAIN SELECT * FROM test_join_card1 t1, test_join_card2 t2, test_join_card3 t3 WHERE t1.b = t2.b and t3.b = t2.b;
                                                      QUERY PLAN                                                      
----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1298.62 rows=5999 width=22)
-   ->  Hash Join  (cost=0.00..1298.12 rows=2000 width=22)
-         Hash Cond: ((t1.b)::text = (t2.b)::text)
-         ->  Hash Join  (cost=0.00..865.03 rows=3334 width=18)
-               Hash Cond: ((t1.b)::text = (t3.b)::text)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.48 rows=6667 width=10)
-                     Hash Key: t1.b
-                     ->  Seq Scan on test_join_card1 t1  (cost=0.00..431.15 rows=6667 width=10)
-               ->  Hash  (cost=431.20..431.20 rows=3334 width=8)
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.20 rows=3334 width=8)
-                           Hash Key: t3.b
-                           ->  Seq Scan on test_join_card3 t3  (cost=0.00..431.07 rows=3334 width=8)
+---------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1299.40 rows=5999 width=22)
+   ->  Hash Join  (cost=0.00..1298.91 rows=2000 width=22)
+         Hash Cond: ((vector_region_2.b)::text = (vector_region_3.b)::text)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..865.36 rows=3334 width=18)
+               ->  Hash Join  (cost=0.00..865.36 rows=3334 width=18)
+                     Hash Cond: ((vector_region.b)::text = (vector_region_1.b)::text)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.48 rows=6667 width=10)
+                           Hash Key: vector_region.b
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.15 rows=6667 width=10)
+                                 ->  Seq Scan on test_join_card1 t1  (cost=0.00..431.15 rows=6667 width=10)
+                     ->  Hash  (cost=431.20..431.20 rows=3334 width=8)
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.20 rows=3334 width=8)
+                                 Hash Key: vector_region_1.b
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.07 rows=3334 width=8)
+                                       ->  Seq Scan on test_join_card3 t3  (cost=0.00..431.07 rows=3334 width=8)
          ->  Hash  (cost=431.08..431.08 rows=2000 width=4)
                ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.08 rows=2000 width=4)
-                     Hash Key: t2.b
-                     ->  Seq Scan on test_join_card2 t2  (cost=0.00..431.04 rows=2000 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+                     Hash Key: vector_region_3.b
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.04 rows=2000 width=4)
+                           ->  Seq Scan on test_join_card2 t2  (cost=0.00..431.04 rows=2000 width=4)
+ Optimizer: GPORCA
+(21 rows)
 
 -- start_ignore
 DROP TABLE IF EXISTS test_join_card1;
@@ -534,57 +538,65 @@ analyze t1, t2;
 --
 -- inequality predicates:
 explain select * from t1, t2 where t1.a = t2.a and t1.b < '2015-01-05'::date;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.85 rows=14359 width=16)
-   ->  Hash Join  (cost=0.00..862.99 rows=4787 width=16)
-         Hash Cond: (t2.a = t1.a)
-         ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
-         ->  Hash  (cost=431.46..431.46 rows=14 width=8)
-               ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
-                     Filter: (b < '01-05-2015'::date)
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.89 rows=14933 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..863.00 rows=4978 width=16)
+         ->  Hash Join  (cost=0.00..863.00 rows=4978 width=16)
+               Hash Cond: (t2.a = vector_region.a)
+               ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
+               ->  Hash  (cost=431.46..431.46 rows=14 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
+                                 Filter: (b < '01-05-2015'::date)
  Optimizer: GPORCA
-(8 rows)
+(10 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b < '2015-01-05'::timestamp;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.85 rows=14359 width=16)
-   ->  Hash Join  (cost=0.00..862.99 rows=4787 width=16)
-         Hash Cond: (t2.a = t1.a)
-         ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
-         ->  Hash  (cost=431.46..431.46 rows=14 width=8)
-               ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
-                     Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.89 rows=14933 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..863.00 rows=4978 width=16)
+         ->  Hash Join  (cost=0.00..863.00 rows=4978 width=16)
+               Hash Cond: (t2.a = vector_region.a)
+               ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
+               ->  Hash  (cost=431.46..431.46 rows=14 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
+                                 Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
  Optimizer: GPORCA
-(8 rows)
+(10 rows)
 
 -- equality predicates:
 explain select * from t1, t2 where t1.a = t2.a and t1.b = '2015-01-05'::date;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.01 rows=3650 width=16)
-   ->  Hash Join  (cost=0.00..862.79 rows=1217 width=16)
-         Hash Cond: (t2.a = t1.a)
-         ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
-         ->  Hash  (cost=431.46..431.46 rows=4 width=8)
-               ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
-                     Filter: (b = '01-05-2015'::date)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.79 rows=1217 width=16)
+         ->  Hash Join  (cost=0.00..862.79 rows=1217 width=16)
+               Hash Cond: (t2.a = vector_region.a)
+               ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
+               ->  Hash  (cost=431.46..431.46 rows=4 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
+                                 Filter: (b = '01-05-2015'::date)
  Optimizer: GPORCA
-(8 rows)
+(10 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b = '2015-01-05'::timestamp;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..863.01 rows=3650 width=16)
-   ->  Hash Join  (cost=0.00..862.79 rows=1217 width=16)
-         Hash Cond: (t2.a = t1.a)
-         ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
-         ->  Hash  (cost=431.46..431.46 rows=4 width=8)
-               ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
-                     Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.79 rows=1217 width=16)
+         ->  Hash Join  (cost=0.00..862.79 rows=1217 width=16)
+               Hash Cond: (t2.a = vector_region.a)
+               ->  Seq Scan on t2  (cost=0.00..431.03 rows=1217 width=8)
+               ->  Hash  (cost=431.46..431.46 rows=4 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
+                                 Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
  Optimizer: GPORCA
-(8 rows)
+(10 rows)
 
 -- Test filter stats derivation in dynamic table scans
 drop table if exists t1, t2;
@@ -610,32 +622,32 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b = t2.b and t1.b < '2015-
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.48 rows=83 width=16)
    ->  Hash Join  (cost=0.00..862.47 rows=28 width=16)
-         Hash Cond: ((t1.a = t2.a) AND (t1.b = t2.b))
+         Hash Cond: ((t1.a = vector_region.a) AND (t1.b = vector_region.b))
          ->  Dynamic Seq Scan on t1  (cost=0.00..431.00 rows=14 width=8)
                Number of partitions to scan: 2 (out of 7)
                Filter: (b < '01-05-2015'::date)
          ->  Hash  (cost=431.46..431.46 rows=14 width=8)
                ->  Partition Selector (selector id: $0)  (cost=0.00..431.46 rows=14 width=8)
-                     ->  Seq Scan on t2  (cost=0.00..431.46 rows=14 width=8)
-                           Filter: (b < '01-05-2015'::date)
- Optimizer: GPORCA
-(11 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..431.46 rows=14 width=8)
+                                 Filter: (b < '01-05-2015'::date)
+(12 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b = t2.b and t1.b < '2015-01-05'::timestamp;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.48 rows=83 width=16)
    ->  Hash Join  (cost=0.00..862.47 rows=28 width=16)
-         Hash Cond: ((t1.a = t2.a) AND (t1.b = t2.b))
+         Hash Cond: ((t1.a = vector_region.a) AND (t1.b = vector_region.b))
          ->  Dynamic Seq Scan on t1  (cost=0.00..431.00 rows=14 width=8)
                Number of partitions to scan: 2 (out of 7)
                Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
          ->  Hash  (cost=431.46..431.46 rows=14 width=8)
                ->  Partition Selector (selector id: $0)  (cost=0.00..431.46 rows=14 width=8)
-                     ->  Seq Scan on t2  (cost=0.00..431.46 rows=14 width=8)
-                           Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
- Optimizer: GPORCA
-(11 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..431.46 rows=14 width=8)
+                                 Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
+(12 rows)
 
 -- equality predicates (1 out of 7 partitions):
 explain select * from t1, t2 where t1.a = t2.a and t1.b = t2.b and t1.b = '2015-01-05'::date;
@@ -643,32 +655,32 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b = t2.b and t1.b = '2015-
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.46 rows=10 width=16)
    ->  Hash Join  (cost=0.00..862.46 rows=4 width=16)
-         Hash Cond: ((t1.a = t2.a) AND (t1.b = t2.b))
+         Hash Cond: ((t1.a = vector_region.a) AND (t1.b = vector_region.b))
          ->  Dynamic Seq Scan on t1  (cost=0.00..431.00 rows=4 width=8)
                Number of partitions to scan: 1 (out of 7)
                Filter: (b = '01-05-2015'::date)
          ->  Hash  (cost=431.46..431.46 rows=4 width=8)
                ->  Partition Selector (selector id: $0)  (cost=0.00..431.46 rows=4 width=8)
-                     ->  Seq Scan on t2  (cost=0.00..431.46 rows=4 width=8)
-                           Filter: (b = '01-05-2015'::date)
- Optimizer: GPORCA
-(11 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..431.46 rows=4 width=8)
+                                 Filter: (b = '01-05-2015'::date)
+(12 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b = t2.b and t1.b = '2015-01-05'::timestamp;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.46 rows=10 width=16)
    ->  Hash Join  (cost=0.00..862.46 rows=4 width=16)
-         Hash Cond: ((t1.a = t2.a) AND (t1.b = t2.b))
+         Hash Cond: ((t1.a = vector_region.a) AND (t1.b = vector_region.b))
          ->  Dynamic Seq Scan on t1  (cost=0.00..431.00 rows=4 width=8)
                Number of partitions to scan: 1 (out of 7)
                Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
          ->  Hash  (cost=431.46..431.46 rows=4 width=8)
                ->  Partition Selector (selector id: $0)  (cost=0.00..431.46 rows=4 width=8)
-                     ->  Seq Scan on t2  (cost=0.00..431.46 rows=4 width=8)
-                           Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
- Optimizer: GPORCA
-(11 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..431.46 rows=4 width=8)
+                                 Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
+(12 rows)
 
 RESET optimizer_join_order;
 RESET optimizer_trace_fallback;

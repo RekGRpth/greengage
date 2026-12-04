@@ -48,8 +48,8 @@ LINE 1: select 1 intersect (select 1, 2 union all select 3, 4);
 select 1 a, row_number() over (partition by 'a') union all (select 1 a , 2 b);
  a | row_number 
 ---+------------
- 1 |          2
  1 |          1
+ 1 |          2
 (2 rows)
 
 -- This should preserve domain types
@@ -245,33 +245,36 @@ union
 explain (SELECT 'test1' as branch, id FROM test1 LIMIT 1)
 union
 (SELECT 'test2' as branch, id FROM test2);
-                                                          QUERY PLAN                                                          
-------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..983.66 rows=1125 width=12)
    ->  HashAggregate  (cost=0.00..983.61 rows=375 width=12)
-         Group Key: ('test1'::text), test1.id
+         Group Key: ('test1'::text), vector_region.id
          ->  Append  (cost=0.00..983.53 rows=334 width=12)
                ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=12)
-                     Hash Key: ('test1'::text), test1.id
+                     Hash Key: ('test1'::text), vector_region.id
                      ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=12)
-                           Group Key: ('test1'::text), test1.id
+                           Group Key: ('test1'::text), vector_region.id
                            ->  Sort  (cost=0.00..431.00 rows=1 width=12)
-                                 Sort Key: ('test1'::text), test1.id
+                                 Sort Key: ('test1'::text), vector_region.id
                                  ->  Limit  (cost=0.00..431.00 rows=1 width=12)
                                        ->  Result  (cost=0.00..431.00 rows=1 width=12)
                                              ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                                                   ->  Seq Scan on test1  (cost=0.00..431.00 rows=1 width=4)
-               ->  HashAggregate  (cost=0.00..552.53 rows=334 width=12)
-                     Group Key: ('test2'::text), id
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..552.44 rows=334 width=12)
-                           Hash Key: ('test2'::text), id
-                           ->  Streaming HashAggregate  (cost=0.00..552.43 rows=334 width=12)
-                                 Group Key: 'test2'::text, id
-                                 ->  Result  (cost=0.00..471.53 rows=333334 width=12)
-                                       ->  Redistribute Motion 1:3  (slice5)  (cost=0.00..467.53 rows=333334 width=4)
-                                             ->  Foreign Scan on test2  (cost=0.00..449.70 rows=1000000 width=4)
+                                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                                         ->  Seq Scan on test1  (cost=0.00..431.00 rows=1 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..552.53 rows=334 width=12)
+                     ->  HashAggregate  (cost=0.00..552.53 rows=334 width=12)
+                           Group Key: vector_region_1.branch, vector_region_1.id
+                           ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..552.44 rows=334 width=12)
+                                 Hash Key: vector_region_1.branch, vector_region_1.id
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..552.43 rows=334 width=12)
+                                       ->  Streaming HashAggregate  (cost=0.00..552.43 rows=334 width=12)
+                                             Group Key: 'test2'::text, id
+                                             ->  Result  (cost=0.00..471.53 rows=333334 width=12)
+                                                   ->  Redistribute Motion 1:3  (slice5)  (cost=0.00..467.53 rows=333334 width=4)
+                                                         ->  Foreign Scan on test2  (cost=0.00..449.70 rows=1000000 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+(27 rows)
 
 --
 -- Test pulling up distribution key expression, when the different branches
@@ -294,8 +297,8 @@ select a from base where a = 'foo';
   a  
 -----
  foo
- xx
  foo
+ xx
 (3 rows)
 
 --
@@ -324,12 +327,13 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1922.00..1922.00 rows=172200 width=8)
-   ->  Append  (cost=0.00..1922.00 rows=172200 width=8)
-         ->  Seq Scan on rep2  (cost=0.00..961.00 rows=86100 width=8)
-         ->  Seq Scan on rep3  (cost=0.00..961.00 rows=86100 width=8)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=2783.00..2783.00 rows=172200 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..2783.00 rows=172200 width=8)
+         ->  Append  (cost=0.00..2783.00 rows=172200 width=8)
+               ->  Seq Scan on rep2  (cost=0.00..961.00 rows=86100 width=8)
+               ->  Seq Scan on rep3  (cost=0.00..961.00 rows=86100 width=8)
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 select * from rep2 union all select * from rep3;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -362,6 +366,7 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INSERT INTO T_random SELECT i, i%5 from generate_series(1,30) i;
 --start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 --end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -2085,9 +2090,9 @@ insert into t2_ncols values (4, 44, 'four','2004-04-04');
 select b from t1_ncols union all select a from t2_ncols;
  b  
 ----
-  4
-  2
  11
+  2
+  4
 (3 rows)
 
 select a+100, b, d from t1_ncols union select b, a+200, d from t2_ncols order by 1;
@@ -2102,8 +2107,8 @@ select c, a from v1_ncols;
   c   | a 
 ------+---
  one  | 1
- four | 4
  two  | 2
+ four | 4
 (3 rows)
 
 with cte1(aa, b, c, d) as (select a*100, b, c, d from t1_ncols union select * from t2_ncols)
@@ -2170,18 +2175,21 @@ explain select * from union_schema.t1 join union_schema.t2
     on union_schema.t1.a = union_schema.t2.b;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.23..3.00 rows=10 width=16)
-   ->  Hash Join  (cost=1.23..2.80 rows=10 width=16)
-         Hash Cond: (t2.b = t1.a)
-         ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=8)
-               Hash Key: t2.b
-               ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=8)
-         ->  Hash  (cost=1.10..1.10 rows=10 width=8)
-               ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=1.23..2.80 rows=10 width=16)
+         ->  Hash Join  (cost=1.23..2.80 rows=10 width=16)
+               Hash Cond: (vector_region.c2 = vector_region_1.c1)
+               ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=8)
+                     Hash Key: vector_region.c2
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=8)
+               ->  Hash  (cost=1.10..1.10 rows=10 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=8)
  Optimizer: Postgres query optimizer
-(9 rows)
+(12 rows)
 
 explain select union_schema.t1.a, union_schema.t2.b
   from union_schema.t1 join union_schema.t2
@@ -2190,21 +2198,25 @@ explain select union_schema.t1.a, union_schema.t2.b
   select * from union_schema.t3;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.23..1472.30 rows=86130 width=8)
-   ->  Append  (cost=1.23..323.90 rows=28710 width=8)
-         ->  Hash Join  (cost=1.23..2.80 rows=10 width=8)
-               Hash Cond: (t2.b = t1.a)
-               ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=4)
-                     Hash Key: t2.b
-                     Hash Module: 1
-                     ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=4)
-               ->  Hash  (cost=1.10..1.10 rows=10 width=4)
-                     ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=4)
-         ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.23..1615.85 rows=86130 width=8)
+   ->  Append  (cost=1.23..467.45 rows=28710 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1.23..2.80 rows=10 width=8)
+               ->  Hash Join  (cost=1.23..2.80 rows=10 width=8)
+                     Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                     ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=4)
+                           Hash Key: vector_region.c1
+                           Hash Module: 1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=4)
+                                 ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=4)
+                     ->  Hash  (cost=1.10..1.10 rows=10 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=4)
+                                 ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
  Optimizer: Postgres query optimizer
-(12 rows)
+(16 rows)
 
 select * from union_schema.t1 join union_schema.t2
   on union_schema.t1.a = union_schema.t2.b;
@@ -2212,6 +2224,8 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
  a  | b  | a  | b  
 ----+----+----+----
+  1 |  1 |  1 |  1
+  5 |  5 |  5 |  5
   2 |  2 |  2 |  2
   3 |  3 |  3 |  3
   4 |  4 |  4 |  4
@@ -2220,8 +2234,6 @@ DETAIL:  Unknown error: Partially Distributed Data
   8 |  8 |  8 |  8
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
-  1 |  1 |  1 |  1
-  5 |  5 |  5 |  5
 (10 rows)
 
 select union_schema.t1.a, union_schema.t2.b
@@ -2258,18 +2270,20 @@ explain select * from union_schema.t1 join union_schema.t2
     on union_schema.t1.a = union_schema.t2.b;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.32..2.90 rows=10 width=16)
-   ->  Hash Join  (cost=1.32..2.70 rows=10 width=16)
-         Hash Cond: (t1.a = t2.b)
-         ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=8)
-         ->  Hash  (cost=1.20..1.20 rows=10 width=8)
-               ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=8)
-                     Hash Key: t2.b
-                     ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=1.32..2.70 rows=10 width=16)
+         ->  Hash Join  (cost=1.32..2.70 rows=10 width=16)
+               Hash Cond: (t1.a = vector_region.c2)
+               ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=8)
+               ->  Hash  (cost=1.20..1.20 rows=10 width=8)
+                     ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=8)
+                           Hash Key: vector_region.c2
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=5 width=8)
+                                 ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=8)
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 explain select union_schema.t1.a, union_schema.t2.b
     from union_schema.t1 join union_schema.t2
@@ -2278,21 +2292,24 @@ explain select union_schema.t1.a, union_schema.t2.b
   select * from union_schema.t3;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Unknown error: Partially Distributed Data
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.32..1472.20 rows=86130 width=8)
-   ->  Append  (cost=1.32..323.80 rows=28710 width=8)
-         ->  Hash Join  (cost=1.32..2.70 rows=10 width=8)
-               Hash Cond: (t1.a = t2.b)
-               ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=4)
-               ->  Hash  (cost=1.20..1.20 rows=10 width=4)
-                     ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=4)
-                           Hash Key: t2.b
-                           Hash Module: 1
-                           ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=4)
-         ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.32..1615.75 rows=86130 width=8)
+   ->  Append  (cost=1.32..467.35 rows=28710 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1.32..2.70 rows=10 width=8)
+               ->  Hash Join  (cost=1.32..2.70 rows=10 width=8)
+                     Hash Cond: (t1.a = vector_region.c1)
+                     ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=4)
+                     ->  Hash  (cost=1.20..1.20 rows=10 width=4)
+                           ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=4)
+                                 Hash Key: vector_region.c1
+                                 Hash Module: 1
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=5 width=4)
+                                       ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
  Optimizer: Postgres query optimizer
-(12 rows)
+(15 rows)
 
 select * from union_schema.t1 join union_schema.t2
   on union_schema.t1.a = union_schema.t2.b;
@@ -2351,16 +2368,18 @@ analyze rep;
 -- random motion (non-phyiscal) on a replicated table, 
 -- than a broadcast motion on a distributed table.
 explain select a from rep union all select a from dist;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                    QUERY PLAN                                     
+-----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.03 rows=1010 width=4)
    ->  Append  (cost=0.00..862.01 rows=337 width=4)
          ->  Result  (cost=0.00..431.00 rows=4 width=4)
                One-Time Filter: (gp_execution_segment() = 2)
-               ->  Seq Scan on rep  (cost=0.00..431.00 rows=10 width=4)
-         ->  Seq Scan on dist  (cost=0.00..431.01 rows=334 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=10 width=4)
+                     ->  Seq Scan on rep  (cost=0.00..431.00 rows=10 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=334 width=4)
+               ->  Seq Scan on dist  (cost=0.00..431.01 rows=334 width=4)
  Optimizer: GPORCA
-(7 rows)
+(9 rows)
 
 -- Universal ∪ Random
 create table rand (a int) distributed randomly;
@@ -2375,11 +2394,12 @@ explain select i from generate_series(1,1000) i union all select a from rand;
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.28 rows=11000 width=4)
    ->  Append  (cost=0.00..431.12 rows=3667 width=4)
          ->  Result  (cost=0.00..0.01 rows=334 width=4)
-               One-Time Filter: (gp_execution_segment() = 2)
+               One-Time Filter: (gp_execution_segment() = 0)
                ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=4)
-         ->  Seq Scan on rand  (cost=0.00..431.06 rows=3334 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.06 rows=3334 width=4)
+               ->  Seq Scan on rand  (cost=0.00..431.06 rows=3334 width=4)
  Optimizer: GPORCA
-(7 rows)
+(8 rows)
 
 -------------------------------------------------------------------------------
 --Test case to check parallel union all with 'json' type 1st column in project list
@@ -2399,16 +2419,18 @@ explain select json_data from my_table  where json_data->>'age' = '30' union all
    ->  Append  (cost=0.00..431.00 rows=1 width=8)
          ->  Result  (cost=0.00..431.00 rows=1 width=8)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                     Hash Key: my_table.id
-                     ->  Seq Scan on my_table  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: ((json_data ->> 'age'::text) = '30'::text)
+                     Hash Key: vector_region.id
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on my_table  (cost=0.00..431.00 rows=1 width=12)
+                                 Filter: ((json_data ->> 'age'::text) = '30'::text)
          ->  Result  (cost=0.00..431.00 rows=1 width=8)
                ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                     Hash Key: my_table_1.id
-                     ->  Seq Scan on my_table my_table_1  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: ((json_data ->> 'age'::text) = '40'::text)
+                     Hash Key: vector_region_1.id
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on my_table my_table_1  (cost=0.00..431.00 rows=1 width=12)
+                                 Filter: ((json_data ->> 'age'::text) = '40'::text)
  Optimizer: GPORCA
-(13 rows)
+(15 rows)
 
 select json_data from my_table  where json_data->>'age' = '30' union all select json_data from my_table where json_data->>'age' = '40' ;
           json_data           
@@ -2423,15 +2445,17 @@ explain select json_data,id from my_table  where json_data->>'age' = '30' union 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
    ->  Append  (cost=0.00..431.00 rows=1 width=12)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-               Hash Key: my_table.id
-               ->  Seq Scan on my_table  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: ((json_data ->> 'age'::text) = '30'::text)
+               Hash Key: vector_region.id
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                     ->  Seq Scan on my_table  (cost=0.00..431.00 rows=1 width=12)
+                           Filter: ((json_data ->> 'age'::text) = '30'::text)
          ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-               Hash Key: my_table_1.id
-               ->  Seq Scan on my_table my_table_1  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: ((json_data ->> 'age'::text) = '40'::text)
+               Hash Key: vector_region_1.id
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                     ->  Seq Scan on my_table my_table_1  (cost=0.00..431.00 rows=1 width=12)
+                           Filter: ((json_data ->> 'age'::text) = '40'::text)
  Optimizer: GPORCA
-(11 rows)
+(13 rows)
 
 select json_data,id from my_table  where json_data->>'age' = '30' union all select json_data,id from my_table where json_data->>'age' = '40' ;
           json_data           | id 

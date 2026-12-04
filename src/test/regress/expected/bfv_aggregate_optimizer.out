@@ -167,6 +167,7 @@ select f3, array_sort(myaggp20a(f1)) from t group by f3 order by f3;
 
 -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -1597,18 +1598,20 @@ select array_agg(a order by b desc nulls last) from aggordertest;
 create temp table mpp14125 as select repeat('a', a) a, a % 10 b from generate_series(1, 100)a;
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 explain select string_agg(a, '') from mpp14125 group by b;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.07 rows=10 width=8)
-   ->  GroupAggregate  (cost=0.00..431.07 rows=4 width=8)
-         Group Key: b
-         ->  Sort  (cost=0.00..431.06 rows=34 width=55)
-               Sort Key: b
-               ->  Redistribute Motion 3:3  (slice1; segments: 3)  (cost=0.00..431.01 rows=34 width=55)
-                     Hash Key: b
-                     ->  Seq Scan on mpp14125  (cost=0.00..431.00 rows=34 width=55)
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=8)
+               Group Key: vector_region.b
+               ->  Sort  (cost=0.00..431.00 rows=1 width=12)
+                     Sort Key: vector_region.b
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
+                           Hash Key: vector_region.b
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                                 ->  Seq Scan on mpp14125  (cost=0.00..431.00 rows=1 width=12)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(9 rows)
+(11 rows)
 
 -- end MPP-14125
 -- Test that integer AVG() aggregate is accurate with large values. We used to
@@ -1634,18 +1637,18 @@ insert into int2vectortab values
 select distinct t from int2vectortab group by distkey, t;
    t   
 -------
+ 22
  1
  1 2
  1 2 3
- 22
 (4 rows)
 
 select t from int2vectortab union select t from int2vectortab;
    t   
 -------
- 1
  1 2
  1 2 3
+ 1
  22
 (4 rows)
 
@@ -1653,10 +1656,10 @@ select count(*) over (partition by t) from int2vectortab;
  count 
 -------
      1
-     1
-     1
      2
      2
+     1
+     1
 (5 rows)
 
 select count(distinct t) from int2vectortab;
@@ -1688,24 +1691,27 @@ SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y G
                                         QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: a.x
+   Merge Key: vector_region_2.x
    ->  Finalize GroupAggregate
-         Group Key: a.x
+         Group Key: vector_region_2.x
          ->  Sort
-               Sort Key: a.x
+               Sort Key: vector_region_2.x
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: a.x
-                     ->  Streaming Partial HashAggregate
-                           Group Key: a.x
-                           ->  Hash Full Join
-                                 Hash Cond: (b.y = a.x)
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: b.y
-                                       ->  Seq Scan on pagg_tab2 b
-                                 ->  Hash
-                                       ->  Seq Scan on pagg_tab1 a
+                     Hash Key: vector_region_2.x
+                     ->  Custom Scan (VectorRegion)
+                           ->  Streaming Partial HashAggregate
+                                 Group Key: vector_region_1.x
+                                 ->  Hash Full Join
+                                       Hash Cond: (vector_region.y = vector_region_1.x)
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: vector_region.y
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on pagg_tab2 b
+                                       ->  Hash
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on pagg_tab1 a
  Optimizer: GPORCA
-(18 rows)
+(21 rows)
 
 SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x ORDER BY 1 NULLS LAST;
  x  | sum  
@@ -1730,46 +1736,49 @@ SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y G
 
 EXPLAIN (COSTS OFF)
 SELECT a.x, b.y, count(*) FROM pagg_tab1 a FULL JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x, b.y;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: a.x, b.y
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: a.x, b.y
-               ->  Hash Full Join
-                     Hash Cond: (a.x = b.y)
-                     ->  Seq Scan on pagg_tab1 a
-                     ->  Hash
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: b.y
-                                 ->  Seq Scan on pagg_tab2 b
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region_1.x, vector_region_1.y
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region_1.x, vector_region_1.y
+                     ->  Custom Scan (VectorRegion)
+                           ->  Hash Full Join
+                                 Hash Cond: (a.x = vector_region.y)
+                                 ->  Seq Scan on pagg_tab1 a
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: vector_region.y
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on pagg_tab2 b
  Optimizer: GPORCA
-(13 rows)
+(16 rows)
 
 SELECT a.x, b.y, count(*) FROM pagg_tab1 a FULL JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x, b.y;
  x  | y  | count 
 ----+----+-------
- 26 |    |    10
- 28 |    |    10
   4 |    |    10
-    | 15 |    10
-  6 |  6 |   100
   8 |    |    10
+  6 |  6 |   100
+ 28 |    |    10
+ 26 |    |    10
+    | 15 |    10
   2 |    |    10
  22 |    |    10
  10 |    |    10
-    |  9 |    10
-    | 21 |    10
-  0 |  0 |   100
  14 |    |    10
- 12 | 12 |   100
-    |  3 |    10
+    | 21 |    10
+    |  9 |    10
+  0 |  0 |   100
  16 |    |    10
-    | 27 |    10
  18 | 18 |   100
- 20 |    |    10
  24 | 24 |   100
+    | 27 |    10
+    |  3 |    10
+ 12 | 12 |   100
+ 20 |    |    10
 (20 rows)
 
 --
@@ -1782,18 +1791,21 @@ insert into group_by_const select i from generate_series(1, 1000) i;
 analyze group_by_const;
 explain (costs off)
 select 1, sum(col1) from group_by_const group by 1;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Finalize HashAggregate
-         Group Key: (1)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: (1)
-               ->  Streaming Partial HashAggregate
-                     Group Key: 1
-                     ->  Seq Scan on group_by_const
+   ->  Custom Scan (VectorRegion)
+         ->  Finalize HashAggregate
+               Group Key: vector_region_1."?column?"
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region_1."?column?"
+                     ->  Custom Scan (VectorRegion)
+                           ->  Streaming Partial HashAggregate
+                                 Group Key: vector_region."?column?"
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on group_by_const
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(12 rows)
 
 select 1, sum(col1) from group_by_const group by 1;
  ?column? |  sum   
@@ -1805,18 +1817,20 @@ select 1, sum(col1) from group_by_const group by 1;
 -- that you get a one-phase aggregate plan.
 explain (costs off)
 select 1, median(col1) from group_by_const group by 1;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: (1)
-         ->  Sort
-               Sort Key: (1)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (1)
-                     ->  Seq Scan on group_by_const
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region."?column?"
+               ->  Sort
+                     Sort Key: vector_region."?column?"
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region."?column?"
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on group_by_const
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(11 rows)
 
 select 1, median(col1) from group_by_const group by 1;
  ?column? | median 
@@ -1831,20 +1845,24 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 insert into tx values('hello');
 EXPLAIN (COSTS OFF, VERBOSE ON)
 SELECT MIN(tx.c1) FROM tx GROUP BY (tx.c1)::VARCHAR;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (min(c1))
-   ->  HashAggregate
-         Output: min(c1)
-         Group Key: ((tx.c1)::character varying)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Output: c1, ((c1)::character varying)
-               Hash Key: ((c1)::character varying)
-               ->  Seq Scan on bfv_aggregate.tx
-                     Output: c1, c1
+   Output: (min(vector_region_1.c1))
+   ->  Custom Scan (VectorRegion)
+         Output: (min(vector_region_1.c1))
+         ->  HashAggregate
+               Output: min(vector_region.c1)
+               Group Key: vector_region."?column?"
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Output: vector_region.c1, vector_region."?column?"
+                     Hash Key: vector_region."?column?"
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region."?column?"
+                           ->  Seq Scan on bfv_aggregate.tx
+                                 Output: tx.c1, tx.c1
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(15 rows)
 
 SELECT MIN(tx.c1) FROM tx GROUP BY (tx.c1)::VARCHAR;
   min  
@@ -1863,30 +1881,36 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 insert into ex1 select i,i,i from generate_series(1, 10) i;
 insert into ex2 select i,i,i from generate_series(1, 10) i;
 explain (verbose on, costs off) select ex2.b/2, sum(ex1.a) from ex1, (select a, coalesce(b, 1) b from ex2) ex2 where ex1.a = ex2.a group by ex2.b/2;
-                             QUERY PLAN                              
----------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((COALESCE(ex2.b, 1)) / 2)), (sum(ex1.a))
-   ->  GroupAggregate
-         Output: (((COALESCE(ex2.b, 1)) / 2)), sum(ex1.a)
-         Group Key: (((COALESCE(ex2.b, 1)) / 2))
-         ->  Sort
-               Output: ex1.a, (((COALESCE(ex2.b, 1)) / 2))
-               Sort Key: (((COALESCE(ex2.b, 1)) / 2))
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ex1.a, (((COALESCE(ex2.b, 1)) / 2))
-                     Hash Key: (((COALESCE(ex2.b, 1)) / 2))
-                     ->  Hash Join
-                           Output: ex1.a, ((COALESCE(ex2.b, 1)) / 2)
-                           Hash Cond: (ex2.a = ex1.a)
-                           ->  Seq Scan on bfv_aggregate.ex2
-                                 Output: COALESCE(ex2.b, 1), ex2.a
-                           ->  Hash
-                                 Output: ex1.a
-                                 ->  Seq Scan on bfv_aggregate.ex1
-                                       Output: ex1.a
+   Output: vector_region_2."?column?", (sum(vector_region_2.a))
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region_2."?column?", (sum(vector_region_2.a))
+         ->  GroupAggregate
+               Output: ((vector_region.b / 2)), sum(vector_region_1.a)
+               Group Key: ((vector_region.b / 2))
+               ->  Sort
+                     Output: vector_region_1.a, ((vector_region.b / 2))
+                     Sort Key: ((vector_region.b / 2))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: vector_region_1.a, ((vector_region.b / 2))
+                           Hash Key: ((vector_region.b / 2))
+                           ->  Hash Join
+                                 Output: vector_region_1.a, (vector_region.b / 2)
+                                 Hash Cond: (vector_region.a = vector_region_1.a)
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.b, vector_region.a
+                                       ->  Seq Scan on bfv_aggregate.ex2
+                                             Output: COALESCE(ex2.b, 1), ex2.a
+                                 ->  Hash
+                                       Output: vector_region_1.a
+                                       ->  Custom Scan (VectorRegion)
+                                             Output: vector_region_1.a
+                                             ->  Seq Scan on bfv_aggregate.ex1
+                                                   Output: ex1.a
  Optimizer: GPORCA
-(21 rows)
+(27 rows)
 
 select ex2.b/2, sum(ex1.a) from ex1, (select a, coalesce(b, 1) b from ex2) ex2 where ex1.a = ex2.a group by ex2.b/2;
  ?column? | sum 
@@ -1900,33 +1924,37 @@ select ex2.b/2, sum(ex1.a) from ex1, (select a, coalesce(b, 1) b from ex2) ex2 w
 (6 rows)
 
 explain (verbose on, costs off) SELECT b/2, sum(b) * (b/2) FROM ex1  GROUP BY b/2;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((b / 2)), ((sum(b) * ((b / 2))))
-   ->  GroupAggregate
-         Output: ((b / 2)), (sum(b) * ((b / 2)))
-         Group Key: ((ex1.b / 2))
-         ->  Sort
-               Output: b, ((b / 2))
-               Sort Key: ((ex1.b / 2))
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: b, ((b / 2))
-                     Hash Key: ((b / 2))
-                     ->  Seq Scan on bfv_aggregate.ex1
-                           Output: b, (b / 2)
+   Output: vector_region_1."?column?", vector_region_1."?column?_1"
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region_1."?column?", vector_region_1."?column?_1"
+         ->  GroupAggregate
+               Output: vector_region."?column?", (sum(vector_region.b) * vector_region."?column?")
+               Group Key: vector_region."?column?"
+               ->  Sort
+                     Output: vector_region.b, vector_region."?column?"
+                     Sort Key: vector_region."?column?"
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: vector_region.b, vector_region."?column?"
+                           Hash Key: vector_region."?column?"
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region.b, vector_region."?column?"
+                                 ->  Seq Scan on bfv_aggregate.ex1
+                                       Output: ex1.b, (ex1.b / 2)
  Optimizer: GPORCA
-(14 rows)
+(18 rows)
 
 SELECT b/2, sum(b) * (b/2) FROM ex1  GROUP BY b/2;
  ?column? | ?column? 
 ----------+----------
-        2 |       18
-        3 |       39
-        4 |       68
         0 |        0
         1 |        5
         5 |       50
+        2 |       18
+        3 |       39
+        4 |       68
 (6 rows)
 
 -- ORCA should pick singlestage-agg plan when multistage-agg guc is true
@@ -1935,84 +1963,93 @@ set optimizer_force_multistage_agg to on;
 create table t1_replicated(a int, b int, c float, d float) distributed replicated;
 create table t2_replicated(a int, b int) distributed replicated;
 explain select distinct b from t1_replicated;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=4)
-   ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=4)
-         Group Key: b
-         ->  Sort  (cost=0.00..431.00 rows=3 width=4)
-               Sort Key: b
-               ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
-
-explain select sum(a), avg(b) from t1_replicated;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..431.00 rows=1 width=16)
-   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=16)
-         ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=16)
-               ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(5 rows)
-
-explain select count(distinct b)  from t1_replicated group by a;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=8)
-   ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=8)
-         Group Key: a
-         ->  Sort  (cost=0.00..431.00 rows=3 width=8)
-               Sort Key: a
-               ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
-
-explain select a, sum(mc) from (select a, b, max(c) mc from t1_replicated group by a,b) t group by a;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=12)
-   ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=12)
-         Group Key: a
-         ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=12)
-               Group Key: a, b
-               ->  Sort  (cost=0.00..431.00 rows=3 width=16)
-                     Sort Key: a, b
-                     ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=16)
- Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
-
-explain SELECT t1.a, sum(c) from t1_replicated as t1 join t2_replicated as t2 on t1.a = t2.a group by t1.a;
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..862.00 rows=1 width=12)
-   ->  HashAggregate  (cost=0.00..862.00 rows=3 width=12)
-         Group Key: t1.a
-         ->  Hash Join  (cost=0.00..862.00 rows=3 width=12)
-               Hash Cond: (t1.a = t2.a)
-               ->  Seq Scan on t1_replicated t1  (cost=0.00..431.00 rows=3 width=12)
-               ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-                     ->  Seq Scan on t2_replicated t2  (cost=0.00..431.00 rows=3 width=4)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=4)
+               Group Key: t1_replicated.b
+               ->  Sort  (cost=0.00..431.00 rows=3 width=4)
+                     Sort Key: t1_replicated.b
+                     ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(8 rows)
+
+explain select sum(a), avg(b) from t1_replicated;
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..431.00 rows=1 width=16)
+   ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=16)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=16)
+               ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=16)
+                     ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(6 rows)
+
+explain select count(distinct b)  from t1_replicated group by a;
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=8)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=8)
+               Group Key: t1_replicated.a
+               ->  Sort  (cost=0.00..431.00 rows=3 width=8)
+                     Sort Key: t1_replicated.a
+                     ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(8 rows)
+
+explain select a, sum(mc) from (select a, b, max(c) mc from t1_replicated group by a,b) t group by a;
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=12)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=12)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=12)
+               Group Key: vector_region.mc
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=12)
+                     ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=12)
+                           Group Key: t1_replicated.a, t1_replicated.b
+                           ->  Sort  (cost=0.00..431.00 rows=3 width=16)
+                                 Sort Key: t1_replicated.a, t1_replicated.b
+                                 ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=16)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(11 rows)
+
+explain SELECT t1.a, sum(c) from t1_replicated as t1 join t2_replicated as t2 on t1.a = t2.a group by t1.a;
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..862.00 rows=1 width=12)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=3 width=12)
+         ->  HashAggregate  (cost=0.00..862.00 rows=3 width=12)
+               Group Key: t1.a
+               ->  Hash Join  (cost=0.00..862.00 rows=3 width=12)
+                     Hash Cond: (t1.a = vector_region.a)
+                     ->  Seq Scan on t1_replicated t1  (cost=0.00..431.00 rows=3 width=12)
+                     ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                 ->  Seq Scan on t2_replicated t2  (cost=0.00..431.00 rows=3 width=4)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(11 rows)
 
 explain select count(a) from t1_replicated where c < (select sum(b) from t2_replicated);
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate  (cost=0.00..1324032.42 rows=1 width=8)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.42 rows=1 width=8)
          ->  Partial Aggregate  (cost=0.00..1324032.42 rows=1 width=8)
-               ->  Nested Loop  (cost=0.00..1324032.42 rows=1 width=4)
-                     Join Filter: (t1_replicated.c < ((sum(t2_replicated.b)))::double precision)
-                     ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=8)
-                                 ->  Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8)
-                                       ->  Gather Motion 1:1  (slice3; segments: 1)  (cost=0.00..431.00 rows=1 width=8)
-                                             ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=8)
-                                                   ->  Seq Scan on t2_replicated  (cost=0.00..431.00 rows=3 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.42 rows=1 width=4)
+                     ->  Nested Loop  (cost=0.00..1324032.42 rows=1 width=4)
+                           Join Filter: (t1_replicated.c < ((sum(vector_region.b)))::double precision)
+                           ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
+                                 ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=8)
+                                       ->  Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8)
+                                             ->  Gather Motion 1:1  (slice3; segments: 1)  (cost=0.00..431.00 rows=1 width=8)
+                                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=8)
+                                                         ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=8)
+                                                               ->  Seq Scan on t2_replicated  (cost=0.00..431.00 rows=3 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+(15 rows)
 
 explain SELECT DISTINCT g%10 FROM generate_series(0, 100) g;
                                  QUERY PLAN                                  
@@ -2050,18 +2087,19 @@ insert into t select 1, i, i from generate_series(1, 10)i;
 insert into t select 1, i, i from generate_series(1, 10)i;
 analyze t;
 explain (costs off) select count(distinct(b)), gp_segment_id from t group by gp_segment_id;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: gp_segment_id
-         ->  Sort
-               Sort Key: gp_segment_id
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: gp_segment_id
-                     ->  Seq Scan on t
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t.gp_segment_id
+               ->  Sort
+                     Sort Key: t.gp_segment_id
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: t.gp_segment_id
+                           ->  Seq Scan on t
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 select count(distinct(b)), gp_segment_id from t group by gp_segment_id;
  count | gp_segment_id 
@@ -2090,77 +2128,84 @@ explain (costs off) select * from t1 group by a, b, c;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
  Optimizer: Pivotal Optimizer (GPORCA)
-(3 rows)
+(4 rows)
 
 explain (costs off) select * from t2 group by a, b, c;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t2
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t2.a, t2.b, t2.c
+               ->  Sort
+                     Sort Key: t2.a, t2.b, t2.c
+                     ->  Seq Scan on t2
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from t3 group by a, b, c;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t3
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t3.a, t3.b, t3.c
+               ->  Sort
+                     Sort Key: t3.a, t3.b, t3.c
+                     ->  Seq Scan on t3
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from t4 group by a, b, c;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t4
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t4
  Optimizer: Pivotal Optimizer (GPORCA)
-(3 rows)
+(4 rows)
 
 explain (costs off) select * from t5 group by a, b, c;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t5
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t5.a, t5.b, t5.c
+               ->  Sort
+                     Sort Key: t5.a, t5.b, t5.c
+                     ->  Seq Scan on t5
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from t6 group by a, b, c;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t6
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t6.a, t6.b, t6.c
+               ->  Sort
+                     Sort Key: t6.a, t6.b, t6.c
+                     ->  Seq Scan on t6
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 explain (costs off) with cte1 as (select * from t3 group by a, b, c) select * from cte1;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t3
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t3.a, t3.b, t3.c
+               ->  Sort
+                     Sort Key: t3.a, t3.b, t3.c
+                     ->  Seq Scan on t3
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 begin;
 insert into t3 values (1, 1, 1), (1, 1, 1), (1, 2, 1), (1, 3, 1), (1, 2, 1);

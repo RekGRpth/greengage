@@ -45,7 +45,7 @@ select gp_inject_fault_infinite('inject_invalid_sock_for_checkDispatchResult', '
 (1 row)
 
 select count(*) from dispatch_tbl;
-WARNING:  Connection is broken, PQerrorMessage:inject invalid sock
+WARNING:  Connection (seg0 slice1 172.17.0.2:7002 pid=60216) is broken, PQerrorMessage:inject invalid sock
  count 
 -------
      3
@@ -68,7 +68,7 @@ select gp_inject_fault('DoCopyToFail', 'error', '', '', '',
 (1 row)
 
 copy dispatch_tbl to stdout;
-ERROR:  fault triggered, fault name:'DoCopyToFail' fault type:'error'
+ERROR:  fault triggered, fault name:'DoCopyToFail' fault type:'error'  (seg1 172.17.0.2:7003 pid=60217)
 --select gp_wait_until_triggered_fault('DoCopyToFail', 1, dbid)
 --  from gp_segment_configuration where content = 1 and role = 'p';
 select gp_inject_fault('DoCopyToFail', 'reset', dbid)
@@ -83,8 +83,8 @@ select * from dispatch_tbl;
  a 
 ---
  1
- 5
  2
+ 5
 (3 rows)
 
 drop table dispatch_tbl;
@@ -101,6 +101,8 @@ ALTER DATABASE "funny""db'with\\quotes" SET search_path="funny""schema'with\\quo
 -- set_config() used to have quoting problems as well when dispatching to
 -- segments.
 CREATE TABLE IF NOT EXISTS should_be_visible();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
+WARNING:  creating a table with no columns.
 CREATE OR REPLACE FUNCTION visible_to_segments(tbl oid)
     RETURNS SETOF boolean
     EXECUTE ON ALL SEGMENTS
@@ -146,8 +148,12 @@ CREATE SCHEMA "my schema";
 \c
 -- Create a table with the same name in both schemas, "my schema" and public.
 CREATE TABLE "my table" (t text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 't' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO "my table" VALUES ('myschema.mytable');
 CREATE TABLE public."my table" (t text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 't' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO public."my table" VALUES ('public.mytable');
 SELECT t as unquoted FROM "my table";
      unquoted     
@@ -172,6 +178,8 @@ DROP TABLE public."my table";
 -- Create another table with the same name. To make sure the DROP worked
 -- and dropped the correct table.
 CREATE TABLE "my table" (id integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 DROP TABLE "my table";
 -- test ALTER DATABASE SET FROM CURRENT
 SHOW search_path;
@@ -221,8 +229,11 @@ DROP DATABASE "dispatch test db";
 -- Test gp_max_plan_size limit
 set gp_max_plan_size='10 kB';
 create table dispatchtesttab(t text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 't' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select * from dispatchtesttab where t = repeat('x', 1024*11);
-ERROR:  Query plan size limit exceeded, current size: 11KB, max allowed size: 10KB
+ERROR:  Query plan size limit exceeded, current size: 12KB, max allowed size: 10KB
+HINT:  Size controlled by gp_max_plan_size
 --
 -- test QD will report failure if QE fails to send its motion_listener back
 -- during backend initialization
@@ -245,7 +256,7 @@ select gp_inject_fault('send_qe_details_init_backend', 'skip', 2);
 -- verify failure will be reported
 SELECT 1 FROM gp_dist_random('gp_id');
 ERROR:  failed to acquire resources on one or more segments
-DETAIL:  Internal error: No motion listener port (seg0 172.18.0.6:7002)
+DETAIL:  Internal error: No motion listener port (seg0 172.17.0.2:7002)
 -- reset fault injector
 select gp_inject_fault('send_qe_details_init_backend', 'reset', 2);
  gp_inject_fault 
@@ -267,9 +278,16 @@ drop table if exists dispatch_test_t3;
 NOTICE:  table "dispatch_test_t3" does not exist, skipping
 --end_ignore
 create table dispatch_test as select i as c1 from generate_series(1, 10) i;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 create table dispatch_test_t1 (c1 int, c2 int, c3 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table dispatch_test_t2 (c1 int, c2 int, c3 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table dispatch_test_t3 (c1 int, c2 int, c3 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dispatch_test_t1 values (1,1,2);
 insert into dispatch_test_t2 values (2,1,2);
 insert into dispatch_test_t3 values (3,1,2);
@@ -433,7 +451,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments: fault injector
 DETAIL:  FATAL:  fault triggered, fault name:'send_qe_details_init_backend' fault type:'error'
- (seg0 172.18.0.6:7002)
+ (seg0 172.17.0.2:7002)
 -- expect no resuable gang exist
 select * from hasGangsExist();
  hasgangsexist 
@@ -480,7 +498,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments: fault injector
 DETAIL:  FATAL:  fault triggered, fault name:'send_qe_details_init_backend' fault type:'error'
- (seg0 172.18.0.6:7002)
+ (seg0 172.17.0.2:7002)
 -- expect resuable gang exist
 select * from hasGangsExist();
  hasgangsexist 
@@ -523,7 +541,7 @@ select * from dispatch_test_t1, dispatch_test_t2, dispatch_test_t3
 where dispatch_test_t1.c2 = dispatch_test_t2.c2 and dispatch_test_t2.c3 = dispatch_test_t3.c3;
 ERROR:  failed to acquire resources on one or more segments
 DETAIL:  timeout expired
- (seg2 172.18.0.6:7004)
+ (seg2 172.17.0.2:7004)
 set gp_segment_connect_timeout to 0;
 select gp_inject_fault('process_startup_packet', 'resume', 2);
  gp_inject_fault 
@@ -609,8 +627,9 @@ SET gp_log_gang = 'debug';
 CREATE OR REPLACE FUNCTION udf_raise_info() RETURNS BOOL
 AS '@abs_builddir@/regress@DLSUFFIX@', 'gangRaiseInfo' LANGUAGE C;
 SELECT udf_raise_info() FROM gp_dist_random('gp_id') WHERE gp_segment_id = 0;
-INFO:  testing hook function MPPnoticeReceiver
+INFO:  testing hook function MPPnoticeReceiver  (seg0 slice1 172.17.0.2:7002 pid=60481)
 DETAIL:  this test aims at covering code paths not hit before
+HINT:  no special hint
  udf_raise_info 
 ----------------
  t
@@ -620,6 +639,7 @@ DETAIL:  this test aims at covering code paths not hit before
 -- Error out when dispatching DTX command to busy primary writer gang
 --
 CREATE TABLE dtx_dispatch_t AS SELECT i AS c1 FROM generate_series(1,10) i;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE or REPLACE FUNCTION dtx_dispatch_f(integer)
 RETURNS INTEGER
 AS
@@ -633,16 +653,20 @@ EXCEPTION
 END
 $$
 LANGUAGE plpgSQL READS SQL DATA;
+NOTICE:  specifying "READS SQL DATA" acts as no operation.
 SELECT dtx_dispatch_f(foo.c1) FROM (SELECT c1 FROM dtx_dispatch_t WHERE c1='1' limit 1) foo;
 ERROR:  query plan with multiple segworker groups is not supported
+HINT:  likely caused by a function that reads or modifies data in a distributed table
+CONTEXT:  PL/pgSQL function dtx_dispatch_f(integer) line 2 during statement block entry
 DROP FUNCTION dtx_dispatch_f(integer);
 DROP TABLE dtx_dispatch_t;
 -- Test interconnect is shut down under portal failure
 CREATE OR REPLACE FUNCTION numActiveMotionConns() RETURNS INT
 AS '@abs_builddir@/regress@DLSUFFIX@', 'numActiveMotionConns' LANGUAGE C;
 CREATE TABLE foo_test AS SELECT i AS c1 FROM generate_series(1, 10) i;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 SELECT c1/0 FROM foo_test WHERE c1 = 1;
-ERROR:  division by zero
+ERROR:  division by zero  (seg0 slice1 172.17.0.2:7002 pid=60481)
 SELECT numActiveMotionConns();
  numactivemotionconns 
 ----------------------
@@ -740,9 +764,13 @@ end;
 -- transaction is lost
 begin;
 create temp table disp_temp_test (c1 int, c2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into disp_temp_test values (1, 2);
 savepoint s1;
 create temp table disp_temp_test1 (c1 int, c2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into disp_temp_test1 values (1, 2);
 -- Let cleanupSegdb() return false and writer gang be destroyed
 select gp_inject_fault('cleanup_qe', 'skip', 1);
@@ -752,10 +780,10 @@ select gp_inject_fault('cleanup_qe', 'skip', 1);
 (1 row)
 
 select * from disp_temp_test1 where c1 / 0 = 9;
-ERROR:  division by zero
+ERROR:  division by zero  (seg1 slice1 172.17.0.2:7003 pid=60566)
 rollback to savepoint s1;
 WARNING:  writer gang of current global transaction is lost
-WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 1067)
+WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 839)
 ERROR:  Could not rollback to savepoint (ROLLBACK TO SAVEPOINT s1)
 rollback;
 -- session is reset, temp table is dropped.
@@ -791,7 +819,11 @@ select gp_inject_fault('fts_probe', 'reset', 1);
 -- the end of step2 will not affect the pre-allocated gangs of the main plan.
 --
 create table dispatch_foo (c1 int, c2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table dispatch_bar (c1 int, c2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create or replace function dispatch_foo_func()
 returns int
 as
@@ -811,6 +843,8 @@ $BODY$
 language plpgsql volatile;
 set gp_cached_segworkers_threshold to 1;
 select count(*) from dispatch_foo, dispatch_bar where exists (select dispatch_foo_func());
+NOTICE:  table "tmp1" does not exist, skipping
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
  count 
 -------
      0
@@ -823,6 +857,7 @@ reset gp_cached_segworkers_threshold;
 -- (for a query and its explain analyze)
 --
 drop table if exists double_fault;
+NOTICE:  table "double_fault" does not exist, skipping
 create table double_fault(a int) distributed by (a);
 insert into double_fault select generate_series(1, 10);
 create or replace function fault_exec_plan(explain_analyze bool default true) returns void as $_$
@@ -859,17 +894,22 @@ $_$ language plpgsql;
 -- Query raising 'executor_pre_tuple_processed' error
 select fault_exec_plan(false);
 ERROR:  'executor_pre_tuple_processed' fault triggered
+CONTEXT:  PL/pgSQL function fault_exec_plan(boolean) line 26 at RAISE
 -- Same query with explain analyze (should raise
 -- 'executor_pre_tuple_processed' not 'send_exec_stats')
 select fault_exec_plan(true);
 ERROR:  'executor_pre_tuple_processed' fault triggered
+CONTEXT:  PL/pgSQL function fault_exec_plan(boolean) line 26 at RAISE
 \c regression
 DROP DATABASE dispatch_test_db;
 -- issue: https://github.com/GreengageDB/greengage/issues/13393
 -- We should avoid a double free and resultant PANIC if the
 -- process of recycling the gang is interrupted by a signal
 CREATE EXTENSION if not exists gp_inject_fault;
+NOTICE:  extension "gp_inject_fault" already exists, skipping
 create table t13393(tc1 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'tc1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t13393 select generate_series(1,10000);
 analyze gp_segment_configuration;
 SELECT gp_inject_fault('cdbcomponent_recycle_idle_qe_error', 'interrupt', dbid, current_setting('gp_session_id')::int)
@@ -910,12 +950,14 @@ show gp_print_create_gang_time;
 
 -- create a new n-gang
 set gp_print_create_gang_time=on;
-INFO:  The shortest establish conn time: 3.34 ms, segindex: 2,
-       The longest  establish conn time: 3.44 ms, segindex: 1
+INFO:  The shortest establish conn time: 6.20 ms, segindex: 1,
+       The longest  establish conn time: 7.03 ms, segindex: 0
 set optimizer=off;
 INFO:  (Gang) is reused
 --gang reused
 create table t_create_gang_time(tc1 int,tc2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'tc1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INFO:  (Gang) is reused
 --1-gang reused
 select * from t_create_gang_time where tc1=1;
@@ -928,21 +970,23 @@ explain analyze select * from t_create_gang_time where tc1=1;
 INFO:  (Slice1) is reused
                                                        QUERY PLAN                                                        
 -------------------------------------------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.227..0.228 rows=0 loops=1)
-   ->  Seq Scan on t_create_gang_time  (cost=0.00..392.75 rows=29 width=8) (actual time=0.000..0.009 rows=0 loops=1)
-         Filter: (tc1 = 1)
- Planning Time: 0.194 ms
-   (slice0)    Executor memory: 36K bytes.
-   (slice1)    Executor memory: 36K bytes (seg1).
- Memory used:  128000kB
- Execution Time: 0.690 ms
-(9 rows)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.124..0.124 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..392.75 rows=29 width=8) (never executed)
+         ->  Seq Scan on t_create_gang_time  (cost=0.00..392.75 rows=29 width=8) (never executed)
+               Filter: (tc1 = 1)
+ Optimizer: Postgres-based planner
+ Planning Time: 0.061 ms
+   (slice0)    Executor memory: 127K bytes.
+   (slice1)    Executor memory: 124K bytes (seg1).
+ Memory used:  256000kB
+ Execution Time: 0.296 ms
+(10 rows)
 
 --n-gang reused and 1-gang is created.
 select * from t_create_gang_time t1, t_create_gang_time t2 where t1.tc1=2;
 INFO:  (Slice1) is reused
-INFO:  (Slice2) The shortest establish conn time: 3.10 ms, segindex: 0,
-                The longest  establish conn time: 3.10 ms, segindex: 0
+INFO:  (Slice2) The shortest establish conn time: 2.61 ms, segindex: 0,
+                The longest  establish conn time: 2.61 ms, segindex: 0
  tc1 | tc2 | tc1 | tc2 
 -----+-----+-----+-----
 (0 rows)
@@ -952,20 +996,23 @@ INFO:  (Slice1) is reused
 INFO:  (Slice2) is reused
                                                                    QUERY PLAN                                                                    
 -------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000130517.82 rows=7413210 width=16) (actual time=0.380..0.381 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000031675.02 rows=2471070 width=16) (actual time=0.000..0.072 rows=0 loops=1)
-         ->  Broadcast Motion 1:3  (slice2; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.000..0.065 rows=0 loops=1)
-               ->  Seq Scan on t_create_gang_time t1  (cost=0.00..392.75 rows=29 width=8) (actual time=0.000..0.009 rows=0 loops=1)
-                     Filter: (tc1 = 2)
-         ->  Materialize  (cost=0.00..464.50 rows=28700 width=8) (never executed)
-               ->  Seq Scan on t_create_gang_time t2  (cost=0.00..321.00 rows=28700 width=8) (never executed)
- Planning Time: 0.309 ms
-   (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
-   (slice2)    Executor memory: 37K bytes (seg0).
- Memory used:  128000kB
- Execution Time: 1.108 ms
-(14 rows)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000130517.82 rows=7413210 width=16) (actual time=0.263..0.264 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000031675.02 rows=2471070 width=16) (actual time=0.000..0.187 rows=0 loops=1)
+         ->  Broadcast Motion 1:3  (slice2; segments: 1)  (cost=0.00..393.90 rows=86 width=8) (actual time=0.000..0.186 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..392.75 rows=29 width=8) (never executed)
+                     ->  Seq Scan on t_create_gang_time t1  (cost=0.00..392.75 rows=29 width=8) (never executed)
+                           Filter: (tc1 = 2)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..464.50 rows=28700 width=8) (never executed)
+               ->  Materialize  (cost=0.00..464.50 rows=28700 width=8) (never executed)
+                     ->  Seq Scan on t_create_gang_time t2  (cost=0.00..321.00 rows=28700 width=8) (never executed)
+ Optimizer: Postgres-based planner
+ Planning Time: 0.089 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
+   (slice2)    Executor memory: 125K bytes (seg0).
+ Memory used:  256000kB
+ Execution Time: 0.498 ms
+(16 rows)
 
 reset gp_print_create_gang_time;
 reset optimizer;
@@ -991,6 +1038,8 @@ CREATE ROLE dispatch_test_user2 NOSUPERUSER;
 SET SESSION AUTHORIZATION dispatch_test_user2;
 -- Make sure the gang wasn't dropped by a silent error.
 CREATE TEMP TABLE gang_is_the_same();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
+WARNING:  creating a table with no columns.
 CREATE OR REPLACE FUNCTION show_on_segments(show_name text)
 RETURNS table (guc_name text, guc_setting text)
 EXECUTE ON ALL SEGMENTS AS $$
@@ -1009,16 +1058,16 @@ $$ LANGUAGE plpgsql;
 --start_ignore
 -- Set default values and reconnect.
 \!gpconfig -c log_min_messages -v 'warning'
-20261201:04:38:58:257798 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v warning'
+20261202:11:29:05:060699 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v warning'
 \!gpconfig -c constraint_exclusion -v 'on'
-20261201:04:38:58:257992 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-c constraint_exclusion -v on'
+20261202:11:29:06:060799 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-c constraint_exclusion -v on'
 \!gpstop -u
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Starting gpstop with args: -u
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Gathering information and validating the environment...
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.203.g5d008196fc6 build dev'
-20261201:04:38:59:258177 gpstop:cdw:gpadmin-[INFO]:-Signalling all postmaster processes to reload
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Starting gpstop with args: -u
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Gathering information and validating the environment...
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.296.g7b1cb7bdd0 build commit:7b1cb7bdd0f65d1474db9480574736cd7004fecb'
+20261202:11:29:06:060899 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Signalling all postmaster processes to reload
 --end_ignore
 -- PGC_SUSET, we don't have enough priveleges.
 RESET log_min_messages;
@@ -1055,16 +1104,16 @@ SELECT * from show_on_segments('constraint_exclusion');
 
 --start_ignore
 \!gpconfig -c log_min_messages -v 'warning' -m 'notice'
-20261201:04:39:00:258208 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v warning -m notice'
+20261202:11:29:08:060923 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v warning -m notice'
 \!gpconfig -c constraint_exclusion -v 'off' -m 'partition'
-20261201:04:39:01:258402 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-c constraint_exclusion -v off -m partition'
+20261202:11:29:09:061023 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-c constraint_exclusion -v off -m partition'
 \!gpstop -u
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Starting gpstop with args: -u
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Gathering information and validating the environment...
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.203.g5d008196fc6 build dev'
-20261201:04:39:01:258586 gpstop:cdw:gpadmin-[INFO]:-Signalling all postmaster processes to reload
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Starting gpstop with args: -u
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Gathering information and validating the environment...
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.296.g7b1cb7bdd0 build commit:7b1cb7bdd0f65d1474db9480574736cd7004fecb'
+20261202:11:29:09:061123 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Signalling all postmaster processes to reload
 --end_ignore
 -- Should be 'notice', synchronized with segments.
 SHOW log_min_messages;
@@ -1098,16 +1147,16 @@ SELECT * from show_on_segments('constraint_exclusion');
 
 --start_ignore
 \!gpconfig -r log_min_messages
-20261201:04:39:02:258623 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-r log_min_messages'
+20261202:11:29:10:061147 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-r log_min_messages'
 \!gpconfig -r constraint_exclusion
-20261201:04:39:03:258808 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-r constraint_exclusion'
+20261202:11:29:10:061247 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-r constraint_exclusion'
 \!gpstop -u
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Starting gpstop with args: -u
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Gathering information and validating the environment...
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.203.g5d008196fc6 build dev'
-20261201:04:39:03:258992 gpstop:cdw:gpadmin-[INFO]:-Signalling all postmaster processes to reload
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Starting gpstop with args: -u
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Gathering information and validating the environment...
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.296.g7b1cb7bdd0 build commit:7b1cb7bdd0f65d1474db9480574736cd7004fecb'
+20261202:11:29:10:061347 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Signalling all postmaster processes to reload
 --end_ignore
 -- After reset, QD and QE should hold the default value, 'warning'.
 SHOW log_min_messages;
@@ -1146,7 +1195,7 @@ SELECT FROM gang_is_the_same;
 -- Make sure that at least one parameter from synced list has been changed
 --start_ignore
 \!gpconfig -c log_min_messages -v 'info'
-20261201:04:39:04:259028 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v info'
+20261202:11:29:11:061371 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-c log_min_messages -v info'
 --end_ignore
 -- Don't fail silently if we encountered an error.
 SELECT gp_inject_fault('dispatch_set_command', 'error', dbid)
@@ -1158,19 +1207,20 @@ FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
 
 --start_ignore
 \!gpstop -u
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Starting gpstop with args: -u
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Gathering information and validating the environment...
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.203.g5d008196fc6 build dev'
-20261201:04:39:05:259222 gpstop:cdw:gpadmin-[INFO]:-Signalling all postmaster processes to reload
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Starting gpstop with args: -u
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Gathering information and validating the environment...
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.296.g7b1cb7bdd0 build commit:7b1cb7bdd0f65d1474db9480574736cd7004fecb'
+20261202:11:29:11:061471 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Signalling all postmaster processes to reload
 --end_ignore
 -- Table is gone after an error.
 DROP TABLE gang_is_the_same;
 WARNING:  fault triggered, fault name:'dispatch_set_command' fault type:'error'
-WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 1069)
+WARNING:  Any temporary tables for this session have been dropped because the gang was disconnected (session id = 841)
 ERROR:  failed to synchronize GUC settings across segments (postgres.c:1609)
 DETAIL:  Query aborted due to GUC synchronization failure
+HINT:  Check segment logs for more details
 SELECT gp_inject_fault('dispatch_set_command', 'reset', dbid)
 FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
  gp_inject_fault 
@@ -1180,14 +1230,14 @@ FROM gp_segment_configuration WHERE role = 'p' AND content = -1;
 
 --start_ignore
 \!gpconfig -r log_min_messages
-20261201:04:39:06:259249 gpconfig:cdw:gpadmin-[INFO]:-completed successfully with parameters '-r log_min_messages'
+20261202:11:29:12:061495 gpconfig:8d4a4b65b611:gpadmin-[INFO]:-completed successfully with parameters '-r log_min_messages'
 \!gpstop -u
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Starting gpstop with args: -u
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Gathering information and validating the environment...
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.203.g5d008196fc6 build dev'
-20261201:04:39:06:259434 gpstop:cdw:gpadmin-[INFO]:-Signalling all postmaster processes to reload
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Starting gpstop with args: -u
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Gathering information and validating the environment...
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Greengage Coordinator catalog information
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Obtaining Segment details from coordinator...
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Greengage Version: 'postgres (Greengage Database) 7.6.0+dev.296.g7b1cb7bdd0 build commit:7b1cb7bdd0f65d1474db9480574736cd7004fecb'
+20261202:11:29:12:061595 gpstop:8d4a4b65b611:gpadmin-[INFO]:-Signalling all postmaster processes to reload
 --end_ignore
 RESET SESSION AUTHORIZATION;
 DROP FUNCTION show_on_segments(show_name text);
