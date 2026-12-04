@@ -58,6 +58,14 @@ typedef struct VectorizeContext
 	 * executor end to end.
 	 */
 	bool		suppress_motion;
+	/*
+	 * Statement-wide count of hashed aggregates over a motion whose wide
+	 * group keys have no fast group table (see gp_vectorized_wide_agg_motion_max).
+	 * One such hop batches net-positive (its finalize is terminal, one
+	 * batch-to-wire round trip); two or more in one statement measured
+	 * 1.2-2x losses to the repeated round trips.
+	 */
+	int			wide_motion_aggs;
 } VectorizeContext;
 
 static Node *vectorize_mutator(Node *node, VectorizeContext *ctx);
@@ -115,17 +123,62 @@ plan_has_cross_slice_share_walker(Node *node, void *context)
 }
 
 static bool
+stmt_slice_runs_on_segments(PlannedStmt *stmt, int slice)
+{
+	PlanSlice  *planslice;
+
+	if (stmt->numSlices <= 0 || slice < 0 || slice >= stmt->numSlices)
+		return false;
+	planslice = &stmt->slices[slice];
+	return planslice->gangType == GANGTYPE_PRIMARY_READER ||
+		planslice->gangType == GANGTYPE_PRIMARY_WRITER ||
+		planslice->gangType == GANGTYPE_SINGLETON_READER;
+}
+
+static bool
 slice_runs_on_segments(VectorizeContext *ctx)
 {
-	PlanSlice  *slice;
+	return stmt_slice_runs_on_segments(ctx->stmt, ctx->slice);
+}
 
-	if (ctx->stmt->numSlices <= 0 || ctx->slice < 0 ||
-		ctx->slice >= ctx->stmt->numSlices)
+/*
+ * Count the wide-key hashed aggregates sitting directly on a motion of a
+ * segment slice.  A single one batched net-positive in every shape the
+ * re-measure caught; the losses all carried two or more of these hops
+ * (query04/query11/query67), where every extra hop is another batch-to-wire
+ * round trip between row-shaped group tables.
+ */
+typedef struct WideAggCountContext
+{
+	plan_tree_base_prefix base; /* required prefix for plan_tree_walker */
+	PlannedStmt *stmt;
+	int			slice;
+	int			count;
+} WideAggCountContext;
+
+static bool
+count_wide_agg_over_motion_walker(Node *node, void *context)
+{
+	WideAggCountContext *cctx = (WideAggCountContext *) context;
+
+	if (node == NULL)
 		return false;
-	slice = &ctx->stmt->slices[ctx->slice];
-	return slice->gangType == GANGTYPE_PRIMARY_READER ||
-		slice->gangType == GANGTYPE_PRIMARY_WRITER ||
-		slice->gangType == GANGTYPE_SINGLETON_READER;
+	if (IsA(node, Motion))
+	{
+		int			saved_slice = cctx->slice;
+		bool		result;
+
+		cctx->slice = ((Motion *) node)->motionID;
+		result = plan_tree_walker(node, count_wide_agg_over_motion_walker, cctx, true);
+		cctx->slice = saved_slice;
+		return result;
+	}
+	if (IsA(node, Agg) && ((Agg *) node)->aggstrategy == AGG_HASHED &&
+		outerPlan(node) != NULL && IsA(outerPlan(node), Motion) &&
+		VectorAggWideGroupKeys((Agg *) node) &&
+		stmt_slice_runs_on_segments(cctx->stmt, cctx->slice))
+		cctx->count++;
+	return plan_tree_walker(node, count_wide_agg_over_motion_walker, cctx, true);
 }
 
 /*
@@ -1220,8 +1273,14 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		else if (IsA(outerPlan(node), Motion) &&
 				 ((Agg *) node)->aggstrategy == AGG_HASHED &&
 				 VectorAggWideGroupKeys((Agg *) node))
-			why = "the hashed aggregate over a motion has no fast group "
-				  "table for its keys";
+		{
+			if (gp_vectorized_wide_agg_motion_max > 0 &&
+				ctx->wide_motion_aggs > gp_vectorized_wide_agg_motion_max)
+				why = psprintf("the hashed aggregate over a motion has no fast "
+							   "group table for its keys (%d of them in the "
+							   "statement)",
+							   ctx->wide_motion_aggs);
+		}
 		else if (IsA(outerPlan(node), Append) &&
 				 !is_simple_append(ctx, (Append *) outerPlan(node)))
 			why = "the append below the aggregate is not simple";
@@ -1300,6 +1359,24 @@ VectorizePlan(PlannedStmt *stmt)
 	ctx.next_plan_node_id = 1;
 	max_plan_node_id_walker((Node *) stmt->planTree, &ctx);
 
+	/*
+	 * The wide-agg-over-motion gate needs the statement-wide count before
+	 * the mutator runs: counting walks the original plan, while the gate
+	 * fires during the walk below.
+	 */
+	{
+		WideAggCountContext cctx;
+		ListCell   *lc;
+
+		memset(&cctx, 0, sizeof(cctx));
+		exec_init_plan_tree_base(&cctx.base, stmt);
+		cctx.stmt = stmt;
+		count_wide_agg_over_motion_walker((Node *) stmt->planTree, &cctx);
+		foreach(lc, stmt->subplans)
+			count_wide_agg_over_motion_walker(lfirst(lc), &cctx);
+		ctx.wide_motion_aggs = cctx.count;
+	}
+
 	/* cross-slice shares deadlock under the region pull order */
 	{
 		CrossSliceShareContext sharectx;
@@ -1308,7 +1385,13 @@ VectorizePlan(PlannedStmt *stmt)
 		exec_init_plan_tree_base(&sharectx.base, stmt);
 		plan_has_cross_slice_share_walker((Node *) stmt->planTree, &sharectx);
 		if (sharectx.has_cross_slice_share)
+		{
+			if (gp_vectorized_explain_decisions)
+				elog(DEBUG1, "vectorized execution: statement: declined whole "
+					 "statement: a cross-slice share input scan deadlocks under "
+					 "the region pull order");
 			return stmt;
+		}
 	}
 
 	/*
