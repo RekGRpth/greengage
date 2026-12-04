@@ -929,6 +929,14 @@ VectorAggWideGroupKeys(Agg *agg)
 	 * row executor consistently (query11's seven text keys, query67's
 	 * rollup levels), while single-text-key shapes measured par and
 	 * stayed net-positive vectorized (query06).
+	 *
+	 * Whether such a wide-key aggregate over a motion may still be
+	 * batched is decided by the statement-wide count of these nodes
+	 * (see gp_vectorized_wide_agg_motion_max in vectorize.c): a single
+	 * finalize hop measured net-positive vectorized (q01's two char(1)
+	 * keys, TPC-DS query21/query98 item-key rollups), while two or more
+	 * batch-to-wire round trips in one statement measured 1.2-2x losses
+	 * (query04/query11/query67 in both planners).
 	 */
 	return slow >= 2;
 }

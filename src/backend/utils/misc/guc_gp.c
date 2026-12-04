@@ -260,6 +260,7 @@ int			gp_vectorized_min_rows = 10000;
 double		gp_vectorized_cost_op_factor = 0.25;
 double		gp_vectorized_cost_margin = 0.25;
 double		gp_vectorized_chain_max_growth = 0.0;
+int			gp_vectorized_wide_agg_motion_max = 1;
 bool		gp_vectorized_explain_decisions = false;
 
 /* Optimizer related gucs */
@@ -4433,6 +4434,17 @@ struct config_int ConfigureNamesInt_gp[] =
 		NULL, NULL, NULL
 	},
 #endif
+
+	{
+		{"gp_vectorized_wide_agg_motion_max", PGC_USERSET, DEVELOPER_OPTIONS,
+			gettext_noop("Declines a hashed aggregate over a motion whose wide group keys have no fast group table when the statement contains more than this many such aggregates; zero disables the gate."),
+			NULL,
+			GUC_NOT_IN_SAMPLE
+		},
+		&gp_vectorized_wide_agg_motion_max,
+		1, 0, 64,
+		NULL, NULL, NULL
+	},
 
 	/* End-of-list marker */
 	{

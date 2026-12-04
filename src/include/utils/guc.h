@@ -419,6 +419,7 @@ extern int	gp_vectorized_min_rows;
 extern double gp_vectorized_cost_op_factor;
 extern double gp_vectorized_cost_margin;
 extern double gp_vectorized_chain_max_growth;
+extern int	gp_vectorized_wide_agg_motion_max;
 extern bool gp_vectorized_explain_decisions;
 
 /* Optimizer related gucs */
