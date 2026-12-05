@@ -757,6 +757,10 @@ ExecSquelchNode(PlanState *node)
 			ExecSquelchProjectSetNode((ProjectSetState *) node);
 			break;
 
+		case T_CustomScanState:
+			ExecSquelchCustomScan((CustomScanState *) node);
+			break;
+
 			/*
 			 * Node types that need no special handling, just recurse to
 			 * children.
@@ -812,16 +816,6 @@ ExecSquelchNode(PlanState *node)
 			 */
 			ExecShutdownForeignScan((ForeignScanState *) node);
 			break;
-		case T_CustomScanState:
-			{
-				CustomScanState *css = (CustomScanState *) node;
-				ListCell   *cell;
-
-				ExecShutdownCustomScan(css);
-				foreach(cell, css->custom_ps)
-					ExecSquelchNode((PlanState *) lfirst(cell));
-				break;
-			}
 		case T_DynamicForeignScanState:
 			/* TODO: Add logic to shutdown the dynamic foreign scan for cases of parallel
 			 * execution (currently unsupported in Orca)

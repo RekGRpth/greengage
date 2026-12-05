@@ -1021,7 +1021,10 @@ make_region(VectorizeContext *ctx, Plan *root)
 	 * Carry the replaced node's blocking/memory-intensive classification
 	 * onto the wrapper, mirroring IsAggBlockingOperator/IsAggMemoryIntensive
 	 * in memquota.c, so the memory quota walkers see the same shape they
-	 * would without vectorization.
+	 * would without vectorization.  CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN
+	 * holds the blocking case (the region takes its memory while the
+	 * operators under it run, as a Hash does beside its outer side);
+	 * CUSTOMPATH_GP_MEMORY_INTENSIVE alone is the in-turn case.
 	 */
 	if (IsA(root, Agg))
 	{
@@ -1029,15 +1032,15 @@ make_region(VectorizeContext *ctx, Plan *root)
 
 		if (agg->aggstrategy == AGG_PLAIN ||
 			(agg->aggstrategy == AGG_HASHED && !agg->streaming))
-			cs->flags |= CUSTOMSCAN_GP_BLOCKING;
-		if (agg->aggstrategy == AGG_HASHED || agg->aggstrategy == AGG_MIXED ||
-			vectorize_has_ordered_aggs((Node *) agg->plan.targetlist) ||
-			vectorize_has_ordered_aggs((Node *) agg->plan.qual))
-			cs->flags |= CUSTOMSCAN_GP_MEMORY_INTENSIVE;
+			cs->flags |= CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN;
+		else if (agg->aggstrategy == AGG_HASHED || agg->aggstrategy == AGG_MIXED ||
+				 vectorize_has_ordered_aggs((Node *) agg->plan.targetlist) ||
+				 vectorize_has_ordered_aggs((Node *) agg->plan.qual))
+			cs->flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE;
 	}
 	else if (IsA(root, HashJoin) || IsA(root, Sort) || IsA(root, Unique) ||
 			 IsA(root, MergeJoin) || IsA(root, Material))
-		cs->flags |= CUSTOMSCAN_GP_MEMORY_INTENSIVE | CUSTOMSCAN_GP_BLOCKING;
+		cs->flags |= CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN;
 
 	ctx->wrapped++;
 	return (Plan *) cs;
