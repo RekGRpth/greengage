@@ -63,7 +63,6 @@ static bool PolicyAutoPrelimWalker(Node *node, PolicyAutoContext *context);
 static bool	PolicyAutoAssignWalker(Node *node, PolicyAutoContext *context);
 static bool IsAggMemoryIntensive(Agg *agg);
 static bool IsMemoryIntensiveOperator(Node *node, PlannedStmt *stmt);
-static inline bool CustomScanMemoryOverlapsChildren(Node *node);
 
 struct OperatorGroupNode;
 
@@ -205,9 +204,6 @@ IsBlockingOperator(Node *node)
 
 		case T_Material:
 			return IsMaterialBlockingOperator((Material *)node);
-
-		case T_CustomScan:
-			return CustomScanMemoryOverlapsChildren(node);
 
 		case T_Agg:
 			return IsAggBlockingOperator((Agg *)node);
