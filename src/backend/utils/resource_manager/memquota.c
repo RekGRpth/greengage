@@ -205,6 +205,9 @@ IsBlockingOperator(Node *node)
 		case T_Material:
 			return IsMaterialBlockingOperator((Material *)node);
 
+		case T_CustomScan:
+			return (((CustomScan *) node)->flags & CUSTOMPATH_GP_BLOCKING) != 0;
+
 		case T_Agg:
 			return IsAggBlockingOperator((Agg *)node);
 

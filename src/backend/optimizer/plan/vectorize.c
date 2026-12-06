@@ -1032,7 +1032,8 @@ make_region(VectorizeContext *ctx, Plan *root)
 
 		if (agg->aggstrategy == AGG_PLAIN ||
 			(agg->aggstrategy == AGG_HASHED && !agg->streaming))
-			cs->flags |= CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN;
+			cs->flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE |
+					 CUSTOMPATH_GP_BLOCKING;
 		else if (agg->aggstrategy == AGG_HASHED || agg->aggstrategy == AGG_MIXED ||
 				 vectorize_has_ordered_aggs((Node *) agg->plan.targetlist) ||
 				 vectorize_has_ordered_aggs((Node *) agg->plan.qual))
@@ -1040,7 +1041,8 @@ make_region(VectorizeContext *ctx, Plan *root)
 	}
 	else if (IsA(root, HashJoin) || IsA(root, Sort) || IsA(root, Unique) ||
 			 IsA(root, MergeJoin) || IsA(root, Material))
-		cs->flags |= CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN;
+		cs->flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE |
+				 CUSTOMPATH_GP_BLOCKING;
 
 	ctx->wrapped++;
 	return (Plan *) cs;
