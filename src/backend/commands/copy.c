@@ -6561,12 +6561,18 @@ CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
 		 * loop's flag, not the recomputed one: the loop skips the
 		 * delimiter after the last processed field, so for a line like
 		 * "1," the recomputed flag is false while the QE is still owed
-		 * the empty field after that delimiter.  A zero-field QD
-		 * (replicated tables) never ran the loop and forwards the whole
-		 * line: the residual exists whenever the line is non-empty.
+		 * the empty field after that delimiter.
+		 *
+		 * A zero-field QD (replicated tables) never ran the loop and
+		 * forwards the whole line.  The regular split reaches its stop
+		 * test before it looks at the line, so it flags the residual
+		 * for an empty line too: that line is one empty field, which
+		 * the QE converts (to NULL, or to the input error of its type).
+		 * Gating the flag on a non-empty line here made the QE read zero
+		 * fields instead and report a missing column.
 		 */
 		cstate->stopped_processing_at_delim =
-			(stop_processing_at_field == 0) ? (p < line_end) :
+			(stop_processing_at_field == 0) ? true :
 			loop_had_delim;
 		cstate->line_buf.cursor = p - cstate->line_buf.data;
 	}
