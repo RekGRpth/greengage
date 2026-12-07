@@ -17,7 +17,9 @@
 #include "access/tableam.h"
 #include "access/tupdesc.h"
 #include "cdb/cdbaocsam.h"
+#include "cdb/cdbllize.h"
 #include "executor/executor.h"
+#include "optimizer/walkers.h"
 #include "executor/execPartition.h"
 #include "executor/nodeAppend.h"
 #include "executor/nodeCustom.h"
@@ -275,6 +277,82 @@ packed_i32_targetlist(List *targetlist)
 		if (!VectorExprPackedI32IsSupported(((TargetEntry *) lfirst(lc))->expr))
 			return false;
 	return true;
+}
+
+/*
+ * The eager-free assignment walks through the wrapper and splits the
+ * subtree's budget across the extra operator-group layer the wrapper
+ * introduces, so a swallowed Hash can be granted a fraction of what the
+ * same Hash gets in the row plan, and the batch join starts
+ * multi-batching where the row join does not.  The region is the group
+ * the resource manager actually pinned: hand the statement grant to the
+ * subtree's blocking operators, divided among those that hold memory at
+ * the same time.  The hash machinery starts optimistic and grows
+ * batches on demand, so the raised ceiling only prevents premature
+ * spilling; GPDB's runaway machinery still polices real overuse.
+ */
+typedef struct RegionMemoryBumpContext
+{
+	/* Required prefix for plan_tree_walker: resolves SubPlan references
+	 * without descending into their plans (recurse flag false below). */
+	plan_tree_base_prefix base;
+	uint64		shareKB;
+	int			nblocking;
+} RegionMemoryBumpContext;
+
+static bool
+VectorRegionCountBlockingWalker(Node *node, void *context)
+{
+	RegionMemoryBumpContext *ctx = (RegionMemoryBumpContext *) context;
+
+	if (node == NULL)
+		return false;
+	if (is_plan_node(node))
+	{
+		switch (nodeTag(node))
+		{
+			case T_Hash:
+			case T_Sort:
+			case T_Agg:
+			case T_WindowAgg:
+			case T_Material:
+				ctx->nblocking++;
+				break;
+			default:
+				break;
+		}
+	}
+	return plan_tree_walker(node, VectorRegionCountBlockingWalker, context,
+							false);
+}
+
+static bool
+VectorRegionBumpMemoryWalker(Node *node, void *context)
+{
+	RegionMemoryBumpContext *ctx = (RegionMemoryBumpContext *) context;
+
+	if (node == NULL)
+		return false;
+	if (is_plan_node(node))
+	{
+		Plan	   *planNode = (Plan *) node;
+
+		switch (nodeTag(node))
+		{
+			case T_Hash:
+			case T_Sort:
+			case T_Agg:
+			case T_WindowAgg:
+			case T_Material:
+				if (ctx->shareKB > planNode->operatorMemKB)
+					planNode->operatorMemKB = ctx->shareKB;
+				break;
+			default:
+				break;
+		}
+	}
+	return plan_tree_walker(node, VectorRegionBumpMemoryWalker, context,
+							false);
 }
 
 static void
@@ -988,6 +1066,24 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			 * runs the standard aggregate executor row-wise (see
 			 * VectorRegionExec and VectorRegionAggOutputBatch).
 			 */
+		{
+			uint64		grantKB = estate->es_plannedstmt != NULL &&
+				estate->es_plannedstmt->query_mem > 0 ?
+				estate->es_plannedstmt->query_mem / 1024 : 0;
+
+			if (grantKB > 0)
+			{
+				RegionMemoryBumpContext ctx;
+
+				exec_init_plan_tree_base(&ctx.base, estate->es_plannedstmt);
+				ctx.nblocking = 0;
+				VectorRegionCountBlockingWalker(
+					(Node *) linitial(cscan->custom_plans), &ctx);
+				ctx.shareKB = grantKB / Max(1, ctx.nblocking);
+				VectorRegionBumpMemoryWalker(
+					(Node *) linitial(cscan->custom_plans), &ctx);
+			}
+		}
 			state->vagg = VectorAggCreate(estate->es_query_cxt, state->agg,
 										  VectorRegionInputBatch(state));
 		}
