@@ -1243,7 +1243,6 @@ SELECT min(n), max(n) FROM vector_numeric_test;
 SELECT n, n + 1, n - 1, n * 3, n + n, n * n FROM vector_numeric_test;
    n   | ?column? | ?column? | ?column? | ?column? | ?column? 
 -------+----------+----------+----------+----------+----------
- -1.20 |    -0.20 |    -2.20 |    -3.60 |    -2.40 |   1.4400
    2.5 |      3.5 |      1.5 |      7.5 |      5.0 |     6.25
    NaN |      NaN |      NaN |      NaN |      NaN |      NaN
      0 |        1 |       -1 |        0 |        0 |        0
@@ -1251,6 +1250,7 @@ SELECT n, n + 1, n - 1, n * 3, n + n, n * n FROM vector_numeric_test;
  1.200 |    2.200 |    0.200 |    3.600 |    2.400 | 1.440000
    NaN |      NaN |      NaN |      NaN |      NaN |      NaN
        |          |          |          |          |         
+ -1.20 |    -0.20 |    -2.20 |    -3.60 |    -2.40 |   1.4400
 (8 rows)
 
 SELECT sum(b) FROM vector_arithmetic_test WHERE id = 4;
@@ -5788,7 +5788,7 @@ GROUP BY 1, 2 ORDER BY 3, 1;
 -- is what matters.
 SELECT DISTINCT errmsg FROM gp_read_error_log('vector_copy_blank_i') ORDER BY 1;
                        errmsg                        
-------------
+-----------------------------------------------------
  invalid input syntax for type integer: "", column a
 (1 row)
 
@@ -6022,3 +6022,408 @@ RESET statement_timeout;
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_projgen;
+-- ---- Vectorized WindowAgg: cumulative frames and ranking functions ----
+-- The streaming window driver covers rank/dense_rank/row_number and plain
+-- aggregates over cumulative UNBOUNDED PRECEDING .. CURRENT ROW frames
+-- (ROWS explicit or the default RANGE).  Every output below is stable
+-- under row order inside peer groups: either aggregated per group, or
+-- computed over an ORDER BY whose keys are unique.
+DROP TABLE IF EXISTS vector_window_t;
+CREATE TABLE vector_window_t
+(id int4, g int4, o int4, v numeric(10,2), t text)
+DISTRIBUTED BY (id);
+INSERT INTO vector_window_t
+SELECT g, g % 7, g % 23,
+       CASE WHEN g % 9 = 0 THEN NULL ELSE (g % 100)::numeric END,
+       CASE WHEN g % 5 = 0 THEN NULL ELSE 't' || (g % 3) END
+FROM generate_series(1, 6000) AS g;
+-- a NULL partition-key group and NULL values
+INSERT INTO vector_window_t
+SELECT 10000 + g, NULL, g % 11, NULL, 'z' FROM generate_series(1, 40) AS g;
+-- an oversized peer group: one (g,o) with more rows than a batch holds
+INSERT INTO vector_window_t
+SELECT 20000 + g, 1, 1, (g % 50)::numeric, 'big' FROM generate_series(1, 4200) AS g;
+ANALYZE vector_window_t;
+SET gp_vectorized_execution = force;
+-- ranking family over unique keys: deterministic per row
+SELECT id, g, o,
+       rank() OVER (PARTITION BY g ORDER BY o, id) r,
+       dense_rank() OVER (PARTITION BY g ORDER BY o, id) dr,
+       row_number() OVER (PARTITION BY g ORDER BY o, id) rn
+FROM vector_window_t WHERE g = 3 AND o < 4 ORDER BY id;
+  id  | g | o |  r  | dr  | rn  
+------+---+---+-----+-----+-----
+    3 | 3 | 3 | 113 | 113 | 113
+   24 | 3 | 1 |  38 |  38 |  38
+   94 | 3 | 2 |  76 |  76 |  76
+  115 | 3 | 0 |   1 |   1 |   1
+  164 | 3 | 3 | 114 | 114 | 114
+  185 | 3 | 1 |  39 |  39 |  39
+  255 | 3 | 2 |  77 |  77 |  77
+  276 | 3 | 0 |   2 |   2 |   2
+  325 | 3 | 3 | 115 | 115 | 115
+  346 | 3 | 1 |  40 |  40 |  40
+  416 | 3 | 2 |  78 |  78 |  78
+  437 | 3 | 0 |   3 |   3 |   3
+  486 | 3 | 3 | 116 | 116 | 116
+  507 | 3 | 1 |  41 |  41 |  41
+  577 | 3 | 2 |  79 |  79 |  79
+  598 | 3 | 0 |   4 |   4 |   4
+  647 | 3 | 3 | 117 | 117 | 117
+  668 | 3 | 1 |  42 |  42 |  42
+  738 | 3 | 2 |  80 |  80 |  80
+  759 | 3 | 0 |   5 |   5 |   5
+  808 | 3 | 3 | 118 | 118 | 118
+  829 | 3 | 1 |  43 |  43 |  43
+  899 | 3 | 2 |  81 |  81 |  81
+  920 | 3 | 0 |   6 |   6 |   6
+  969 | 3 | 3 | 119 | 119 | 119
+  990 | 3 | 1 |  44 |  44 |  44
+ 1060 | 3 | 2 |  82 |  82 |  82
+ 1081 | 3 | 0 |   7 |   7 |   7
+ 1130 | 3 | 3 | 120 | 120 | 120
+ 1151 | 3 | 1 |  45 |  45 |  45
+ 1221 | 3 | 2 |  83 |  83 |  83
+ 1242 | 3 | 0 |   8 |   8 |   8
+ 1291 | 3 | 3 | 121 | 121 | 121
+ 1312 | 3 | 1 |  46 |  46 |  46
+ 1382 | 3 | 2 |  84 |  84 |  84
+ 1403 | 3 | 0 |   9 |   9 |   9
+ 1452 | 3 | 3 | 122 | 122 | 122
+ 1473 | 3 | 1 |  47 |  47 |  47
+ 1543 | 3 | 2 |  85 |  85 |  85
+ 1564 | 3 | 0 |  10 |  10 |  10
+ 1613 | 3 | 3 | 123 | 123 | 123
+ 1634 | 3 | 1 |  48 |  48 |  48
+ 1704 | 3 | 2 |  86 |  86 |  86
+ 1725 | 3 | 0 |  11 |  11 |  11
+ 1774 | 3 | 3 | 124 | 124 | 124
+ 1795 | 3 | 1 |  49 |  49 |  49
+ 1865 | 3 | 2 |  87 |  87 |  87
+ 1886 | 3 | 0 |  12 |  12 |  12
+ 1935 | 3 | 3 | 125 | 125 | 125
+ 1956 | 3 | 1 |  50 |  50 |  50
+ 2026 | 3 | 2 |  88 |  88 |  88
+ 2047 | 3 | 0 |  13 |  13 |  13
+ 2096 | 3 | 3 | 126 | 126 | 126
+ 2117 | 3 | 1 |  51 |  51 |  51
+ 2187 | 3 | 2 |  89 |  89 |  89
+ 2208 | 3 | 0 |  14 |  14 |  14
+ 2257 | 3 | 3 | 127 | 127 | 127
+ 2278 | 3 | 1 |  52 |  52 |  52
+ 2348 | 3 | 2 |  90 |  90 |  90
+ 2369 | 3 | 0 |  15 |  15 |  15
+ 2418 | 3 | 3 | 128 | 128 | 128
+ 2439 | 3 | 1 |  53 |  53 |  53
+ 2509 | 3 | 2 |  91 |  91 |  91
+ 2530 | 3 | 0 |  16 |  16 |  16
+ 2579 | 3 | 3 | 129 | 129 | 129
+ 2600 | 3 | 1 |  54 |  54 |  54
+ 2670 | 3 | 2 |  92 |  92 |  92
+ 2691 | 3 | 0 |  17 |  17 |  17
+ 2740 | 3 | 3 | 130 | 130 | 130
+ 2761 | 3 | 1 |  55 |  55 |  55
+ 2831 | 3 | 2 |  93 |  93 |  93
+ 2852 | 3 | 0 |  18 |  18 |  18
+ 2901 | 3 | 3 | 131 | 131 | 131
+ 2922 | 3 | 1 |  56 |  56 |  56
+ 2992 | 3 | 2 |  94 |  94 |  94
+ 3013 | 3 | 0 |  19 |  19 |  19
+ 3062 | 3 | 3 | 132 | 132 | 132
+ 3083 | 3 | 1 |  57 |  57 |  57
+ 3153 | 3 | 2 |  95 |  95 |  95
+ 3174 | 3 | 0 |  20 |  20 |  20
+ 3223 | 3 | 3 | 133 | 133 | 133
+ 3244 | 3 | 1 |  58 |  58 |  58
+ 3314 | 3 | 2 |  96 |  96 |  96
+ 3335 | 3 | 0 |  21 |  21 |  21
+ 3384 | 3 | 3 | 134 | 134 | 134
+ 3405 | 3 | 1 |  59 |  59 |  59
+ 3475 | 3 | 2 |  97 |  97 |  97
+ 3496 | 3 | 0 |  22 |  22 |  22
+ 3545 | 3 | 3 | 135 | 135 | 135
+ 3566 | 3 | 1 |  60 |  60 |  60
+ 3636 | 3 | 2 |  98 |  98 |  98
+ 3657 | 3 | 0 |  23 |  23 |  23
+ 3706 | 3 | 3 | 136 | 136 | 136
+ 3727 | 3 | 1 |  61 |  61 |  61
+ 3797 | 3 | 2 |  99 |  99 |  99
+ 3818 | 3 | 0 |  24 |  24 |  24
+ 3867 | 3 | 3 | 137 | 137 | 137
+ 3888 | 3 | 1 |  62 |  62 |  62
+ 3958 | 3 | 2 | 100 | 100 | 100
+ 3979 | 3 | 0 |  25 |  25 |  25
+ 4028 | 3 | 3 | 138 | 138 | 138
+ 4049 | 3 | 1 |  63 |  63 |  63
+ 4119 | 3 | 2 | 101 | 101 | 101
+ 4140 | 3 | 0 |  26 |  26 |  26
+ 4189 | 3 | 3 | 139 | 139 | 139
+ 4210 | 3 | 1 |  64 |  64 |  64
+ 4280 | 3 | 2 | 102 | 102 | 102
+ 4301 | 3 | 0 |  27 |  27 |  27
+ 4350 | 3 | 3 | 140 | 140 | 140
+ 4371 | 3 | 1 |  65 |  65 |  65
+ 4441 | 3 | 2 | 103 | 103 | 103
+ 4462 | 3 | 0 |  28 |  28 |  28
+ 4511 | 3 | 3 | 141 | 141 | 141
+ 4532 | 3 | 1 |  66 |  66 |  66
+ 4602 | 3 | 2 | 104 | 104 | 104
+ 4623 | 3 | 0 |  29 |  29 |  29
+ 4672 | 3 | 3 | 142 | 142 | 142
+ 4693 | 3 | 1 |  67 |  67 |  67
+ 4763 | 3 | 2 | 105 | 105 | 105
+ 4784 | 3 | 0 |  30 |  30 |  30
+ 4833 | 3 | 3 | 143 | 143 | 143
+ 4854 | 3 | 1 |  68 |  68 |  68
+ 4924 | 3 | 2 | 106 | 106 | 106
+ 4945 | 3 | 0 |  31 |  31 |  31
+ 4994 | 3 | 3 | 144 | 144 | 144
+ 5015 | 3 | 1 |  69 |  69 |  69
+ 5085 | 3 | 2 | 107 | 107 | 107
+ 5106 | 3 | 0 |  32 |  32 |  32
+ 5155 | 3 | 3 | 145 | 145 | 145
+ 5176 | 3 | 1 |  70 |  70 |  70
+ 5246 | 3 | 2 | 108 | 108 | 108
+ 5267 | 3 | 0 |  33 |  33 |  33
+ 5316 | 3 | 3 | 146 | 146 | 146
+ 5337 | 3 | 1 |  71 |  71 |  71
+ 5407 | 3 | 2 | 109 | 109 | 109
+ 5428 | 3 | 0 |  34 |  34 |  34
+ 5477 | 3 | 3 | 147 | 147 | 147
+ 5498 | 3 | 1 |  72 |  72 |  72
+ 5568 | 3 | 2 | 110 | 110 | 110
+ 5589 | 3 | 0 |  35 |  35 |  35
+ 5638 | 3 | 3 | 148 | 148 | 148
+ 5659 | 3 | 1 |  73 |  73 |  73
+ 5729 | 3 | 2 | 111 | 111 | 111
+ 5750 | 3 | 0 |  36 |  36 |  36
+ 5799 | 3 | 3 | 149 | 149 | 149
+ 5820 | 3 | 1 |  74 |  74 |  74
+ 5890 | 3 | 2 | 112 | 112 | 112
+ 5911 | 3 | 0 |  37 |  37 |  37
+ 5960 | 3 | 3 | 150 | 150 | 150
+ 5981 | 3 | 1 |  75 |  75 |  75
+(150 rows)
+
+-- cumulative RANGE (default frame): peer-inclusive values are constant
+-- per peer group, so aggregating per (g,o) keeps the output stable
+SELECT g, o, count(*) n, min(s_range) s, min(mx) mx, min(r) r
+FROM (SELECT g, o,
+             sum(v) OVER (PARTITION BY g ORDER BY o) s_range,
+             max(v) OVER (PARTITION BY g ORDER BY o) mx,
+             rank() OVER (PARTITION BY g ORDER BY o) r
+      FROM vector_window_t WHERE g IS NOT NULL AND g < 3) x
+GROUP BY g, o ORDER BY g, o;
+ g | o  |  n   |     s     |  mx   |  r   
+---+----+------+-----------+-------+------
+ 0 |  0 |   37 |   1593.00 | 93.00 |    1
+ 0 |  1 |   37 |   3127.00 | 93.00 |   38
+ 0 |  2 |   37 |   4659.00 | 99.00 |   75
+ 0 |  3 |   37 |   6232.00 | 99.00 |  112
+ 0 |  4 |   37 |   7703.00 | 99.00 |  149
+ 0 |  5 |   38 |   9315.00 | 99.00 |  186
+ 0 |  6 |   37 |  10929.00 | 99.00 |  224
+ 0 |  7 |   38 |  12548.00 | 99.00 |  261
+ 0 |  8 |   37 |  14201.00 | 99.00 |  299
+ 0 |  9 |   37 |  15852.00 | 99.00 |  336
+ 0 | 10 |   37 |  17444.00 | 99.00 |  373
+ 0 | 11 |   37 |  19012.00 | 99.00 |  410
+ 0 | 12 |   38 |  20739.00 | 99.00 |  447
+ 0 | 13 |   37 |  22372.00 | 99.00 |  485
+ 0 | 14 |   38 |  24017.00 | 99.00 |  522
+ 0 | 15 |   37 |  25789.00 | 99.00 |  560
+ 0 | 16 |   37 |  27459.00 | 99.00 |  597
+ 0 | 17 |   37 |  29111.00 | 99.00 |  634
+ 0 | 18 |   37 |  30824.00 | 99.00 |  671
+ 0 | 19 |   38 |  32577.00 | 99.00 |  708
+ 0 | 20 |   37 |  34229.00 | 99.00 |  746
+ 0 | 21 |   38 |  36000.00 | 99.00 |  783
+ 0 | 22 |   37 |  37691.00 | 99.00 |  821
+ 1 |  0 |   37 |   1680.00 | 97.00 |    1
+ 1 |  1 | 4238 | 106301.00 | 99.00 |   38
+ 1 |  2 |   37 | 108024.00 | 99.00 | 4276
+ 1 |  3 |   37 | 109645.00 | 99.00 | 4313
+ 1 |  4 |   37 | 111407.00 | 99.00 | 4350
+ 1 |  5 |   37 | 113067.00 | 99.00 | 4387
+ 1 |  6 |   38 | 114754.00 | 99.00 | 4424
+ 1 |  7 |   37 | 116258.00 | 99.00 | 4462
+ 1 |  8 |   38 | 117867.00 | 99.00 | 4499
+ 1 |  9 |   37 | 119409.00 | 99.00 | 4537
+ 1 | 10 |   37 | 120949.00 | 99.00 | 4574
+ 1 | 11 |   37 | 122530.00 | 99.00 | 4611
+ 1 | 12 |   37 | 124109.00 | 99.00 | 4648
+ 1 | 13 |   38 | 125690.00 | 99.00 | 4685
+ 1 | 14 |   37 | 127312.00 | 99.00 | 4723
+ 1 | 15 |   38 | 128947.00 | 99.00 | 4760
+ 1 | 16 |   37 | 130608.00 | 99.00 | 4798
+ 1 | 17 |   37 | 132267.00 | 99.00 | 4835
+ 1 | 18 |   37 | 133967.00 | 99.00 | 4872
+ 1 | 19 |   37 | 135569.00 | 99.00 | 4909
+ 1 | 20 |   38 | 137212.00 | 99.00 | 4946
+ 1 | 21 |   37 | 138853.00 | 99.00 | 4984
+ 1 | 22 |   38 | 140614.00 | 99.00 | 5021
+ 2 |  0 |   38 |   1751.00 | 99.00 |    1
+ 2 |  1 |   37 |   3420.00 | 99.00 |   39
+ 2 |  2 |   38 |   5089.00 | 99.00 |   76
+ 2 |  3 |   37 |   6729.00 | 99.00 |  114
+ 2 |  4 |   37 |   8339.00 | 99.00 |  151
+ 2 |  5 |   37 |   9990.00 | 99.00 |  188
+ 2 |  6 |   37 |  11639.00 | 99.00 |  225
+ 2 |  7 |   38 |  13416.00 | 99.00 |  262
+ 2 |  8 |   37 |  15104.00 | 99.00 |  300
+ 2 |  9 |   38 |  16794.00 | 99.00 |  337
+ 2 | 10 |   37 |  18525.00 | 99.00 |  375
+ 2 | 11 |   37 |  20254.00 | 99.00 |  412
+ 2 | 12 |   37 |  21924.00 | 99.00 |  449
+ 2 | 13 |   37 |  23492.00 | 99.00 |  486
+ 2 | 14 |   38 |  25001.00 | 99.00 |  523
+ 2 | 15 |   37 |  26512.00 | 99.00 |  561
+ 2 | 16 |   38 |  28137.00 | 99.00 |  598
+ 2 | 17 |   37 |  29787.00 | 99.00 |  636
+ 2 | 18 |   37 |  31335.00 | 99.00 |  673
+ 2 | 19 |   37 |  32924.00 | 99.00 |  710
+ 2 | 20 |   37 |  34480.00 | 99.00 |  747
+ 2 | 21 |   37 |  36112.00 | 99.00 |  784
+ 2 | 22 |   37 |  37642.00 | 99.00 |  821
+(69 rows)
+
+-- explicit ROWS frame and count(*) over the oversized peer group
+SELECT min(rn) rn_min, max(rn) rn_max, count(*) n,
+       count(DISTINCT r) ranks, min(r) r_min,
+       count(DISTINCT s_rows) svals, min(s_rows) s_min, max(s_rows) s_max,
+       count(DISTINCT cnt) cnts
+FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY o, id) rn,
+             rank() OVER (PARTITION BY g ORDER BY o) r,
+             sum(v) OVER (PARTITION BY g ORDER BY o
+                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) s_rows,
+             count(*) OVER (PARTITION BY g ORDER BY o) cnt
+      FROM vector_window_t WHERE g = 1 AND o = 1) y;
+ rn_min | rn_max |  n   | ranks | r_min | svals | s_min |   s_max   | cnts 
+--------+--------+------+-------+-------+-------+-------+-----------+------
+      1 |   4238 | 4238 |     1 |     1 |  4149 |  1.00 | 104621.00 |    1
+(1 row)
+
+-- NULL partition key and NULL values stream through the same driver
+SELECT g, o, count(*) n,
+       count(v) vnotnull,
+       max(r) rmax
+FROM (SELECT g, o, v,
+             rank() OVER (PARTITION BY g ORDER BY o, id) r
+      FROM vector_window_t WHERE g IS NULL) z
+GROUP BY g, o ORDER BY o;
+ g | o  | n | vnotnull | rmax 
+---+----+---+----------+------
+   |  0 | 3 |        0 |    3
+   |  1 | 4 |        0 |    7
+   |  2 | 4 |        0 |   11
+   |  3 | 4 |        0 |   15
+   |  4 | 4 |        0 |   19
+   |  5 | 4 |        0 |   23
+   |  6 | 4 |        0 |   27
+   |  7 | 4 |        0 |   31
+   |  8 | 3 |        0 |   34
+   |  9 | 3 |        0 |   37
+   | 10 | 3 |        0 |   40
+(11 rows)
+
+-- unsupported shapes decline to the row executor and stay correct
+SELECT g, o, lag(v) OVER (PARTITION BY g ORDER BY o, id) lag_v
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+ g | o | lag_v 
+---+---+-------
+ 1 | 1 |      
+ 2 | 2 |      
+ 3 | 3 |      
+ 4 | 4 |      
+ 5 | 5 |      
+ 6 | 6 |      
+ 0 | 7 |      
+ 1 | 8 |  1.00
+(8 rows)
+
+SELECT g, o, sum(v) OVER (PARTITION BY g) s_all
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+ g | o | s_all 
+---+---+-------
+ 1 | 1 |  9.00
+ 2 | 2 |  2.00
+ 3 | 3 |  3.00
+ 4 | 4 |  4.00
+ 5 | 5 |  5.00
+ 6 | 6 |  6.00
+ 0 | 7 |  7.00
+ 1 | 8 |  9.00
+(8 rows)
+
+SELECT g, o, sum(v) OVER (ORDER BY o, id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) s_mov
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+ g | o | s_mov 
+---+---+-------
+ 1 | 1 |  1.00
+ 2 | 2 |  3.00
+ 3 | 3 |  5.00
+ 4 | 4 |  7.00
+ 5 | 5 |  9.00
+ 6 | 6 | 11.00
+ 0 | 7 | 13.00
+ 1 | 8 | 15.00
+(8 rows)
+
+SELECT g, o, rank() OVER (PARTITION BY g ORDER BY o, id) r
+FROM vector_window_t t
+WHERE EXISTS (SELECT 1 FROM vector_window_t u
+              WHERE u.g = t.g AND u.id < t.id + 3)
+  AND id <= 6 ORDER BY id;
+ g | o | r 
+---+---+---
+ 1 | 1 | 1
+ 2 | 2 | 1
+ 3 | 3 | 1
+ 4 | 4 | 1
+ 5 | 5 | 1
+ 6 | 6 | 1
+(6 rows)
+
+-- a REWIND-capable consumer directly above the region (a paramless
+-- nested loop pins the window side as its outer): the region's sort
+-- belongs to the window driver and must never serve raw sorted rows
+DROP TABLE IF EXISTS vector_window_rep;
+CREATE TABLE vector_window_rep (k int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_window_rep SELECT g FROM generate_series(1, 9) g;
+ANALYZE vector_window_rep;
+SELECT sum(s.r + s.id + wrep.k)
+FROM (SELECT id, rank() OVER (PARTITION BY g ORDER BY o, id) r
+      FROM vector_window_t WHERE g = 5) s
+     LEFT JOIN vector_window_rep wrep ON wrep.k < 100;
+   sum    
+----------
+ 26494155
+(1 row)
+
+DROP TABLE vector_window_rep;
+-- computed output columns beside a window function decline the region
+-- to the row executor instead of failing at executor init
+SELECT id + 1 AS x, rank() OVER (PARTITION BY g ORDER BY o, id) r
+FROM vector_window_t WHERE id <= 6 ORDER BY id;
+ x | r 
+---+---
+ 2 | 1
+ 3 | 1
+ 4 | 1
+ 5 | 1
+ 6 | 1
+ 7 | 1
+(6 rows)
+
+-- the unused-subquery-column rewrite puts a Const into the window
+-- targetlist: same decline, correct row results
+SELECT count(s.r) FROM
+  (SELECT id, rank() OVER (PARTITION BY id % 3 ORDER BY id % 5) r
+   FROM vector_window_t WHERE id < 30) s;
+ count 
+-------
+    29
+(1 row)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_window_t;

@@ -1,0 +1,1491 @@
+/*-------------------------------------------------------------------------
+ *
+ * vectorWindowAgg.c
+ *	  Streaming vectorized WindowAgg for cumulative frames.
+ *
+ * The driver replaces the row executor's partition tuplestore with a
+ * scan of the sorted input batches the region's native sort emits.
+ * Because the v1 frames are cumulative (UNBOUNDED PRECEDING .. CURRENT
+ * ROW, ROWS or the default RANGE), transitions still advance row by row
+ * through the original PostgreSQL transition functions — semantics match
+ * by construction; the batch machinery removes the tuplestore traffic,
+ * the per-row read-pointer juggling and the row-wise projection.
+ *
+ * Emission is immediate for ROWS frames and the ranking functions.  The
+ * default RANGE frame is peer-inclusive: rows of the peer group are held
+ * in a pending column store until the group closes, then the finalized
+ * aggregate value is stamped on every row of the group and the batch
+ * fill resumes.  Only the current peer group is held, never the whole
+ * partition.
+ *
+ * Portions Copyright (c) 1996-2021, PostgreSQL Global Development Group
+ * Portions Copyright (c) 2021, Greengage
+ *-------------------------------------------------------------------------
+ */
+#include "postgres.h"
+
+#include "access/htup_details.h"
+#include "catalog/objectaccess.h"
+#include "catalog/pg_aggregate.h"
+#include "catalog/pg_proc.h"
+#include "catalog/pg_type.h"
+#include "executor/executor.h"
+#include "executor/nodeSort.h"
+#include "executor/vectorBatch.h"
+#include "executor/vectorExpr.h"
+#include "executor/vectorWindowAgg.h"
+#include "miscadmin.h"
+#include "nodes/nodeFuncs.h"
+#include "parser/parse_agg.h"
+#include "parser/parse_coerce.h"
+#include "parser/parsetree.h"
+#include "utils/acl.h"
+#include "utils/builtins.h"
+#include "utils/datum.h"
+#include "utils/expandeddatum.h"
+#include "utils/fmgroids.h"
+#include "utils/lsyscache.h"
+#include "utils/regproc.h"
+#include "utils/syscache.h"
+
+/*
+ * The ranking window functions of windowfuncs.c (pg_proc.dat OIDs).
+ * Only these are v1: they read no frame neighbors, so the streaming
+ * driver computes them from the peer-group counters alone.
+ */
+#define VW_ROW_NUMBER_FUNCOID	3100
+#define VW_RANK_FUNCOID			3101
+#define VW_DENSE_RANK_FUNCOID	3102
+
+typedef enum VectorWindowFuncKind
+{
+	VW_ROW_NUMBER,
+	VW_RANK,
+	VW_DENSE_RANK,
+	VW_AGG
+} VectorWindowFuncKind;
+
+typedef struct VectorWindowFuncState
+{
+	VectorWindowFuncKind kind;
+	int			outcol;			/* output batch column of the result */
+	/* VW_AGG machinery */
+	FmgrInfo	transfn;
+	FmgrInfo	finalfn;
+	Oid			finalfn_oid;
+	int			numArguments;
+	int			numFinalArgs;
+	Oid			transtype;
+	int16		transtypeLen;
+	bool		transtypeByVal;
+	int16		resulttypeLen;
+	bool		resulttypeByVal;
+	Oid			inputcollation;
+	Datum		initValue;
+	bool		initValueIsNull;
+	/*
+	 * Running transition, owned by the driver; the transition value lives
+	 * in the shared aggcontext of the wrapped row node, like the row
+	 * executor's.
+	 */
+	Datum		transValue;
+	bool		transValueIsNull;
+	int64		transValueCount;
+	/*
+	 * Finalized value of the just-closed peer group, copied into the
+	 * pending store context so a partition switch can reset the shared
+	 * aggcontext while the group's rows wait in pending.
+	 */
+	Datum		result;
+	bool		result_isnull;
+	VectorExprState **argexprs;
+} VectorWindowFuncState;
+
+typedef struct VectorWindowAggState
+{
+	MemoryContext context;		/* parent context of this state */
+	WindowAggState *wstate;		/* wrapped row node (initialized, never
+								 * executed) */
+	SortState  *sort;			/* the region's native batch sort */
+	VectorBatch *input;			/* input shell refilled from the sort */
+	const int  *attnos;			/* sort-output targetlist position ->
+								 * input batch column */
+	VectorBatch *out;			/* output batch */
+	int			ncols;			/* output columns */
+	int		   *col_input;		/* per output column: input batch attno of
+								 * a pass-through Var, else -1 */
+	int		   *col_func;		/* per output column: window func index,
+								 * else -1 */
+	VectorWindowFuncState *funcs;
+	int			nfuncs;
+	bool		range_mode;		/* default RANGE frame: aggregate values
+								 * are peer-inclusive */
+	/* partition / order keys: input batch attnos + equality functions */
+	int			part_ncols;
+	int		   *part_attnos;
+	FmgrInfo   *part_eq;
+	Oid		   *part_collations;
+	int			ord_ncols;
+	int		   *ord_attnos;
+	FmgrInfo   *ord_eq;
+	Oid		   *ord_collations;
+	/* previous row's key values, copies in key_context */
+	MemoryContext key_context;
+	Datum	   *prev_part;
+	bool	   *prev_part_null;
+	Datum	   *prev_ord;
+	bool	   *prev_ord_null;
+	bool		have_partition;
+	/* streaming position */
+	int64		rownum;			/* 1-based position within the partition */
+	int64		peer_first_rownum;
+	int64		dense_count;
+	/* peer-group pending store (RANGE frames with aggregates) */
+	bool		pend_mode;
+	bool		group_closed;	/* the closed group's rows wait in pending */
+	MemoryContext pend_context;
+	int64		pend_capacity;
+	int64		pend_nrows;
+	int64		pend_first_rownum;	/* group context frozen at close */
+	int64		pend_rowbase;		/* pend_first_rownum advanced past the
+								 * rows a partial flush already emitted,
+								 * so row_number keeps counting */
+	int64		pend_dense;
+	Datum	  **pend_vals;		/* per output column with pend_store */
+	uint64	  **pend_nulls;
+	bool	   *pend_store;		/* per output column: value known at row
+								 * arrival (pass-through or ROWS aggregate) */
+	/* batch drivers */
+	uint32		args_gen;		/* batch generation the args last ran for */
+	int64		input_row;		/* next selected row within input */
+	bool		input_done;
+	bool		eof_flushed;
+	bool		done;
+	MemoryContext scratch;		/* transition-call scratch, reset per batch */
+} VectorWindowAggState;
+
+static Datum vwin_finalize(VectorWindowAggState *state,
+						   VectorWindowFuncState *f, bool *isnull);
+
+/* ---------------------------------------------------------------------
+ * Plan-time eligibility
+ * --------------------------------------------------------------------- */
+
+/*
+ * Build the argument expression variable map for the leaf below the
+ * region's sort: the same mapping the aggregate regions use (scan Vars
+ * give the batch column, anything else delivers its targetlist 1:1).
+ * Returns false when the map would not be plain columns.
+ */
+static bool
+vwin_plan_varmap(Plan *leaf, VectorExprVarMap *vars)
+{
+	ListCell   *lc;
+	int			col = 0;
+
+	vars->outer_ncols = list_length(leaf->targetlist);
+	vars->outer_attnos = palloc(sizeof(AttrNumber) *
+								Max(vars->outer_ncols, 1));
+	if (IsA(leaf, SeqScan))
+	{
+		SeqScan    *scan = (SeqScan *) leaf;
+
+		vars->scanrelid = scan->scanrelid;
+		foreach(lc, leaf->targetlist)
+		{
+			TargetEntry *te = (TargetEntry *) lfirst(lc);
+			Var		   *var;
+
+			if (te->resjunk || !IsA(te->expr, Var))
+				return false;
+			var = (Var *) te->expr;
+			if (var->varno != scan->scanrelid || var->varattno <= 0 ||
+				var->varlevelsup != 0)
+				return false;
+			vars->outer_attnos[col++] = var->varattno;
+		}
+		return true;
+	}
+
+	/* a Motion leaf delivers its producer's output columns as-is */
+	vars->scanrelid = 0;
+	foreach(lc, leaf->targetlist)
+	{
+		TargetEntry *te = (TargetEntry *) lfirst(lc);
+
+		if (te->resjunk)
+			return false;
+		vars->outer_attnos[col] = col + 1;
+		col++;
+	}
+	return true;
+}
+
+/*
+ * Reasons the WindowAgg root must stay row-wise, or NULL when the
+ * streaming driver covers the shape.
+ */
+const char *
+VectorWindowAggPlanDeclineReason(WindowAgg *node)
+{
+	/*
+	 * The frame must be cumulative with an unbounded start: the default
+	 * RANGE frame or an explicit ROWS variant of it.  Every other bound,
+	 * mode or exclusion forces a partition re-scan the driver does not
+	 * implement.
+	 */
+	uint32		bad_bits = FRAMEOPTION_GROUPS |
+		FRAMEOPTION_START_UNBOUNDED_FOLLOWING |
+		FRAMEOPTION_END_UNBOUNDED_PRECEDING |
+		FRAMEOPTION_START_CURRENT_ROW |
+		FRAMEOPTION_END_UNBOUNDED_FOLLOWING |
+		FRAMEOPTION_START_OFFSET |
+		FRAMEOPTION_END_OFFSET |
+		FRAMEOPTION_EXCLUSION;
+	uint32		mode_bits = node->frameOptions &
+		(FRAMEOPTION_RANGE | FRAMEOPTION_ROWS);
+	VectorExprVarMap vars;
+	HeapTuple	aggTuple;
+	ListCell   *lc;
+	bool		have_func = false;
+
+	if (node->plan.qual != NIL)
+		return "the window aggregate carries a qual";
+	if ((node->frameOptions & bad_bits) != 0 ||
+		(mode_bits != FRAMEOPTION_RANGE && mode_bits != FRAMEOPTION_ROWS) ||
+		(node->frameOptions & FRAMEOPTION_START_UNBOUNDED_PRECEDING) == 0 ||
+		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) == 0)
+		return "the window frame is not cumulative UNBOUNDED PRECEDING .. "
+			"CURRENT ROW";
+	if (node->ordNumCols < 1)
+		return "the window has no ORDER BY";
+	if (node->startOffset != NULL || node->endOffset != NULL)
+		return "the window frame carries offset bounds";
+
+	memset(&vars, 0, sizeof(vars));
+	if (!vwin_plan_varmap(outerPlan(outerPlan(node)), &vars))
+		return "the leaf below the window sort has no plain column map";
+
+	foreach(lc, node->plan.targetlist)
+	{
+		TargetEntry *te = (TargetEntry *) lfirst(lc);
+		WindowFunc *wfunc;
+		ListCell   *arglc;
+
+		if (IsA(te->expr, Var))
+		{
+			/* pass-through output: must read a sort-output column */
+			Var		   *var = (Var *) te->expr;
+
+			if (var->varno != OUTER_VAR || var->varattno < 1 ||
+				var->varlevelsup != 0)
+				return "the window targetlist carries a non-output variable";
+			continue;
+		}
+		if (!IsA(te->expr, WindowFunc))
+		{
+			/*
+			 * A computed expression or a planner-replaced Const (the
+			 * unused-subquery-column rewrite): the batch machinery has
+			 * no source for it, so the window stays row-wise.
+			 */
+			return "the window targetlist carries a non-column expression";
+		}
+		wfunc = (WindowFunc *) te->expr;
+		have_func = true;
+		if (wfunc->windistinct)
+			return "DISTINCT window aggregates are not supported";
+		if (wfunc->aggfilter != NULL)
+			return "window aggregates with FILTER are not supported";
+		if (!wfunc->winagg)
+		{
+			/* ranking functions take no arguments and read no neighbors */
+			if (wfunc->winfnoid != VW_ROW_NUMBER_FUNCOID &&
+				wfunc->winfnoid != VW_RANK_FUNCOID &&
+				wfunc->winfnoid != VW_DENSE_RANK_FUNCOID)
+				return "the window function is neither rank-family nor a "
+					"plain aggregate";
+			if (wfunc->args != NIL)
+				return "the window function carries arguments";
+			continue;
+		}
+		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
+		if (!HeapTupleIsValid(aggTuple))
+			elog(ERROR, "cache lookup failed for aggregate %u",
+				 wfunc->winfnoid);
+		if (IsPolymorphicType(((Form_pg_aggregate) GETSTRUCT(aggTuple))->aggtranstype))
+		{
+			ReleaseSysCache(aggTuple);
+			return "the aggregate has a polymorphic transition state";
+		}
+		ReleaseSysCache(aggTuple);
+		foreach(arglc, wfunc->args)
+		{
+			if (!VectorExprIsSupported((Expr *) lfirst(arglc), &vars))
+				return "the window aggregate argument is not a batch "
+					"expression";
+		}
+	}
+	if (!have_func)
+		return "the window aggregate carries no window functions";
+	return NULL;
+}
+
+/* ---------------------------------------------------------------------
+ * Aggregates: per-agg catalog setup.  The wrapped row node prepared the
+ * same data privately at init (WindowStatePerAggData is file-local to
+ * nodeWindowAgg.c), so the driver re-derives its own copies.
+ * --------------------------------------------------------------------- */
+
+static Datum
+vwin_get_agg_initval(Datum textInitVal, Oid transtype)
+{
+	Oid			typinput,
+				typioparam;
+	char	   *strInitVal;
+	Datum		initVal;
+
+	getTypeInputInfo(transtype, &typinput, &typioparam);
+	strInitVal = TextDatumGetCString(textInitVal);
+	initVal = OidInputFunctionCall(typinput, strInitVal, typioparam, -1);
+	pfree(strInitVal);
+	return initVal;
+}
+
+static void
+vwin_init_peragg(VectorWindowFuncState *f, WindowFunc *wfunc)
+{
+	Oid			inputTypes[FUNC_MAX_ARGS];
+	int			numArguments;
+	HeapTuple	aggTuple;
+	Form_pg_aggregate aggform;
+	Oid			aggtranstype;
+	Oid			transfn_oid,
+				finalfn_oid;
+	bool		finalextra;
+	char		finalmodify;
+	HeapTuple	procTuple;
+	Oid			aggOwner;
+	AclResult	aclresult;
+	Expr	   *transfnexpr,
+			   *finalfnexpr;
+	Datum		textInitVal;
+	int			i;
+	ListCell   *lc;
+
+	numArguments = list_length(wfunc->args);
+	i = 0;
+	foreach(lc, wfunc->args)
+		inputTypes[i++] = exprType((Node *) lfirst(lc));
+
+	aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
+	if (!HeapTupleIsValid(aggTuple))
+		elog(ERROR, "cache lookup failed for aggregate %u", wfunc->winfnoid);
+	aggform = (Form_pg_aggregate) GETSTRUCT(aggTuple);
+
+	/*
+	 * The frame start is UNBOUNDED PRECEDING, so the plain (non-moving)
+	 * implementation is what the row executor would pick; the driver
+	 * never calls the inverse transition.
+	 */
+	transfn_oid = aggform->aggtransfn;
+	f->finalfn_oid = finalfn_oid = aggform->aggfinalfn;
+	finalextra = aggform->aggfinalextra;
+	finalmodify = aggform->aggfinalmodify;
+	aggtranstype = aggform->aggtranstype;
+
+	/*
+	 * The row executor checks the component functions' ACL lazily in its
+	 * own per-agg init, which never runs here — check now.
+	 */
+	procTuple = SearchSysCache1(PROCOID, ObjectIdGetDatum(wfunc->winfnoid));
+	if (!HeapTupleIsValid(procTuple))
+		elog(ERROR, "cache lookup failed for function %u", wfunc->winfnoid);
+	aggOwner = ((Form_pg_proc) GETSTRUCT(procTuple))->proowner;
+	ReleaseSysCache(procTuple);
+
+	aclresult = pg_proc_aclcheck(transfn_oid, aggOwner, ACL_EXECUTE);
+	if (aclresult != ACLCHECK_OK)
+		aclcheck_error(aclresult, OBJECT_FUNCTION, get_func_name(transfn_oid));
+	InvokeFunctionExecuteHook(transfn_oid);
+
+	if (OidIsValid(finalfn_oid))
+	{
+		aclresult = pg_proc_aclcheck(finalfn_oid, aggOwner, ACL_EXECUTE);
+		if (aclresult != ACLCHECK_OK)
+			aclcheck_error(aclresult, OBJECT_FUNCTION,
+						   get_func_name(finalfn_oid));
+		InvokeFunctionExecuteHook(finalfn_oid);
+	}
+
+	if (finalmodify != AGGMODIFY_READ_ONLY)
+		ereport(ERROR,
+				(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+				 errmsg("aggregate function %s does not support use as a window function",
+						format_procedure(wfunc->winfnoid))));
+
+	f->numFinalArgs = finalextra ? numArguments + 1 : 1;
+
+	/* the plan gate declined declared-polymorphic transition states */
+	aggtranstype = resolve_aggregate_transtype(wfunc->winfnoid, aggtranstype,
+											   inputTypes, numArguments);
+
+	build_aggregate_transfn_expr(inputTypes, numArguments, 0, false,
+								 aggtranstype, wfunc->inputcollid,
+								 transfn_oid, InvalidOid,
+								 &transfnexpr, NULL);
+	fmgr_info(transfn_oid, &f->transfn);
+	fmgr_info_set_expr((Node *) transfnexpr, &f->transfn);
+
+	if (OidIsValid(finalfn_oid))
+	{
+		build_aggregate_finalfn_expr(inputTypes, f->numFinalArgs,
+									 aggtranstype, wfunc->wintype,
+									 wfunc->inputcollid, finalfn_oid,
+									 &finalfnexpr);
+		fmgr_info(finalfn_oid, &f->finalfn);
+		fmgr_info_set_expr((Node *) finalfnexpr, &f->finalfn);
+	}
+
+	get_typlenbyval(aggtranstype, &f->transtypeLen, &f->transtypeByVal);
+	get_typlenbyval(wfunc->wintype, &f->resulttypeLen, &f->resulttypeByVal);
+
+	textInitVal = SysCacheGetAttr(AGGFNOID, aggTuple,
+								  Anum_pg_aggregate_agginitval,
+								  &f->initValueIsNull);
+	if (f->initValueIsNull)
+		f->initValue = (Datum) 0;
+	else
+		f->initValue = vwin_get_agg_initval(textInitVal, aggtranstype);
+	ReleaseSysCache(aggTuple);
+
+	/*
+	 * A strict transition function with a NULL initial value uses the
+	 * first input as the initial state: the input type must then be
+	 * binary-compatible with the transition state.
+	 */
+	if (f->transfn.fn_strict && f->initValueIsNull)
+	{
+		if (numArguments < 1 ||
+			!IsBinaryCoercible(inputTypes[0], aggtranstype))
+			ereport(ERROR,
+					(errcode(ERRCODE_INVALID_FUNCTION_DEFINITION),
+					 errmsg("aggregate %u needs to have compatible input type and transition type",
+							wfunc->winfnoid)));
+	}
+
+	f->numArguments = numArguments;
+	f->transtype = aggtranstype;
+	f->inputcollation = wfunc->inputcollid;
+	f->result_isnull = true;
+}
+
+/* ---------------------------------------------------------------------
+ * Pending store
+ * --------------------------------------------------------------------- */
+
+static void
+vwin_pend_grow(VectorWindowAggState *state, int64 need)
+{
+	int64		capacity = state->pend_capacity;
+	int			col;
+
+	if (need <= capacity)
+		return;
+	if (capacity == 0)
+		capacity = 256;
+	while (capacity < need)
+		capacity *= 2;
+
+	MemoryContextSwitchTo(state->pend_context);
+	if (state->pend_vals == NULL)
+	{
+		state->pend_vals = palloc0(sizeof(Datum *) * state->ncols);
+		state->pend_nulls = palloc0(sizeof(uint64 *) * state->ncols);
+	}
+	for (col = 0; col < state->ncols; col++)
+	{
+		if (!state->pend_store[col])
+			continue;
+		if (state->pend_vals[col] == NULL)
+		{
+			state->pend_vals[col] = palloc(sizeof(Datum) * capacity);
+			state->pend_nulls[col] = palloc(VECTOR_BATCH_NULLWORDS(capacity) *
+											sizeof(uint64));
+		}
+		else
+		{
+			state->pend_vals[col] = repalloc(state->pend_vals[col],
+											 sizeof(Datum) * capacity);
+			state->pend_nulls[col] = repalloc(state->pend_nulls[col],
+											  VECTOR_BATCH_NULLWORDS(capacity) *
+											  sizeof(uint64));
+		}
+	}
+	state->pend_capacity = capacity;
+	MemoryContextSwitchTo(state->context);
+}
+
+/*
+ * Hold one more row of the current peer group.  Only the pass-through
+ * columns are stored (values known at arrival); rank-family columns and
+ * deferred aggregates are computed at flush.
+ */
+static void
+vwin_pend_append(VectorWindowAggState *state, VectorBatch *input, int row)
+{
+	int64		i = state->pend_nrows;
+	int			col;
+
+	Assert(state->pend_mode);
+	vwin_pend_grow(state, i + 1);
+	MemoryContextSwitchTo(state->pend_context);
+	for (col = 0; col < state->ncols; col++)
+	{
+		uint64		mask = (uint64) 1 << (i % 64);
+		Datum		value = (Datum) 0;
+		bool		isnull;
+
+		if (!state->pend_store[col])
+			continue;
+		isnull = VectorBatchIsNull(input, state->col_input[col], row);
+		if (!isnull)
+			value = datumCopy(VectorBatchGetDatum(input,
+												  state->col_input[col], row),
+							  state->out->columns[col].typbyval,
+							  state->out->columns[col].typlen);
+		state->pend_vals[col][i] = value;
+		if (isnull)
+			state->pend_nulls[col][i / 64] |= mask;
+		else
+			state->pend_nulls[col][i / 64] &= ~mask;
+	}
+	state->pend_nrows++;
+	MemoryContextSwitchTo(state->context);
+}
+
+/*
+ * Copy pending rows into the output batch.  Returns the new output row
+ * count; a full batch leaves the remaining rows in pending (rebased to
+ * the front, with the group's first-row counter advanced so rank values
+ * stay correct).
+ */
+static int
+vwin_pend_flush(VectorWindowAggState *state, int out_nrows)
+{
+	VectorBatch *out = state->out;
+	int64		i;
+	int			outr = out_nrows;
+	int			col;
+
+	MemoryContextSwitchTo(out->varlena_context);
+	for (i = 0; i < state->pend_nrows && outr < out->capacity; i++, outr++)
+	{
+		for (col = 0; col < state->ncols; col++)
+		{
+			VectorColumn *column = &out->columns[col];
+			uint64		mask = (uint64) 1 << (i % 64);
+			Datum		value = (Datum) 0;
+			bool		isnull = true;
+
+			if (state->col_input[col] >= 0 || state->pend_store[col])
+			{
+				/* stored at arrival: pass-through or ROWS aggregate */
+				value = state->pend_vals[col][i];
+				isnull = (state->pend_nulls[col][i / 64] & mask) != 0;
+			}
+			else
+			{
+				VectorWindowFuncState *f = &state->funcs[state->col_func[col]];
+
+				if (f->kind == VW_ROW_NUMBER)
+				{
+					value = Int64GetDatum(state->pend_rowbase + i);
+					isnull = false;
+				}
+				else if (f->kind == VW_RANK)
+				{
+					value = Int64GetDatum(state->pend_first_rownum);
+					isnull = false;
+				}
+				else if (f->kind == VW_DENSE_RANK)
+				{
+					value = Int64GetDatum(state->pend_dense);
+					isnull = false;
+				}
+				else
+				{
+					/* deferred aggregate: finalized at group close */
+					value = f->result;
+					isnull = f->result_isnull;
+				}
+			}
+			if (!isnull)
+				value = VectorBatchCopyDatumInContext(out, col, value, false);
+			VectorColumnSetDatum(column, outr, value, isnull);
+		}
+	}
+	if (i < state->pend_nrows)
+	{
+		/*
+		 * Partial flush: move the remaining rows to the front.  The
+		 * null bitmaps shift row-wise (a word-wise memmove would leave
+		 * the sub-word offset in place), the value arrays shift as
+		 * whole rows; by-reference payloads stay put in pend_context.
+		 */
+		int64		remaining = state->pend_nrows - i;
+		int64		r;
+
+		MemoryContextSwitchTo(state->pend_context);
+		for (col = 0; col < state->ncols; col++)
+		{
+			if (!state->pend_store[col])
+				continue;
+			memmove(state->pend_vals[col], state->pend_vals[col] + i,
+					sizeof(Datum) * remaining);
+			for (r = 0; r < remaining; r++)
+			{
+				uint64		mask = (uint64) 1 << (r % 64);
+
+				if ((state->pend_nulls[col][(i + r) / 64] &
+					 ((uint64) 1 << ((i + r) % 64))) != 0)
+					state->pend_nulls[col][r / 64] |= mask;
+				else
+					state->pend_nulls[col][r / 64] &= ~mask;
+			}
+		}
+		MemoryContextSwitchTo(state->context);
+		state->pend_nrows = remaining;
+		state->pend_rowbase += i;
+	}
+	else
+	{
+		state->pend_nrows = 0;
+		MemoryContextReset(state->pend_context);
+		state->pend_vals = NULL;
+		state->pend_nulls = NULL;
+		state->pend_capacity = 0;
+	}
+	MemoryContextSwitchTo(state->context);
+	return outr;
+}
+
+/* ---------------------------------------------------------------------
+ * Transitions and finalization
+ * --------------------------------------------------------------------- */
+
+/*
+ * Finalize the aggregate from the current transition: the finalfn when
+ * there is one, the raw transition value otherwise.  The result datum is
+ * owned by the caller's context decision — callers copy immediately.
+ */
+static Datum
+vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
+			  bool *isnull)
+{
+	MemoryContext oldcontext;
+	Datum		result;
+
+	oldcontext = MemoryContextSwitchTo(state->scratch);
+
+	if (OidIsValid(f->finalfn_oid))
+	{
+		LOCAL_FCINFO(fcinfo, FUNC_MAX_ARGS);
+		int			i;
+
+		InitFunctionCallInfoData(*fcinfo, &f->finalfn, f->numFinalArgs,
+								 f->inputcollation, (void *) state->wstate,
+								 NULL);
+		fcinfo->args[0].value =
+			MakeExpandedObjectReadOnly(f->transValue, f->transValueIsNull,
+									   f->transtypeLen);
+		fcinfo->args[0].isnull = f->transValueIsNull;
+		for (i = 1; i < f->numFinalArgs; i++)
+		{
+			fcinfo->args[i].value = (Datum) 0;
+			fcinfo->args[i].isnull = true;
+		}
+
+		if (f->finalfn.fn_strict && f->transValueIsNull)
+		{
+			result = (Datum) 0;
+			*isnull = true;
+		}
+		else
+		{
+			state->wstate->curaggcontext = state->wstate->aggcontext;
+			result = FunctionCallInvoke(fcinfo);
+			state->wstate->curaggcontext = NULL;
+			*isnull = fcinfo->isnull;
+		}
+	}
+	else
+	{
+		result = f->transValue;
+		*isnull = f->transValueIsNull;
+	}
+
+	MemoryContextSwitchTo(oldcontext);
+	return result;
+}
+
+/*
+ * Fold one row's argument values into the transition state; the
+ * strictness handling follows call_transfunc in nodeWindowAgg.c.
+ */
+static void
+vwin_advance(VectorWindowAggState *state, VectorWindowFuncState *f, int row)
+{
+	LOCAL_FCINFO(fcinfo, FUNC_MAX_ARGS);
+	Datum		newVal;
+	int			i;
+	MemoryContext oldcontext;
+
+	oldcontext = MemoryContextSwitchTo(state->scratch);
+
+	for (i = 0; i < f->numArguments; i++)
+	{
+		fcinfo->args[i + 1].value = VectorExprGetValue(f->argexprs[i], row,
+													   &fcinfo->args[i + 1].isnull);
+	}
+
+	if (f->transfn.fn_strict)
+	{
+		for (i = 0; i < f->numArguments; i++)
+		{
+			if (fcinfo->args[i + 1].isnull)
+			{
+				MemoryContextSwitchTo(oldcontext);
+				return;
+			}
+		}
+
+		if (f->transValueCount == 0 && f->transValueIsNull)
+		{
+			MemoryContextSwitchTo(state->wstate->aggcontext);
+			f->transValue = datumCopy(fcinfo->args[1].value,
+									  f->transtypeByVal, f->transtypeLen);
+			f->transValueIsNull = false;
+			f->transValueCount = 1;
+			MemoryContextSwitchTo(oldcontext);
+			return;
+		}
+
+		if (f->transValueIsNull)
+		{
+			/*
+			 * A strict transition function returned NULL earlier: the
+			 * NULL state propagates to the end (no inverse transition
+			 * exists in the v1 frames).
+			 */
+			MemoryContextSwitchTo(oldcontext);
+			return;
+		}
+	}
+
+	InitFunctionCallInfoData(*fcinfo, &f->transfn, f->numArguments + 1,
+							 f->inputcollation, (void *) state->wstate, NULL);
+	fcinfo->args[0].value = f->transValue;
+	fcinfo->args[0].isnull = f->transValueIsNull;
+	state->wstate->curaggcontext = state->wstate->aggcontext;
+	newVal = FunctionCallInvoke(fcinfo);
+	state->wstate->curaggcontext = NULL;
+
+	f->transValueCount++;
+
+	if (!f->transtypeByVal &&
+		DatumGetPointer(newVal) != DatumGetPointer(f->transValue))
+	{
+		if (!fcinfo->isnull)
+		{
+			MemoryContextSwitchTo(state->wstate->aggcontext);
+			if (DatumIsReadWriteExpandedObject(newVal, false,
+											   f->transtypeLen) &&
+				MemoryContextGetParent(DatumGetEOHP(newVal)->eoh_context) ==
+				CurrentMemoryContext)
+				 /* adopt the aggcontext-owned value */ ;
+			else
+				newVal = datumCopy(newVal, f->transtypeByVal,
+								   f->transtypeLen);
+		}
+		if (!f->transValueIsNull)
+		{
+			if (DatumIsReadWriteExpandedObject(f->transValue, false,
+											   f->transtypeLen))
+				DeleteExpandedObject(f->transValue);
+			else
+				pfree(DatumGetPointer(f->transValue));
+		}
+	}
+
+	MemoryContextSwitchTo(oldcontext);
+	f->transValue = newVal;
+	f->transValueIsNull = fcinfo->isnull;
+}
+
+/* ---------------------------------------------------------------------
+ * Partition / peer streaming
+ * --------------------------------------------------------------------- */
+
+static bool
+vwin_keys_same(VectorWindowAggState *state, FmgrInfo *eqs, Oid *collations,
+			   int *attnos, int ncols, Datum *prev, bool *prev_null,
+			   VectorBatch *input, int row)
+{
+	int			i;
+
+	for (i = 0; i < ncols; i++)
+	{
+		bool		isnull = VectorBatchIsNull(input, attnos[i], row);
+
+		if (isnull != prev_null[i])
+			return false;
+		if (!isnull && !DatumGetBool(FunctionCall2Coll(&eqs[i], collations[i],
+													   prev[i],
+													   VectorBatchGetDatum(input, attnos[i], row))))
+			return false;
+	}
+	return true;
+}
+
+static void
+vwin_save_keys(VectorWindowAggState *state, VectorBatch *input, int row)
+{
+	MemoryContext oldcontext = MemoryContextSwitchTo(state->key_context);
+	int			i;
+
+	for (i = 0; i < state->part_ncols; i++)
+	{
+		int			attno = state->part_attnos[i];
+
+		state->prev_part_null[i] = VectorBatchIsNull(input, attno, row);
+		if (!state->prev_part_null[i])
+			state->prev_part[i] =
+				datumCopy(VectorBatchGetDatum(input, attno, row),
+						  state->input->columns[attno].typbyval,
+						  state->input->columns[attno].typlen);
+	}
+	for (i = 0; i < state->ord_ncols; i++)
+	{
+		int			attno = state->ord_attnos[i];
+
+		state->prev_ord_null[i] = VectorBatchIsNull(input, attno, row);
+		if (!state->prev_ord_null[i])
+			state->prev_ord[i] =
+				datumCopy(VectorBatchGetDatum(input, attno, row),
+						  state->input->columns[attno].typbyval,
+						  state->input->columns[attno].typlen);
+	}
+	MemoryContextSwitchTo(oldcontext);
+}
+
+/*
+ * Begin a partition: reset the shared aggcontext and every transition,
+ * drop the previous row's keys.
+ */
+static void
+vwin_begin_partition(VectorWindowAggState *state)
+{
+	MemoryContext oldcontext;
+	int			fi;
+
+	if (state->nfuncs > 0)
+	{
+		/*
+		 * All transitions are owned by the shared aggcontext, so one
+		 * reset clears them together (the row executor does the same at
+		 * its partition boundary).
+		 */
+		MemoryContextResetAndDeleteChildren(state->wstate->aggcontext);
+	}
+	for (fi = 0; fi < state->nfuncs; fi++)
+	{
+		VectorWindowFuncState *f = &state->funcs[fi];
+
+		if (f->kind != VW_AGG)
+			continue;
+		if (f->initValueIsNull)
+			f->transValue = f->initValue;
+		else
+		{
+			oldcontext = MemoryContextSwitchTo(state->wstate->aggcontext);
+			f->transValue = datumCopy(f->initValue, f->transtypeByVal,
+									  f->transtypeLen);
+			MemoryContextSwitchTo(oldcontext);
+		}
+		f->transValueIsNull = f->initValueIsNull;
+		f->transValueCount = 0;
+		f->result_isnull = true;
+	}
+	state->rownum = 0;
+	state->peer_first_rownum = 0;
+	state->dense_count = 0;
+	MemoryContextReset(state->key_context);
+	state->have_partition = true;
+}
+
+/*
+ * Close the current peer group: freeze the group's context (first row
+ * number, dense count, finalized deferred-aggregate values copied into
+ * the pending store context) before the caller moves the counters on to
+ * the next group or partition.
+ */
+static void
+vwin_close_peer(VectorWindowAggState *state)
+{
+	MemoryContext oldcontext;
+	int			fi;
+
+	if (!state->pend_mode)
+		return;
+	Assert(state->pend_nrows > 0);
+	oldcontext = MemoryContextSwitchTo(state->pend_context);
+	for (fi = 0; fi < state->nfuncs; fi++)
+	{
+		VectorWindowFuncState *f = &state->funcs[fi];
+
+		if (f->kind != VW_AGG || !state->range_mode)
+			continue;
+		f->result = vwin_finalize(state, f, &f->result_isnull);
+		if (!f->result_isnull)
+			f->result = datumCopy(f->result, f->resulttypeByVal,
+								  f->resulttypeLen);
+	}
+	state->pend_first_rownum = state->peer_first_rownum;
+	state->pend_rowbase = state->peer_first_rownum;
+	state->pend_dense = state->dense_count;
+	MemoryContextSwitchTo(oldcontext);
+}
+
+/*
+ * Emit one row into the output batch (stream mode: no deferred
+ * aggregates).  The caller has switched to the batch's varlena context.
+ */
+static void
+vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
+			 int outr)
+{
+	VectorBatch *out = state->out;
+	int			col;
+
+	for (col = 0; col < state->ncols; col++)
+	{
+		VectorColumn *column = &out->columns[col];
+		Datum		value = (Datum) 0;
+		bool		isnull = true;
+
+		if (state->col_input[col] >= 0)
+		{
+			int			attno = state->col_input[col];
+
+			isnull = VectorBatchIsNull(input, attno, row);
+			if (!isnull)
+				value = VectorBatchGetDatum(input, attno, row);
+		}
+		else
+		{
+			VectorWindowFuncState *f = &state->funcs[state->col_func[col]];
+
+			switch (f->kind)
+			{
+				case VW_ROW_NUMBER:
+					value = Int64GetDatum(state->rownum);
+					isnull = false;
+					break;
+				case VW_RANK:
+					value = Int64GetDatum(state->peer_first_rownum);
+					isnull = false;
+					break;
+				case VW_DENSE_RANK:
+					value = Int64GetDatum(state->dense_count);
+					isnull = false;
+					break;
+				default:
+					value = vwin_finalize(state, f, &isnull);
+					break;
+			}
+		}
+		if (!isnull)
+			value = VectorBatchCopyDatumInContext(out, col, value, false);
+		VectorColumnSetDatum(column, outr, value, isnull);
+	}
+}
+
+/*
+ * Consume the next selected row of the input batch.  Returns false
+ * without consuming when the row opens a new peer group while the
+ * closed group's rows still wait in pending: the caller drains pending
+ * into the output batch first, then calls again.
+ */
+static bool
+vwin_process_row(VectorWindowAggState *state, int *out_nrows)
+{
+	VectorBatch *input = state->input;
+	int			row = VectorBatchSelectedRow(input, state->input_row);
+	int			fi;
+	bool		new_peer = false;
+
+	if (!state->have_partition)
+	{
+		vwin_begin_partition(state);
+		new_peer = true;
+	}
+	else if (!vwin_keys_same(state, state->part_eq, state->part_collations,
+							 state->part_attnos, state->part_ncols,
+							 state->prev_part, state->prev_part_null,
+							 input, row))
+	{
+		if (!state->group_closed)
+		{
+			vwin_close_peer(state);
+			state->group_closed = true;
+		}
+		if (state->pend_nrows > 0)
+			return false;
+		vwin_begin_partition(state);
+		new_peer = true;
+	}
+	else if (!vwin_keys_same(state, state->ord_eq, state->ord_collations,
+							 state->ord_attnos, state->ord_ncols,
+							 state->prev_ord, state->prev_ord_null,
+							 input, row))
+	{
+		if (!state->group_closed)
+		{
+			vwin_close_peer(state);
+			state->group_closed = true;
+		}
+		if (state->pend_nrows > 0)
+			return false;
+		new_peer = true;
+	}
+
+	/* the row is ours: advance the cursor and fold it in */
+	state->input_row++;
+	state->group_closed = false;
+	state->rownum++;
+	if (new_peer)
+	{
+		state->peer_first_rownum = state->rownum;
+		state->dense_count++;
+	}
+	vwin_save_keys(state, input, row);
+
+	for (fi = 0; fi < state->nfuncs; fi++)
+	{
+		VectorWindowFuncState *f = &state->funcs[fi];
+
+		if (f->kind != VW_AGG)
+			continue;
+		vwin_advance(state, f, row);
+	}
+
+	if (state->pend_mode)
+		vwin_pend_append(state, input, row);
+	else
+	{
+		VectorBatch *out = state->out;
+
+		MemoryContextSwitchTo(out->varlena_context);
+		vwin_out_row(state, input, row, *out_nrows);
+		MemoryContextSwitchTo(state->context);
+		*out_nrows += 1;
+	}
+	return true;
+}
+
+/* ---------------------------------------------------------------------
+ * Driver
+ * --------------------------------------------------------------------- */
+
+/*
+ * Evaluate every window-function argument expression batch-wide, once
+ * per input batch fill.
+ */
+static void
+vwin_eval_args(VectorWindowAggState *state)
+{
+	int			fi;
+	int			i;
+
+	if (state->args_gen == state->input->gen)
+		return;
+	state->args_gen = state->input->gen;
+	for (fi = 0; fi < state->nfuncs; fi++)
+	{
+		VectorWindowFuncState *f = &state->funcs[fi];
+
+		if (f->kind != VW_AGG)
+			continue;
+		for (i = 0; i < f->numArguments; i++)
+			VectorExprEval(state->input, f->argexprs[i]);
+	}
+}
+
+bool
+VectorWindowAggNextBatch(VectorWindowAggState *state)
+{
+	VectorBatch *out = state->out;
+	Instrumentation *instr = state->wstate->ss.ps.instrument;
+	int			out_nrows = 0;
+
+	if (state->done)
+		return false;
+	VectorBatchReset(out);
+	if (instr)
+		InstrStartNode(instr);
+
+	while (out_nrows < out->capacity)
+	{
+		if (state->pend_nrows > 0 && state->group_closed)
+		{
+			out_nrows = vwin_pend_flush(state, out_nrows);
+			continue;
+		}
+		if (state->input_row < state->input->nselected)
+		{
+			/* a blocked return re-enters after the drain above */
+			vwin_process_row(state, &out_nrows);
+			continue;
+		}
+		if (state->input_done)
+			break;
+		if (!VectorSortNextBatch(state->sort, state->input, state->attnos))
+		{
+			state->input_done = true;
+			continue;
+		}
+		state->input_row = 0;
+		MemoryContextReset(state->scratch);
+		vwin_eval_args(state);
+	}
+
+	/* input exhausted: close the trailing peer group */
+	if (state->input_done && !state->eof_flushed && state->have_partition)
+	{
+		state->eof_flushed = true;
+		if (!state->group_closed)
+		{
+			vwin_close_peer(state);
+			state->group_closed = true;
+		}
+		while (state->pend_nrows > 0 && out_nrows < out->capacity)
+			out_nrows = vwin_pend_flush(state, out_nrows);
+	}
+	state->done = state->input_done && state->eof_flushed &&
+		state->pend_nrows == 0;
+
+	VectorBatchSetRowCount(out, out_nrows);
+	if (instr)
+		InstrStopNode(instr, (double) out_nrows);
+	return out->nselected > 0;
+}
+
+/* ---------------------------------------------------------------------
+ * Create / Destroy / Reset
+ * --------------------------------------------------------------------- */
+
+/*
+ * The region drained its leaf into the sort before the driver started:
+ * the input shell still holds the final drained batch's rows, which are
+ * already in the sort — park the cursor past them.
+ */
+void
+VectorWindowAggDrained(VectorWindowAggState *state)
+{
+	state->input_row = state->input->nselected;
+	state->args_gen = state->input->gen;
+}
+
+VectorWindowAggState *
+VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
+					  SortState *sort, VectorBatch *input,
+					  const int *attnos)
+{
+	VectorWindowAggState *state;
+	WindowAgg  *node = (WindowAgg *) wstate->ss.ps.plan;
+	VectorExprVarMap vars;
+	Plan	   *leaf;
+	MemoryContext oldcontext;
+	ListCell   *lc;
+	int			col;
+	int			fi = 0;
+
+	leaf = outerPlan(sort->ss.ps.plan);
+	Assert(leaf != NULL);
+
+	oldcontext = MemoryContextSwitchTo(parent);
+	state = MemoryContextAllocZero(parent, sizeof(VectorWindowAggState));
+	state->context = parent;
+	state->wstate = wstate;
+	state->sort = sort;
+	state->input = input;
+	state->attnos = attnos;
+	state->range_mode =
+		(node->frameOptions & FRAMEOPTION_RANGE) != 0;
+	state->ncols = list_length(node->plan.targetlist);
+	state->out = VectorBatchCreate(parent, ExecGetResultType(&wstate->ss.ps),
+								   VECTOR_BATCH_DEFAULT_CAPACITY, false);
+	if (state->out->ncols != state->ncols)
+	{
+		VectorWindowAggDestroy(state);
+		MemoryContextSwitchTo(oldcontext);
+		return NULL;
+	}
+
+	state->col_input = palloc(sizeof(int) * state->ncols);
+	state->col_func = palloc(sizeof(int) * state->ncols);
+	state->pend_store = palloc0(sizeof(bool) * state->ncols);
+	state->funcs = palloc0(sizeof(VectorWindowFuncState) * state->ncols);
+	for (col = 0; col < state->ncols; col++)
+	{
+		state->col_input[col] = -1;	/* no pass-through source yet */
+		state->col_func[col] = -1;	/* no window function yet */
+	}
+
+	memset(&vars, 0, sizeof(vars));
+	vars.estate = wstate->ss.ps.state;
+	vars.parent = &wstate->ss.ps;
+	vars.allow_correlated = false;
+	vars.outer_ncols = list_length(leaf->targetlist);
+	vars.outer_attnos = palloc(sizeof(AttrNumber) * Max(vars.outer_ncols, 1));
+	{
+		ListCell   *tle;
+
+		col = 0;
+		if (IsA(leaf, SeqScan))
+		{
+			SeqScan    *scan = (SeqScan *) leaf;
+
+			vars.scanrelid = scan->scanrelid;
+			foreach(tle, leaf->targetlist)
+			{
+				TargetEntry *te = (TargetEntry *) lfirst(tle);
+
+				if (!IsA(te->expr, Var) ||
+					((Var *) te->expr)->varno != scan->scanrelid)
+				{
+					VectorWindowAggDestroy(state);
+					MemoryContextSwitchTo(oldcontext);
+					return NULL;
+				}
+				vars.outer_attnos[col++] = ((Var *) te->expr)->varattno;
+			}
+		}
+		else
+		{
+			foreach(tle, leaf->targetlist)
+			{
+				vars.outer_attnos[col] = col + 1;
+				col++;
+			}
+		}
+	}
+
+	state->part_ncols = node->partNumCols;
+	state->part_attnos = palloc(sizeof(int) * Max(node->partNumCols, 1));
+	state->part_eq = palloc0(sizeof(FmgrInfo) * Max(node->partNumCols, 1));
+	state->part_collations = palloc(sizeof(Oid) * Max(node->partNumCols, 1));
+	for (col = 0; col < node->partNumCols; col++)
+	{
+		int			attno = attnos[node->partColIdx[col] - 1];
+
+		if (attno < 0 || attno >= input->ncols)
+			elog(ERROR, "window partition key is missing from the input "
+				 "batch");
+		state->part_attnos[col] = attno;
+		state->part_collations[col] = node->partCollations[col];
+		fmgr_info(get_opcode(node->partOperators[col]), &state->part_eq[col]);
+	}
+	state->ord_ncols = node->ordNumCols;
+	state->ord_attnos = palloc(sizeof(int) * Max(node->ordNumCols, 1));
+	state->ord_eq = palloc0(sizeof(FmgrInfo) * Max(node->ordNumCols, 1));
+	state->ord_collations = palloc(sizeof(Oid) * Max(node->ordNumCols, 1));
+	for (col = 0; col < node->ordNumCols; col++)
+	{
+		int			attno = attnos[node->ordColIdx[col] - 1];
+
+		if (attno < 0 || attno >= input->ncols)
+			elog(ERROR, "window order key is missing from the input batch");
+		state->ord_attnos[col] = attno;
+		state->ord_collations[col] = node->ordCollations[col];
+		fmgr_info(get_opcode(node->ordOperators[col]), &state->ord_eq[col]);
+	}
+
+	/* collect window functions and pass-through columns */
+	{
+		bool		has_agg = false;
+
+		col = 0;				/* the varmap block above left it at the
+								 * leaf's targetlist length */
+		foreach(lc, node->plan.targetlist)
+		{
+			TargetEntry *te = (TargetEntry *) lfirst(lc);
+
+			if (IsA(te->expr, WindowFunc))
+			{
+				WindowFunc *wfunc = (WindowFunc *) te->expr;
+				VectorWindowFuncState *f = &state->funcs[fi];
+				ListCell   *arglc;
+
+				f->outcol = fi;
+				state->col_func[col] = fi;
+				if (!wfunc->winagg)
+				{
+					f->kind = wfunc->winfnoid == VW_ROW_NUMBER_FUNCOID ?
+						VW_ROW_NUMBER :
+						(wfunc->winfnoid == VW_RANK_FUNCOID ? VW_RANK :
+						 VW_DENSE_RANK);
+				}
+				else
+				{
+					int			i = 0;
+
+					f->kind = VW_AGG;
+					has_agg = true;
+					vwin_init_peragg(f, wfunc);
+					f->argexprs = wfunc->args != NIL ?
+						palloc0(sizeof(VectorExprState *) *
+								list_length(wfunc->args)) : NULL;
+					foreach(arglc, wfunc->args)
+					{
+						f->argexprs[i] = VectorExprCompile(parent,
+														   (Expr *) lfirst(arglc),
+														   input, &vars);
+						if (f->argexprs[i] == NULL)
+						{
+							VectorWindowAggDestroy(state);
+							MemoryContextSwitchTo(oldcontext);
+							return NULL;
+						}
+						i++;
+					}
+				}
+				fi++;
+			}
+			else if (IsA(te->expr, Var))
+			{
+				Var		   *var = (Var *) te->expr;
+				int			attno;
+
+				if (var->varno != OUTER_VAR || var->varattno < 1 ||
+					var->varlevelsup != 0)
+				{
+					VectorWindowAggDestroy(state);
+					MemoryContextSwitchTo(oldcontext);
+					return NULL;
+				}
+				attno = attnos[var->varattno - 1];
+				if (attno < 0 || attno >= input->ncols)
+				{
+					VectorWindowAggDestroy(state);
+					MemoryContextSwitchTo(oldcontext);
+					return NULL;
+				}
+				state->col_input[col] = attno;
+			}
+			else
+			{
+				/* e.g. a planner-replaced NULL Const for an unused
+				 * subquery output: the batch machinery has no source */
+				VectorWindowAggDestroy(state);
+				MemoryContextSwitchTo(oldcontext);
+				return NULL;
+			}
+			col++;
+		}
+		state->nfuncs = fi;
+
+		/*
+		 * The whole node carries one frame: RANGE makes every aggregate
+		 * peer-deferred and holds rows in the pending store until the
+		 * group closes; with ROWS (or without aggregates) every row is
+		 * emitted on arrival.
+		 */
+		state->pend_mode = state->range_mode && has_agg;
+		for (col = 0; col < state->ncols; col++)
+			state->pend_store[col] = state->pend_mode &&
+				state->col_input[col] >= 0;
+	}
+
+	state->key_context = AllocSetContextCreate(parent,
+											   "Vector Window Keys",
+											   ALLOCSET_SMALL_SIZES);
+	state->pend_context = AllocSetContextCreate(parent,
+												"Vector Window Pending",
+												ALLOCSET_DEFAULT_SIZES);
+	state->scratch = AllocSetContextCreate(parent,
+										   "Vector Window Scratch",
+										   ALLOCSET_DEFAULT_SIZES);
+
+	/*
+	 * The previous row's key value copies live in key_context, the
+	 * arrays holding them here; save_keys refills both per partition.
+	 */
+	state->prev_part = palloc(sizeof(Datum) * Max(state->part_ncols, 1));
+	state->prev_part_null = palloc(sizeof(bool) * Max(state->part_ncols, 1));
+	state->prev_ord = palloc(sizeof(Datum) * Max(state->ord_ncols, 1));
+	state->prev_ord_null = palloc(sizeof(bool) * Max(state->ord_ncols, 1));
+
+	MemoryContextSwitchTo(oldcontext);
+	return state;
+}
+
+void
+VectorWindowAggDestroy(VectorWindowAggState *state)
+{
+	int			i;
+	int			j;
+
+	if (state == NULL)
+		return;
+	for (i = 0; i < state->nfuncs; i++)
+	{
+		VectorWindowFuncState *f = &state->funcs[i];
+
+		if (f->argexprs != NULL)
+		{
+			for (j = 0; j < f->numArguments; j++)
+				if (f->argexprs[j] != NULL)
+					VectorExprDestroy(f->argexprs[j]);
+			pfree(f->argexprs);
+		}
+	}
+	if (state->pend_context != NULL)
+		MemoryContextDelete(state->pend_context);
+	if (state->key_context != NULL)
+		MemoryContextDelete(state->key_context);
+	if (state->scratch != NULL)
+		MemoryContextDelete(state->scratch);
+	if (state->out != NULL)
+		VectorBatchDestroy(state->out);
+	pfree(state);
+}
+
+void
+VectorWindowAggReset(VectorWindowAggState *state)
+{
+	state->args_gen = 0;
+	state->input_row = 0;
+	state->input_done = false;
+	state->eof_flushed = false;
+	state->done = false;
+	state->have_partition = false;
+	state->group_closed = false;
+	state->pend_nrows = 0;
+	if (state->pend_context != NULL)
+		MemoryContextReset(state->pend_context);
+	state->pend_vals = NULL;
+	state->pend_nulls = NULL;
+	state->pend_capacity = 0;
+	if (state->scratch != NULL)
+		MemoryContextReset(state->scratch);
+	if (state->key_context != NULL)
+		MemoryContextReset(state->key_context);
+}
+
+VectorBatch *
+VectorWindowAggOutputBatch(VectorWindowAggState *state)
+{
+	return state->out;
+}

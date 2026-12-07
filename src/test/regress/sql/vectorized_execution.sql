@@ -2441,3 +2441,102 @@ RESET statement_timeout;
 RESET optimizer;
 RESET gp_vectorized_execution;
 DROP TABLE vector_projgen;
+
+-- ---- Vectorized WindowAgg: cumulative frames and ranking functions ----
+-- The streaming window driver covers rank/dense_rank/row_number and plain
+-- aggregates over cumulative UNBOUNDED PRECEDING .. CURRENT ROW frames
+-- (ROWS explicit or the default RANGE).  Every output below is stable
+-- under row order inside peer groups: either aggregated per group, or
+-- computed over an ORDER BY whose keys are unique.
+DROP TABLE IF EXISTS vector_window_t;
+CREATE TABLE vector_window_t
+(id int4, g int4, o int4, v numeric(10,2), t text)
+DISTRIBUTED BY (id);
+INSERT INTO vector_window_t
+SELECT g, g % 7, g % 23,
+       CASE WHEN g % 9 = 0 THEN NULL ELSE (g % 100)::numeric END,
+       CASE WHEN g % 5 = 0 THEN NULL ELSE 't' || (g % 3) END
+FROM generate_series(1, 6000) AS g;
+-- a NULL partition-key group and NULL values
+INSERT INTO vector_window_t
+SELECT 10000 + g, NULL, g % 11, NULL, 'z' FROM generate_series(1, 40) AS g;
+-- an oversized peer group: one (g,o) with more rows than a batch holds
+INSERT INTO vector_window_t
+SELECT 20000 + g, 1, 1, (g % 50)::numeric, 'big' FROM generate_series(1, 4200) AS g;
+ANALYZE vector_window_t;
+SET gp_vectorized_execution = force;
+
+-- ranking family over unique keys: deterministic per row
+SELECT id, g, o,
+       rank() OVER (PARTITION BY g ORDER BY o, id) r,
+       dense_rank() OVER (PARTITION BY g ORDER BY o, id) dr,
+       row_number() OVER (PARTITION BY g ORDER BY o, id) rn
+FROM vector_window_t WHERE g = 3 AND o < 4 ORDER BY id;
+
+-- cumulative RANGE (default frame): peer-inclusive values are constant
+-- per peer group, so aggregating per (g,o) keeps the output stable
+SELECT g, o, count(*) n, min(s_range) s, min(mx) mx, min(r) r
+FROM (SELECT g, o,
+             sum(v) OVER (PARTITION BY g ORDER BY o) s_range,
+             max(v) OVER (PARTITION BY g ORDER BY o) mx,
+             rank() OVER (PARTITION BY g ORDER BY o) r
+      FROM vector_window_t WHERE g IS NOT NULL AND g < 3) x
+GROUP BY g, o ORDER BY g, o;
+
+-- explicit ROWS frame and count(*) over the oversized peer group
+SELECT min(rn) rn_min, max(rn) rn_max, count(*) n,
+       count(DISTINCT r) ranks, min(r) r_min,
+       count(DISTINCT s_rows) svals, min(s_rows) s_min, max(s_rows) s_max,
+       count(DISTINCT cnt) cnts
+FROM (SELECT row_number() OVER (PARTITION BY g ORDER BY o, id) rn,
+             rank() OVER (PARTITION BY g ORDER BY o) r,
+             sum(v) OVER (PARTITION BY g ORDER BY o
+                          ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) s_rows,
+             count(*) OVER (PARTITION BY g ORDER BY o) cnt
+      FROM vector_window_t WHERE g = 1 AND o = 1) y;
+
+-- NULL partition key and NULL values stream through the same driver
+SELECT g, o, count(*) n,
+       count(v) vnotnull,
+       max(r) rmax
+FROM (SELECT g, o, v,
+             rank() OVER (PARTITION BY g ORDER BY o, id) r
+      FROM vector_window_t WHERE g IS NULL) z
+GROUP BY g, o ORDER BY o;
+
+-- unsupported shapes decline to the row executor and stay correct
+SELECT g, o, lag(v) OVER (PARTITION BY g ORDER BY o, id) lag_v
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+SELECT g, o, sum(v) OVER (PARTITION BY g) s_all
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+SELECT g, o, sum(v) OVER (ORDER BY o, id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) s_mov
+FROM vector_window_t WHERE id <= 8 ORDER BY id;
+SELECT g, o, rank() OVER (PARTITION BY g ORDER BY o, id) r
+FROM vector_window_t t
+WHERE EXISTS (SELECT 1 FROM vector_window_t u
+              WHERE u.g = t.g AND u.id < t.id + 3)
+  AND id <= 6 ORDER BY id;
+-- a REWIND-capable consumer directly above the region (a paramless
+-- nested loop pins the window side as its outer): the region's sort
+-- belongs to the window driver and must never serve raw sorted rows
+DROP TABLE IF EXISTS vector_window_rep;
+CREATE TABLE vector_window_rep (k int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_window_rep SELECT g FROM generate_series(1, 9) g;
+ANALYZE vector_window_rep;
+SELECT sum(s.r + s.id + wrep.k)
+FROM (SELECT id, rank() OVER (PARTITION BY g ORDER BY o, id) r
+      FROM vector_window_t WHERE g = 5) s
+     LEFT JOIN vector_window_rep wrep ON wrep.k < 100;
+DROP TABLE vector_window_rep;
+
+-- computed output columns beside a window function decline the region
+-- to the row executor instead of failing at executor init
+SELECT id + 1 AS x, rank() OVER (PARTITION BY g ORDER BY o, id) r
+FROM vector_window_t WHERE id <= 6 ORDER BY id;
+-- the unused-subquery-column rewrite puts a Const into the window
+-- targetlist: same decline, correct row results
+SELECT count(s.r) FROM
+  (SELECT id, rank() OVER (PARTITION BY id % 3 ORDER BY id % 5) r
+   FROM vector_window_t WHERE id < 30) s;
+RESET gp_vectorized_execution;
+DROP TABLE vector_window_t;
