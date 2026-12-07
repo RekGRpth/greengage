@@ -14,11 +14,16 @@
 #include "executor/nodeHash.h"
 #include "executor/vectorHashJoin.h"
 #include "fmgr.h"
+#include "common/hashfn.h"
 #include "miscadmin.h"
 #include "nodes/nodeFuncs.h"
 #include "utils/datum.h"
 #include "utils/faultinjector.h"
+#include "utils/builtins.h"
 #include "utils/lsyscache.h"
+#include "utils/fmgroids.h"
+#include "utils/pg_locale.h"
+#include "catalog/pg_collation_d.h"
 
 /* same state-machine constants as nodeHashjoin.c */
 #define HJ_NEED_NEW_OUTER		2
@@ -35,6 +40,17 @@ static TupleTableSlot *VectorHashJoinNextRowBody(VectorHashJoinState *state,
 												 VectorBatch *batch, int position);
 static TupleTableSlot *VectorHashJoinContinueBody(VectorHashJoinState *state);
 static TupleTableSlot *VectorHashJoinFinishBody(VectorHashJoinState *state);
+
+typedef enum VectorHashJoinHashKind
+{
+	VH_HASH_FMGR = 0,			/* generic fmgr call */
+	VH_HASH_INT2,
+	VH_HASH_INT4,
+	VH_HASH_INT8,
+	VH_HASH_OID,
+	VH_HASH_BPCHAR,
+	VH_HASH_TEXT,
+} VectorHashJoinHashKind;
 
 struct VectorHashJoinState
 {
@@ -87,6 +103,12 @@ struct VectorHashJoinState
 	bool		anti_join;		/* ANTI/LASJ: a matched row is never emitted */
 	bool		notin_join;		/* LASJ NOTIN: null probe keys never match */
 	bool		hash_direct;	/* single key: hash straight from the batch */
+	/*
+	 * Single-key probe hashing resolved to the standard hash function's
+	 * own body (see vh_probe_hash); VH_HASH_FMGR is the generic call.
+	 */
+	VectorHashJoinHashKind probe_hash_kind;
+	Oid			probe_hash_coll;
 	Datum		probe_key;		/* current probe key (survives a resume) */
 	/*
 	 * Batched fill_inner finish: a cursor over the hash table's buckets that
@@ -388,6 +410,69 @@ VectorHashProbeFastGate(VectorHashJoinState *state)
  * batch, and return the number of output rows produced.  May stop early on
  * output capacity, leaving a resume cursor inside the current bucket walk.
  */
+/*
+ * The standard single-key hash functions' own bodies, inlined into the
+ * probe loop: the fmgr wrapper showed as FunctionCall1Coll in profiles
+ * of join-heavy plans.  Varlena types take the deterministic-collation
+ * branch (hash_any over the packed payload); anything else - a
+ * non-deterministic collation or an unrecognized function - keeps the
+ * generic fmgr call with its exact semantics, including the
+ * indeterminate-collation error.
+ */
+static inline uint32
+vh_probe_hash(VectorHashJoinState *state, Datum keyval)
+{
+	HashJoinTable hashtable = state->hj->hj_HashTable;
+
+	switch (state->probe_hash_kind)
+	{
+		case VH_HASH_INT2:
+			return hash_uint32((int32) DatumGetInt16(keyval));
+		case VH_HASH_INT4:
+			return hash_uint32(DatumGetInt32(keyval));
+		case VH_HASH_INT8:
+			{
+				int64		val = DatumGetInt64(keyval);
+				uint32		lohalf = (uint32) val;
+				uint32		hihalf = (uint32) (val >> 32);
+
+				lohalf ^= (val >= 0) ? hihalf : ~hihalf;
+				return hash_uint32(lohalf);
+			}
+		case VH_HASH_OID:
+			return hash_uint32((uint32) DatumGetObjectId(keyval));
+		case VH_HASH_BPCHAR:
+		case VH_HASH_TEXT:
+			{
+				struct varlena *detowed = PG_DETOAST_DATUM_PACKED(keyval);
+				Oid			collid = state->probe_hash_coll;
+				uint32		result;
+
+				if (collid == InvalidOid)
+					return DatumGetUInt32(FunctionCall1Coll(
+											 &hashtable->outer_hashfunctions[0],
+											 collid, keyval));
+				if (!lc_collate_is_c(collid) &&
+					collid != DEFAULT_COLLATION_OID)
+					return DatumGetUInt32(FunctionCall1Coll(
+											 &hashtable->outer_hashfunctions[0],
+											 collid, keyval));
+				result = hash_any((unsigned char *) VARDATA_ANY(detowed),
+								  state->probe_hash_kind == VH_HASH_BPCHAR ?
+								  bpchartruelen(VARDATA_ANY(detowed),
+												VARSIZE_ANY_EXHDR(detowed)) :
+								  VARSIZE_ANY_EXHDR(detowed));
+				if ((Pointer) detowed != DatumGetPointer(keyval))
+					pfree(detowed);
+				return result;
+			}
+		default:
+			return DatumGetUInt32(FunctionCall1Coll(
+									 &hashtable->outer_hashfunctions[0],
+									 state->probe_hash_coll, keyval));
+	}
+}
+
 static int
 VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 {
@@ -462,9 +547,7 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 					hashvalue = 0;	/* null hashes as zero, like the interp */
 				}
 				else
-					hashvalue = DatumGetUInt32(FunctionCall1Coll(
-								 &hashtable->outer_hashfunctions[0],
-								 hashtable->collations[0], keyval));
+					hashvalue = vh_probe_hash(state, keyval);
 			}
 			else
 			{
@@ -1109,6 +1192,31 @@ VectorHashJoinBuild(VectorHashJoinState *state)
 									PlanStateOperatorMemKB((PlanState *) hashNode));
 	node->hj_HashTable = hashtable;
 	hashNode->hashtable = hashtable;
+	state->probe_hash_coll = hashtable->collations[0];
+	switch (hashtable->outer_hashfunctions[0].fn_oid)
+	{
+		case F_HASHINT2:
+			state->probe_hash_kind = VH_HASH_INT2;
+			break;
+		case F_HASHINT4:
+			state->probe_hash_kind = VH_HASH_INT4;
+			break;
+		case F_HASHINT8:
+			state->probe_hash_kind = VH_HASH_INT8;
+			break;
+		case F_HASHOID:
+			state->probe_hash_kind = VH_HASH_OID;
+			break;
+		case F_HASHBPCHAR:
+			state->probe_hash_kind = VH_HASH_BPCHAR;
+			break;
+		case F_HASHTEXT:
+			state->probe_hash_kind = VH_HASH_TEXT;
+			break;
+		default:
+			state->probe_hash_kind = VH_HASH_FMGR;
+			break;
+	}
 
 	/* CDB: the spill-reload path expects the stats workarea under EXPLAIN */
 	if ((node->js.ps.state->es_instrument & INSTRUMENT_CDB) != 0)
