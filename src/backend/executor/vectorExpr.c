@@ -1406,7 +1406,7 @@ setup_saop_set(VectorExprStep *step, Oid elemtype, Oid collation, Oid opfuncid)
 }
 
 static VectorExprStep *
-build_func_step(Oid functionid, Oid resulttype, int32 resulttypmod,
+build_func_step(Expr *expr, Oid functionid, Oid resulttype, int32 resulttypmod,
 				Oid collation, List *args, VectorBatch *batch,
 				const VectorExprVarMap *vars, VectorExprStep *case_test)
 {
@@ -1417,6 +1417,14 @@ build_func_step(Oid functionid, Oid resulttype, int32 resulttypmod,
 	step = alloc_step(VEC_FUNC, list_length(args), batch->capacity);
 	init_value(&step->value, resulttype, resulttypmod, batch->capacity, true, batch->packed_i32);
 	fmgr_info(functionid, &step->u.func.fn);
+	/*
+	 * A function with polymorphic arguments learns their actual types
+	 * from the expression node it is called for (get_fn_expr_argtype),
+	 * as the regular executor sets up in ExecInitFunc: without the node
+	 * every such argument reads as the unknown type, and a function
+	 * that needs its real type fails or misbehaves.
+	 */
+	fmgr_info_set_expr((Node *) expr, &step->u.func.fn);
 	step->u.func.fcinfo = palloc0(SizeForFunctionCallInfo(list_length(args)));
 	InitFunctionCallInfoData(*step->u.func.fcinfo, &step->u.func.fn,
 							 list_length(args), collation, NULL, NULL);
@@ -1529,7 +1537,7 @@ build_step(Expr *expr, VectorBatch *batch, const VectorExprVarMap *vars,
 				int32		resulttypmod = IsA(expr, NullIfExpr) ?
 					exprTypmod((Node *) expr) : -1;
 
-				step = build_func_step(op->opfuncid, resulttype, resulttypmod,
+				step = build_func_step(expr, op->opfuncid, resulttype, resulttypmod,
 									   op->inputcollid, op->args, batch, vars, case_test);
 				if (step != NULL && IsA(expr, NullIfExpr))
 					step->kind = VEC_NULLIF;
@@ -1543,7 +1551,7 @@ build_step(Expr *expr, VectorBatch *batch, const VectorExprVarMap *vars,
 
 				if (func->funcvariadic)
 					return NULL;
-				return build_func_step(func->funcid, func->funcresulttype, -1,
+				return build_func_step(expr, func->funcid, func->funcresulttype, -1,
 									   func->inputcollid, func->args, batch, vars, case_test);
 			}
 		case T_MinMaxExpr:

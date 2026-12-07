@@ -2247,6 +2247,54 @@ SELECT a, b, coalesce(c, '<null>') AS c FROM vector_copy_extra ORDER BY 1, 2;
 SELECT errmsg FROM gp_read_error_log('vector_copy_extra');
 RESET gp_vectorized_execution;
 DROP TABLE vector_copy_extra;
+-- ---- Fast COPY parse reads the residual of an empty line ----
+-- When every field is parsed on the QE (a replicated table), the QD
+-- stops before the first field and forwards the whole line.  The fast
+-- parse flagged that residual only for a non-empty line, so an empty
+-- line - one empty field - left the QE with zero fields: it reported a
+-- missing column instead of storing the empty string, and hid the
+-- input error of a column type that rejects it.
+CREATE TABLE vector_copy_blank_r (t text) DISTRIBUTED REPLICATED;
+CREATE TABLE vector_copy_blank_i (a int) DISTRIBUTED REPLICATED;
+SET gp_vectorized_execution = force;
+COPY vector_copy_blank_r FROM stdin;
+x
+
+y
+\.
+COPY vector_copy_blank_i FROM stdin LOG ERRORS SEGMENT REJECT LIMIT 10 ROWS;
+1
+
+2
+\.
+SELECT t, t IS NULL AS is_null, count(*) FROM vector_copy_blank_r
+GROUP BY 1, 2 ORDER BY 3, 1;
+-- The error is the type's own input error, once per segment: the message
+-- is what matters.
+SELECT DISTINCT errmsg FROM gp_read_error_log('vector_copy_blank_i') ORDER BY 1;
+SELECT count(*) AS loaded FROM vector_copy_blank_i;
+RESET gp_vectorized_execution;
+DROP TABLE vector_copy_blank_r;
+DROP TABLE vector_copy_blank_i;
+-- ---- Polymorphic function arguments keep their type ----
+-- The vectorized function call gave fmgr no expression node, so a
+-- function declared over anyelement could not tell the actual type of
+-- its argument and failed to start ("could not determine actual type of
+-- argument declared anyelement"), for a plain column and a whole-row
+-- variable alike.  hstore's populate_record failed the same way with
+-- "first argument must be a rowtype".
+CREATE FUNCTION vector_poly_type(anyelement) RETURNS text
+LANGUAGE sql IMMUTABLE AS $$ SELECT pg_typeof($1)::text $$;
+CREATE TABLE vector_poly_arg (a int, b text) DISTRIBUTED BY (a);
+INSERT INTO vector_poly_arg VALUES (1, 'foo'), (2, NULL);
+SET gp_vectorized_execution = force;
+SET optimizer = off;
+SELECT vector_poly_type(a), vector_poly_type(b), vector_poly_type(v)
+FROM vector_poly_arg v ORDER BY a;
+RESET optimizer;
+RESET gp_vectorized_execution;
+DROP TABLE vector_poly_arg;
+DROP FUNCTION vector_poly_type(anyelement);
 -- ---- Partial hash aggregate groups by its keys only ----
 -- The fast group table treated every input column the standard hash
 -- table carries (numhashGrpCols) as a grouping key; for a partial
