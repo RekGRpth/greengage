@@ -46,7 +46,9 @@
 
 typedef struct VectorizeContext
 {
-	plan_tree_base_prefix base;
+	plan_tree_base_prefix base; /* must stay first: plan_tree_walker reads
+								 * the context through this prefix */
+	bool		has_cross_slice_share;
 	PlannedStmt *stmt;
 	int			slice;
 	int			next_plan_node_id;
@@ -105,6 +107,36 @@ typedef struct
 	bool		has_cross_slice_share;
 	bool		has_sequence;
 } CrossSliceShareContext;
+
+/*
+ * Under a cross-slice share only motion-free, share-free subtrees may
+ * vectorize: a region drains its motion input eagerly, which reorders
+ * pulls across the share handshake the Sequence drives (the shape that
+ * deadlocked sisc_mat_sort).  Share-free means no ShareInputScan; the
+ * producer arm of the share itself carries none and stays eligible.
+ */
+static bool
+plan_subtree_has_share_or_motion_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, ShareInputScan) && ((ShareInputScan *) node)->cross_slice)
+		return true;
+	if (IsA(node, Motion))
+		return true;
+	if (plan_tree_walker(node, plan_subtree_has_share_or_motion_walker,
+						 context, false))
+		return true;
+	return false;
+}
+
+static bool
+plan_subtree_has_share_or_motion(VectorizeContext *ctx, Node *node)
+{
+	/* the context carries the plan_tree_base prefix the walker needs to
+	 * resolve SubPlan references; subplan plans are not descended into */
+	return plan_subtree_has_share_or_motion_walker(node, &ctx->base);
+}
 
 static bool
 plan_has_cross_slice_share_walker(Node *node, void *context)
@@ -1153,6 +1185,16 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		IsA(outerPlan(node), Agg))
 		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 
+	/*
+	 * Under a cross-slice share a region may not drain a motion (the
+	 * pull reordering deadlocks the share handshake, see the cross-slice
+	 * share note above), so only share-free, motion-free subtrees
+	 * capture; everything else keeps the row executor.
+	 */
+	if (ctx->has_cross_slice_share && is_plan_node(node) &&
+		plan_subtree_has_share_or_motion(ctx, node))
+		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
+
 	if (IsA(node, HashJoin))
 	{
 		const char *why = slice_runs_on_segments(ctx)
@@ -1422,21 +1464,22 @@ VectorizePlan(PlannedStmt *stmt)
 		ctx.wide_motion_aggs = cctx.count;
 	}
 
-	/* cross-slice shares deadlock under the region pull order */
+	/*
+	 * Cross-slice shares deadlock under the region pull order: record
+	 * the presence and let the mutator confine vectorization to share-
+	 * free, motion-free subtrees (see plan_subtree_has_share_or_motion).
+	 */
 	{
 		CrossSliceShareContext sharectx;
 
 		memset(&sharectx, 0, sizeof(sharectx));
 		exec_init_plan_tree_base(&sharectx.base, stmt);
 		plan_has_cross_slice_share_walker((Node *) stmt->planTree, &sharectx);
-		if (sharectx.has_cross_slice_share)
-		{
-			if (gp_vectorized_explain_decisions)
-				elog(DEBUG1, "vectorized execution: statement: declined whole "
-					 "statement: a cross-slice share input scan deadlocks under "
-					 "the region pull order");
-			return stmt;
-		}
+		ctx.has_cross_slice_share = sharectx.has_cross_slice_share;
+		if (ctx.has_cross_slice_share && gp_vectorized_explain_decisions)
+			elog(DEBUG1, "vectorized execution: statement: a cross-slice "
+				 "share confines vectorization to share-free, motion-free "
+				 "subtrees");
 	}
 
 	/*

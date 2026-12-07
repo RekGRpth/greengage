@@ -45,6 +45,7 @@
 #include "utils/expandeddatum.h"
 #include "utils/fmgroids.h"
 #include "utils/lsyscache.h"
+#include "utils/numeric.h"
 #include "utils/regproc.h"
 #include "utils/syscache.h"
 
@@ -99,6 +100,13 @@ typedef struct VectorWindowFuncState
 	Datum		result;
 	bool		result_isnull;
 	VectorExprState **argexprs;
+	/*
+	 * numeric sum/avg accumulate through the int128 window directly,
+	 * bypassing the fmgr transfn whose digit-array path has no fast
+	 * window (mirrors the group aggregate driver's ladder: deferred
+	 * mantissa, then decoded datum, then the generic datum path).
+	 */
+	bool		numeric_fast;
 } VectorWindowFuncState;
 
 typedef struct VectorWindowAggState
@@ -741,6 +749,56 @@ vwin_advance(VectorWindowAggState *state, VectorWindowFuncState *f, int row)
 	int			i;
 	MemoryContext oldcontext;
 
+	/*
+	 * numeric sum/avg: the fmgr transfn (numeric_avg_accum) accumulates
+	 * through base-10000 digit arrays with no int128 window, so feed the
+	 * state directly — deferred mantissa first, then an exactly decoded
+	 * datum, then the detoast-free generic datum path (the same ladder
+	 * the group aggregate driver runs).
+	 */
+	if (f->numeric_fast)
+	{
+		bool		argnull;
+		Datum		value = VectorExprGetValue(f->argexprs[0], row, &argnull);
+		int64		mant;
+		int			scale;
+		int			dscale;
+		NumericAggState *aggstate;
+
+		if (argnull)
+			return;
+
+		/* the non-strict transfn creates its state on the first call */
+		if (f->transValueIsNull)
+		{
+			oldcontext = MemoryContextSwitchTo(state->wstate->aggcontext);
+			aggstate = makeNumericAggStateCurrentContext(false);
+			MemoryContextSwitchTo(oldcontext);
+			f->transValue = PointerGetDatum(aggstate);
+			f->transValueIsNull = false;
+		}
+		else
+			aggstate = (NumericAggState *) DatumGetPointer(f->transValue);
+
+		if (VectorExprGetDeferredNumeric(f->argexprs[0], row, &mant, &dscale))
+		{
+			/* no scratch allocations on this path */
+			if (!numeric_agg_fast_window_add(aggstate, mant, dscale, dscale))
+				do_numeric_accum_fast(aggstate, mant, dscale, dscale);
+			return;
+		}
+		oldcontext = MemoryContextSwitchTo(state->scratch);
+		if (numeric_decode_fast_datum(value, &mant, &scale, &dscale))
+		{
+			if (!numeric_agg_fast_window_add(aggstate, mant, scale, dscale))
+				do_numeric_accum_fast(aggstate, mant, scale, dscale);
+		}
+		else
+			do_numeric_accum_datum(aggstate, value);
+		MemoryContextSwitchTo(oldcontext);
+		return;
+	}
+
 	oldcontext = MemoryContextSwitchTo(state->scratch);
 
 	for (i = 0; i < f->numArguments; i++)
@@ -1360,6 +1418,15 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 						}
 						i++;
 					}
+					/*
+					 * numeric sum/avg (the aggregate OIDs, the same ones
+					 * the group aggregate driver keys on): bypass the
+					 * digit-array fmgr transfn with the int128 window.
+					 */
+					f->numeric_fast =
+						(wfunc->winfnoid == 2103 ||	/* numeric_avg */
+						 wfunc->winfnoid == 2114) &&	/* numeric_sum */
+						f->numArguments == 1;
 				}
 				fi++;
 			}
