@@ -11,6 +11,7 @@
 CREATE SCHEMA postgres_fdw_gp;
 set search_path=postgres_fdw_gp;
 CREATE EXTENSION IF NOT EXISTS postgres_fdw;
+NOTICE:  extension "postgres_fdw" already exists, skipping
 DO $d$
     BEGIN
         EXECUTE $$CREATE SERVER loopback FOREIGN DATA WRAPPER postgres_fdw
@@ -86,7 +87,7 @@ CREATE FOREIGN TABLE gp_ft1 (
 	f3 text
 ) SERVER loopback OPTIONS (schema_name 'postgres_fdw_gp', table_name 'GP 1', mpp_execute 'all segments');
 CREATE FOREIGN TABLE gp_ft2 ( f1 int ) SERVER loopback OPTIONS (num_segments '3');
-ERROR:  invalid option "num_segments"
+ERROR:  invalid option "num_segments"  (seg2 172.18.0.4:7004 pid=424785)
 HINT:  Valid options in this context are: schema_name, table_name, use_remote_estimate, updatable, fetch_size
 -- ===================================================================
 -- validate parallel writes (mpp_execute set to all segments)
@@ -99,15 +100,16 @@ EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM gp_ft1;
    ->  Foreign Scan on postgres_fdw_gp.gp_ft1
          Output: f1, f2, f3
          Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
- Optimizer: Pivotal Optimizer (GPORCA)
-(6 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on gp_ft1
    ->  Seq Scan on table_dist_rand
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
@@ -140,20 +142,21 @@ EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM gp_ft1;
    ->  Foreign Scan on postgres_fdw_gp.gp_ft1
          Output: f1, f2, f3
          Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
- Optimizer: Postgres query optimizer
-(6 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 EXPLAIN ANALYZE SELECT * FROM gp_ft1;
                                                             QUERY PLAN                                                             
 -----------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 4:1  (slice1; segments: 4)  (cost=100.00..2872.00 rows=133600 width=68) (actual time=25.301..25.303 rows=0 loops=1)
-   ->  Foreign Scan on gp_ft1  (cost=100.00..1202.00 rows=33400 width=68) (actual time=0.000..9.830 rows=0 loops=1)
- Optimizer: Postgres query optimizer
- Planning Time: 6.631 ms
+ Gather Motion 4:1  (slice1; segments: 4)  (cost=100.00..2872.00 rows=133600 width=68) (actual time=23.634..23.635 rows=0 loops=1)
+   ->  Foreign Scan on gp_ft1  (cost=100.00..1202.00 rows=33400 width=68) (actual time=0.000..9.373 rows=0 loops=1)
+ Optimizer: Postgres-based planner
+ Planning Time: 0.136 ms
    (slice0)    Executor memory: 42K bytes.
    (slice1)    Executor memory: 42K bytes avg x 4 workers, 42K bytes max (seg0).
  Memory used:  128000kB
- Execution Time: 45.320 ms
+ Execution Time: 38.324 ms
 (8 rows)
 
 -- test whether segment index in slice->segments is valid or not when
@@ -178,7 +181,8 @@ EXPLAIN (VERBOSE, COSTS FALSE) INSERT INTO table_dist_in_3_segments SELECT * FRO
                            Output: gp_ft1.f1, gp_ft1.f2, gp_ft1.f3
                            Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1" LIMIT 5::bigint
  Optimizer: Postgres-based planner
-(12 rows)
+ Settings: optimizer = 'off'
+(13 rows)
 
 INSERT INTO table_dist_in_3_segments SELECT * FROM gp_ft1 LIMIT 5;
 DROP TABLE table_dist_in_3_segments;
@@ -193,37 +197,41 @@ EXPLAIN (VERBOSE, COSTS FALSE) SELECT count(*) FROM gp_ft1;
                Output: (PARTIAL count(*))
                Relations: Aggregate on (postgres_fdw_gp.gp_ft1)
                Remote SQL: SELECT count(*) FROM postgres_fdw_gp."GP 1"
- Optimizer: Postgres query optimizer
-(9 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(10 rows)
 
 EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM gp_ft1 t1 INNER JOIN gp_ft1 t2 ON t1.f1 = t2.f1 LIMIT 3;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                                                  QUERY PLAN                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------
  Limit
-   Output: t1.f1, t1.f2, t1.f3, t2.f1, t2.f2, t2.f3
+   Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
    ->  Gather Motion 4:1  (slice1; segments: 4)
-         Output: t1.f1, t1.f2, t1.f3, t2.f1, t2.f2, t2.f3
+         Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
          ->  Limit
-               Output: t1.f1, t1.f2, t1.f3, t2.f1, t2.f2, t2.f3
-               ->  Hash Join
-                     Output: t1.f1, t1.f2, t1.f3, t2.f1, t2.f2, t2.f3
-                     Hash Cond: (t1.f1 = t2.f1)
-                     ->  Redistribute Motion 4:4  (slice2; segments: 4)
-                           Output: t1.f1, t1.f2, t1.f3
-                           Hash Key: t1.f1
-                           ->  Foreign Scan on postgres_fdw_gp.gp_ft1 t1
+               Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+                     ->  Hash Join
+                           Output: t1.f1, t1.f2, t1.f3, t2.f1, t2.f2, t2.f3
+                           Hash Cond: (t1.f1 = t2.f1)
+                           ->  Redistribute Motion 4:4  (slice2; segments: 4)
                                  Output: t1.f1, t1.f2, t1.f3
-                                 Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
-                     ->  Hash
-                           Output: t2.f1, t2.f2, t2.f3
-                           ->  Redistribute Motion 4:4  (slice3; segments: 4)
-                                 Output: t2.f1, t2.f2, t2.f3
-                                 Hash Key: t2.f1
-                                 ->  Foreign Scan on postgres_fdw_gp.gp_ft1 t2
-                                       Output: t2.f1, t2.f2, t2.f3
+                                 Hash Key: t1.f1
+                                 ->  Foreign Scan on postgres_fdw_gp.gp_ft1 t1
+                                       Output: t1.f1, t1.f2, t1.f3
                                        Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
- Optimizer: Postgres query optimizer
-(24 rows)
+                           ->  Hash
+                                 Output: t2.f1, t2.f2, t2.f3
+                                 ->  Redistribute Motion 4:4  (slice3; segments: 4)
+                                       Output: t2.f1, t2.f2, t2.f3
+                                       Hash Key: t2.f1
+                                       ->  Foreign Scan on postgres_fdw_gp.gp_ft1 t2
+                                             Output: t2.f1, t2.f2, t2.f3
+                                             Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(27 rows)
 
 EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
                       QUERY PLAN                      
@@ -231,7 +239,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
  Insert on gp_ft1
    ->  Redistribute Motion 3:4  (slice1; segments: 3)
          ->  Seq Scan on table_dist_rand
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
@@ -262,8 +270,9 @@ EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM gp_ft1;
    ->  Foreign Scan on postgres_fdw_gp.gp_ft1
          Output: f1, f2, f3
          Remote SQL: SELECT f1, f2, f3 FROM postgres_fdw_gp."GP 1"
- Optimizer: Postgres query optimizer
-(6 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
                       QUERY PLAN                      
@@ -271,7 +280,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
  Insert on gp_ft1
    ->  Redistribute Motion 3:2  (slice1; segments: 3)
          ->  Seq Scan on table_dist_rand
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
@@ -302,7 +311,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
  Insert on gp_ft1
    ->  Redistribute Motion 1:3  (slice1; segments: 1)
          ->  Seq Scan on table_dist_repl
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
@@ -325,11 +334,11 @@ SELECT * FROM postgres_fdw_gp."GP 1" ORDER BY f1;
 
 TRUNCATE TABLE postgres_fdw_gp."GP 1";
 EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on gp_ft1
    ->  Seq Scan on table_dist_int
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
@@ -352,11 +361,11 @@ SELECT * FROM postgres_fdw_gp."GP 1" ORDER BY f1;
 
 TRUNCATE TABLE postgres_fdw_gp."GP 1";
 EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on gp_ft1
    ->  Seq Scan on table_dist_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
@@ -383,7 +392,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
 ---------------------------------------
  Insert on gp_ft1
    ->  Seq Scan on table_dist_int_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
@@ -415,7 +424,7 @@ FROM generate_series(1, 100) id;
  Insert on gp_ft1
    ->  Redistribute Motion 1:3  (slice1; segments: 1)
          ->  Function Scan on generate_series id
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1
@@ -539,7 +548,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_rand
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
@@ -567,7 +576,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
  Insert on gp_ft1
    ->  Gather Motion 1:1  (slice1; segments: 1)
          ->  Seq Scan on table_dist_repl
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
@@ -595,7 +604,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_int
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
@@ -623,7 +632,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
@@ -651,7 +660,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_int_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
@@ -682,7 +691,7 @@ FROM generate_series(1, 100) id;
 -------------------------------------------
  Insert on gp_ft1
    ->  Function Scan on generate_series id
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1
@@ -806,7 +815,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_rand
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_rand;
@@ -834,7 +843,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
  Insert on gp_ft1
    ->  Gather Motion 1:1  (slice1; segments: 1)
          ->  Seq Scan on table_dist_repl
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_repl;
@@ -862,7 +871,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_int
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int;
@@ -890,7 +899,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_text;
@@ -918,7 +927,7 @@ EXPLAIN (COSTS FALSE) INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
  Insert on gp_ft1
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Seq Scan on table_dist_int_text
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 INSERT INTO gp_ft1 SELECT * FROM table_dist_int_text;
@@ -949,7 +958,7 @@ FROM generate_series(1, 100) id;
 -------------------------------------------
  Insert on gp_ft1
    ->  Function Scan on generate_series id
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 INSERT INTO gp_ft1
@@ -1094,11 +1103,11 @@ alter table part_mixed attach partition gp_coord for values from (10) to (15);
 insert into part_mixed select i,i from generate_series(0,14)i;
 analyze part_mixed;
 explain select * from gp_all;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-   ->  Foreign Scan on gp_all  (cost=0.00..431.00 rows=1 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
+   ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
 (3 rows)
 
 select * from gp_all;
@@ -1109,11 +1118,11 @@ select * from gp_all;
  4 | 4
  0 | 0
  1 | 1
+ 0 | 0
+ 1 | 1
  2 | 2
  3 | 3
  4 | 4
- 0 | 0
- 1 | 1
  2 | 2
  3 | 3
  4 | 4
@@ -1122,10 +1131,10 @@ select * from gp_all;
 (15 rows)
 
 explain select * from gp_any;
-                         QUERY PLAN                         
-------------------------------------------------------------
- Foreign Scan on gp_any  (cost=0.00..431.00 rows=1 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
+                          QUERY PLAN                          
+--------------------------------------------------------------
+ Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
 (2 rows)
 
 select * from gp_any;
@@ -1139,39 +1148,33 @@ select * from gp_any;
 (5 rows)
 
 explain select * from gp_coord;
-                          QUERY PLAN                          
---------------------------------------------------------------
- Foreign Scan on gp_coord  (cost=0.00..431.00 rows=1 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
 (2 rows)
 
 select * from gp_coord;
  a  | b  
 ----+----
- 12 | 12
  10 | 10
  11 | 11
  13 | 13
  14 | 14
+ 12 | 12
 (5 rows)
 
 -- validate partition with different execution locations
 explain select * from part_mixed;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.00 rows=1 width=8)
-   ->  Append  (cost=0.00..1293.00 rows=1 width=8)
-         ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-               Number of partitions to scan: 1 (out of 3)
-         ->  Result  (cost=0.00..431.00 rows=1 width=8)
-               One-Time Filter: (gp_execution_segment() = 1)
-               ->  Dynamic Foreign Scan on part_mixed part_mixed_1  (cost=0.00..431.00 rows=1 width=8)
-                     Number of partitions to scan: 1 (out of 3)
-         ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Dynamic Foreign Scan on part_mixed part_mixed_2  (cost=0.00..431.00 rows=1 width=8)
-                     Number of partitions to scan: 1 (out of 3)
- Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Append  (cost=100.00..306.77 rows=25 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
+         ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
+   ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+   ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
+(6 rows)
 
 select * from part_mixed;
  a  | b  
@@ -1186,21 +1189,21 @@ select * from part_mixed;
   4 |  4
   0 |  0
   1 |  1
+  0 |  0
+  1 |  1
   2 |  2
   3 |  3
   4 |  4
-  0 |  0
-  1 |  1
+  7 |  7
+  8 |  8
   5 |  5
   6 |  6
   9 |  9
-  7 |  7
-  8 |  8
- 12 | 12
  10 | 10
  11 | 11
  13 | 13
  14 | 14
+ 12 | 12
 (25 rows)
 
 -- validate joins on different execution locations
@@ -1210,64 +1213,65 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 insert into non_part select i, i from generate_series(8,12)i;
 analyze non_part;
 explain select * from part_mixed join non_part on part_mixed.a=non_part.a;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=1 width=16)
-   ->  Hash Join  (cost=0.00..1724.00 rows=1 width=16)
-         Hash Cond: (a = non_part.a)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1293.00 rows=1 width=8)
-               Hash Key: a
-               ->  Append  (cost=0.00..1293.00 rows=1 width=8)
-                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                           Number of partitions to scan: 1 (out of 3)
-                     ->  Result  (cost=0.00..431.00 rows=1 width=8)
-                           One-Time Filter: (gp_execution_segment() = 2)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-                     ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=8)
-               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=1 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.25 rows=5 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=101.04..308.19 rows=2 width=16)
+         ->  Hash Join  (cost=101.04..308.19 rows=2 width=16)
+               Hash Cond: (gp_all.a = vector_region.c1)
+               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
+                     Hash Key: gp_all.a
+                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
+                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
+               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
+                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 select * from part_mixed join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
 ----+----+----+----
+  8 |  8 |  8 |  8
+ 12 | 12 | 12 | 12
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
  11 | 11 | 11 | 11
- 12 | 12 | 12 | 12
-  8 |  8 |  8 |  8
 (5 rows)
 
 explain select * from part_mixed left join non_part on part_mixed.a=non_part.a;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=2 width=16)
-   ->  Hash Left Join  (cost=0.00..1724.00 rows=1 width=16)
-         Hash Cond: (a = non_part.a)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1293.00 rows=1 width=8)
-               Hash Key: a
-               ->  Append  (cost=0.00..1293.00 rows=1 width=8)
-                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                           Number of partitions to scan: 1 (out of 3)
-                     ->  Result  (cost=0.00..431.00 rows=1 width=8)
-                           One-Time Filter: (gp_execution_segment() = 0)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-                     ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=1 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=8)
-               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=1 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.42 rows=15 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=101.04..308.22 rows=5 width=16)
+         ->  Hash Left Join  (cost=101.04..308.22 rows=5 width=16)
+               Hash Cond: (gp_all.a = vector_region.c1)
+               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
+                     Hash Key: gp_all.a
+                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
+                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
+               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
+                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 select * from part_mixed left join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
 ----+----+----+----
+  0 |  0 |    |   
+  1 |  1 |    |   
+  0 |  0 |    |   
+  1 |  1 |    |   
+  0 |  0 |    |   
+  1 |  1 |    |   
+ 12 | 12 | 12 | 12
   5 |  5 |    |   
   6 |  6 |    |   
   9 |  9 |  9 |  9
@@ -1286,95 +1290,84 @@ select * from part_mixed left join non_part on part_mixed.a=non_part.a;
   4 |  4 |    |   
   7 |  7 |    |   
   8 |  8 |  8 |  8
-  0 |  0 |    |   
-  1 |  1 |    |   
-  0 |  0 |    |   
-  1 |  1 |    |   
-  0 |  0 |    |   
-  1 |  1 |    |   
- 12 | 12 | 12 | 12
 (25 rows)
 
 explain select * from part_mixed right join non_part on part_mixed.a=non_part.a;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=16 width=16)
-   ->  Hash Right Join  (cost=0.00..1724.00 rows=6 width=16)
-         Hash Cond: (a = non_part.a)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1293.00 rows=5 width=8)
-               Hash Key: a
-               ->  Append  (cost=0.00..1293.00 rows=5 width=8)
-                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=5 width=8)
-                           Number of partitions to scan: 1 (out of 3)
-                     ->  Result  (cost=0.00..431.00 rows=5 width=8)
-                           One-Time Filter: (gp_execution_segment() = 1)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=5 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-                     ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=5 width=8)
-                           ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=15 width=8)
-                                 Number of partitions to scan: 1 (out of 3)
-         ->  Hash  (cost=431.00..431.00 rows=2 width=8)
-               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.25 rows=5 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=101.04..308.19 rows=2 width=16)
+         ->  Hash Right Join  (cost=101.04..308.19 rows=2 width=16)
+               Hash Cond: (gp_all.a = vector_region.c1)
+               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
+                     Hash Key: gp_all.a
+                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
+                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
+               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
+                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 select * from part_mixed right join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
 ----+----+----+----
- 12 | 12 | 12 | 12
- 11 | 11 | 11 | 11
- 10 | 10 | 10 | 10
-  9 |  9 |  9 |  9
   8 |  8 |  8 |  8
+ 12 | 12 | 12 | 12
+  9 |  9 |  9 |  9
+ 10 | 10 | 10 | 10
+ 11 | 11 | 11 | 11
 (5 rows)
 
 -- validate join is on segments for distributed table
 explain select * from gp_any, table_dist_int where gp_any.a=table_dist_int.f1;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=28)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=28)
-         Hash Cond: (a = table_dist_int.f1)
-         ->  Result  (cost=0.00..431.00 rows=2 width=8)
-               ->  Foreign Scan on gp_any  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=20)
-               ->  Seq Scan on table_dist_int  (cost=0.00..431.00 rows=1 width=20)
- Optimizer: Pivotal Optimizer (GPORCA)
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=102.21..278.23 rows=167 width=76)
+   ->  Custom Scan (VectorRegion)  (cost=102.21..276.01 rows=56 width=76)
+         ->  Hash Join  (cost=102.21..276.01 rows=56 width=76)
+               Hash Cond: (table_dist_int.f1 = gp_any.a)
+               ->  Seq Scan on table_dist_int  (cost=0.00..145.33 rows=11133 width=68)
+               ->  Hash  (cost=102.15..102.15 rows=5 width=8)
+                     ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
 (8 rows)
 
 select * from gp_any, table_dist_int where gp_any.a=table_dist_int.f1;
  a | b | f1 | f2 | f3 
 ---+---+----+----+----
- 5 | 5 |  5 | e  | ee
  6 | 6 |  6 | f  | ff
  9 | 9 |  9 | i  | ii
- 7 | 7 |  7 | g  | gg
+ 5 | 5 |  5 | e  | ee
  8 | 8 |  8 | h  | hh
+ 7 | 7 |  7 | g  | gg
 (5 rows)
 
 -- validate join is on segments for replicated table
 explain select * from gp_any, table_dist_repl where gp_any.a=table_dist_repl.f1;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=28)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=28)
-         Hash Cond: (a = table_dist_repl.f1)
-         ->  Result  (cost=0.00..431.00 rows=2 width=8)
-               One-Time Filter: (gp_execution_segment() = 0)
-               ->  Foreign Scan on gp_any  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=20)
-               ->  Seq Scan on table_dist_repl  (cost=0.00..431.00 rows=1 width=20)
- Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=621.59..621.59 rows=167 width=76)
+   ->  Custom Scan (VectorRegion)  (cost=102.21..621.59 rows=167 width=76)
+         ->  Hash Join  (cost=102.21..621.59 rows=167 width=76)
+               Hash Cond: (table_dist_repl.f1 = gp_any.a)
+               ->  Seq Scan on table_dist_repl  (cost=0.00..434.00 rows=33400 width=68)
+               ->  Hash  (cost=102.15..102.15 rows=5 width=8)
+                     ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
+ Optimizer: Postgres-based planner
+(8 rows)
 
 select * from gp_any, table_dist_repl where gp_any.a=table_dist_repl.f1;
  a | b | f1 | f2 | f3 
 ---+---+----+----+----
- 5 | 5 |  5 | e  | ee
  6 | 6 |  6 | f  | ff
  9 | 9 |  9 | i  | ii
- 7 | 7 |  7 | g  | gg
+ 5 | 5 |  5 | e  | ee
  8 | 8 |  8 | h  | hh
+ 7 | 7 |  7 | g  | gg
 (5 rows)
 
 create table part_mixed_dpe(a int, b int) partition by range(b);
@@ -1385,21 +1378,18 @@ alter table part_mixed_dpe attach partition gp_any for values from (5) to (10);
 insert into part_mixed_dpe select 6,6 from generate_series(1,10);
 analyze part_mixed_dpe;
 explain select * from part_mixed_dpe, non_part where part_mixed_dpe.b=non_part.b;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.01 rows=15 width=16)
-   ->  Hash Join  (cost=0.00..862.00 rows=5 width=16)
-         Hash Cond: (b = non_part.b)
-         ->  Result  (cost=0.00..431.00 rows=5 width=8)
-               One-Time Filter: (gp_execution_segment() = 0)
-               ->  Dynamic Foreign Scan on part_mixed_dpe  (cost=0.00..431.00 rows=5 width=8)
-                     Number of partitions to scan: 1 (out of 1)
-         ->  Hash  (cost=431.00..431.00 rows=5 width=8)
-               ->  Partition Selector (selector id: $0)  (cost=0.00..431.00 rows=5 width=8)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=5 width=8)
-                           ->  Seq Scan on non_part  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..103.79 rows=15 width=16)
+   ->  Hash Join  (cost=101.04..103.59 rows=5 width=16)
+         Hash Cond: (gp_any.b = vector_region.c2)
+         ->  Foreign Scan on gp_any  (cost=100.00..102.45 rows=15 width=8)
+         ->  Hash  (cost=1.02..1.02 rows=2 width=8)
+               ->  Partition Selector (selector id: $0)  (cost=0.00..1.02 rows=2 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
+                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select * from part_mixed_dpe, non_part where part_mixed_dpe.b=non_part.b;
  a | b | a | b 
@@ -1414,53 +1404,41 @@ explain (costs false) update t1 set b = b + 1 where b in (select a from gp_all w
 ---------------------------------------------------------------
  Update on t1
    ->  Hash Semi Join
-         Hash Cond: (t1.b = a)
+         Hash Cond: (t1.b = gp_all.a)
          ->  Seq Scan on t1
+               Filter: (b > 10)
          ->  Hash
                ->  Broadcast Motion 3:3  (slice1; segments: 3)
                      ->  Foreign Scan on gp_all
- Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 explain (costs false) update t1 set b = b + 1 where b in (select a from gp_any where gp_any.a > 10);
-                               QUERY PLAN
-------------------------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Update on t1
    ->  Hash Semi Join
-         Hash Cond: (t1.b = a)
+         Hash Cond: (t1.b = gp_any.a)
          ->  Seq Scan on t1
+               Filter: (b > 10)
          ->  Hash
                ->  Foreign Scan on gp_any
- Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+ Optimizer: Postgres-based planner
+(8 rows)
 
 explain (costs false) update t1 set b = b + 1 where b in (select a from gp_coord where gp_coord.a > 10);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Update on t1
-   ->  Result
-         ->  Redistribute Motion 3:3  (slice1; segments: 3)
-               Hash Key: t1.a
-               ->  Hash Join
-                     Hash Cond: (t1.b = a)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: t1.b
-                           ->  Seq Scan on t1
-                     ->  Hash
-                           ->  GroupAggregate
-                                 Group Key: a
-                                 ->  Sort
-                                       Sort Key: a
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: a
-                                             ->  GroupAggregate
-                                                   Group Key: a
-                                                   ->  Sort
-                                                         Sort Key: a
-                                                         ->  Redistribute Motion 1:3  (slice4)
-                                                               ->  Foreign Scan on gp_coord
- Optimizer: Pivotal Optimizer (GPORCA)
-(23 rows)
+   ->  Hash Semi Join
+         Hash Cond: (t1.b = gp_coord.a)
+         ->  Seq Scan on t1
+               Filter: (b > 10)
+         ->  Hash
+               ->  Broadcast Motion 1:3  (slice1)
+                     ->  Foreign Scan on gp_coord
+ Optimizer: Postgres-based planner
+(9 rows)
 
 -- Validate foreign table created in the same transaction
 begin;
@@ -1476,8 +1454,9 @@ explain (verbose, costs off) select * from gp_all_transaction;
    ->  Foreign Scan on postgres_fdw_gp.gp_all_transaction
          Output: a, b
          Remote SQL: SELECT a, b FROM postgres_fdw_gp.t1
- Optimizer: GPORCA
-(6 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 commit;
 ---
@@ -1513,29 +1492,37 @@ ALTER TABLE sub_part_1_prt_1 EXCHANGE PARTITION for(1) WITH TABLE sub_part_1_prt
 ALTER TABLE sub_part_1_prt_1 EXCHANGE PARTITION for(2) WITH TABLE sub_part_1_prt_1_2_prt_two_foreign;
 -- explain with ORCA should fall back to planner, rather than raise ERROR
 explain select * from sub_part;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Append  (cost=100.00..14631.81 rows=641404 width=12)
    ->  Foreign Scan on sub_part_1_prt_1_2_prt_one  (cost=100.00..383.06 rows=9102 width=12)
    ->  Foreign Scan on sub_part_1_prt_1_2_prt_two  (cost=100.00..383.06 rows=9102 width=12)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_2_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_2_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_2_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_2_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_3_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_3_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_3_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_3_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice5; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_4_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_4_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice6; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_4_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_4_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice7; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_5_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_5_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice8; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Seq Scan on sub_part_1_prt_5_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
-(20 rows)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on sub_part_1_prt_5_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+ Optimizer: Postgres-based planner
+(28 rows)
 
 --- Clean up
 DROP TABLE sub_part;
