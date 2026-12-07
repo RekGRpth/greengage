@@ -33,6 +33,7 @@
 #include "executor/vectorBatch.h"
 #include "executor/vectorExpr.h"
 #include "executor/vectorHashJoin.h"
+#include "executor/vectorWindowAgg.h"
 #include "executor/nodeMotion.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"	/* exprType */
@@ -119,6 +120,13 @@ typedef struct VectorRegionState
 	TupleTableSlot *nl_slot;
 	HashJoinState *hj;
 	VectorAggState *vagg;
+	/*
+	 * Streaming WindowAgg root: the wrapped row node (never executed) and
+	 * its batch driver.  The input leaf sits below the region's own sort.
+	 */
+	WindowAggState *wagg;
+	VectorWindowAggState *vwin;
+	bool		vwin_started;
 	VectorHashJoinState *vhj;
 	VectorHashJoinState *build_vhj;
 	VectorBuildScanState *build_scan;
@@ -480,6 +488,77 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
 					 errmsg("vector sort expects a SeqScan input")));
 	}
+	else if (IsA(child, WindowAggState))
+	{
+		PlanState  *outer;
+
+		state->wagg = (WindowAggState *) child;
+		outer = outerPlanState(state->wagg);
+		if (!IsA(outer, SortState))
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("vector window agg expects a Sort input")));
+		state->sort = (SortState *) outer;
+		outer = outerPlanState(state->sort);
+		if (IsA(outer, SeqScanState))
+		{
+			SeqScan    *scan = (SeqScan *) ((SeqScanState *) outer)->ss.ps.plan;
+			ListCell   *lc;
+			int			i = 0;
+
+			state->scan = (SeqScanState *) outer;
+			/*
+			 * Map the sort's output targetlist positions onto the batch
+			 * columns (relation attnos): both the sort refill and the
+			 * window key/argument reads go through this map.
+			 */
+			state->sort_attnos = MemoryContextAlloc(estate->es_query_cxt,
+										sizeof(int) *
+										Max(list_length(scan->plan.targetlist), 1));
+			foreach(lc, scan->plan.targetlist)
+			{
+				TargetEntry *te = (TargetEntry *) lfirst(lc);
+				Var		   *var;
+
+				if (!IsA(te->expr, Var))
+					ereport(ERROR,
+							(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+							 errmsg("vector window agg expects a plain scan targetlist")));
+				var = (Var *) te->expr;
+				state->sort_attnos[i++] = var->varattno - 1;
+			}
+		}
+		else if (IsA(outer, MotionState))
+		{
+			int			ncols = ExecGetResultType(outer)->natts;
+			int			i;
+
+			/*
+			 * Adaptive input: a batch interconnect stream hands over as
+			 * batches directly; a plain tuple stream falls back to the
+			 * leaf's embedded row adapter (same as the aggregate region).
+			 */
+			state->input = outer;
+			state->motion_input = MemoryContextAllocZero(
+				node->ss.ps.state->es_query_cxt,
+				sizeof(VectorMotionLeafState));
+			state->motion_input->motion = (MotionState *) outer;
+			state->motion_input->row.input = outer;
+			state->motion_input->row.batch = VectorBatchCreate(
+				node->ss.ps.state->es_query_cxt,
+				ExecGetResultType(outer),
+				VECTOR_BATCH_DEFAULT_CAPACITY,
+				false);
+			state->sort_attnos = MemoryContextAlloc(estate->es_query_cxt,
+										sizeof(int) * Max(ncols, 1));
+			for (i = 0; i < ncols; i++)
+				state->sort_attnos[i] = i;
+		}
+		else
+			ereport(ERROR,
+					(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+					 errmsg("vector window agg expects a SeqScan or Motion leaf")));
+	}
 	else if (IsA(child, HashJoinState))
 	{
 		state->hj = (HashJoinState *) child;
@@ -713,7 +792,7 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			 packed_i32_targetlist(scan->plan.targetlist))
 		state->packed_i32 = true;
 
-	if (state->agg == NULL && state->hj == NULL)
+	if (state->agg == NULL && state->hj == NULL && state->wagg == NULL)
 	{
 		state->output_ncols = list_length(scan->plan.targetlist);
 		if (state->mergejoin == NULL && state->nestloop == NULL &&
@@ -740,6 +819,22 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 		}
 	}
 
+	if (state->wagg != NULL)
+	{
+		/*
+		 * The window driver fills every output column of its own batch,
+		 * so the region reads them positionally.
+		 */
+		state->output_ncols = list_length(state->wagg->ss.ps.plan->targetlist);
+		if (state->output_ncols !=
+			node->ss.ss_ScanTupleSlot->tts_tupleDescriptor->natts)
+			elog(ERROR, "vector region output shape does not match its window");
+		state->output_attnos = MemoryContextAlloc(estate->es_query_cxt,
+										sizeof(int) * state->output_ncols);
+		for (col = 0; col < state->output_ncols; col++)
+			state->output_attnos[col] = col;
+	}
+
 	if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 	{
 		state->batch = VectorBatchCreate(estate->es_query_cxt,
@@ -747,6 +842,9 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 										 RelationGetDescr(relation) :
 										 state->agg != NULL ?
 										 state->agg->ss.ss_ScanTupleSlot->tts_tupleDescriptor :
+										 state->wagg != NULL ?
+										 /* the sort's output columns as-is */
+										 ExecGetResultType((PlanState *) state->sort) :
 										 /* a Motion probe leaf delivers its
 										  * producer's output columns as-is */
 										 ExecGetResultType(outerPlanState(state->hj)),
@@ -832,7 +930,8 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 		 * expressions there): one compiled step per output column, NULL for
 		 * plain columns.
 		 */
-		if (state->scan != NULL && state->agg == NULL && state->hj == NULL)
+		if (state->scan != NULL && state->agg == NULL &&
+			state->hj == NULL && state->wagg == NULL)
 		{
 			VectorExprVarMap vars = {scan->scanrelid, NULL, 0, estate};
 
@@ -868,7 +967,7 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			if (state->fill_adaptive)
 				state->fill_rows = Min(VECTOR_BATCH_DEFAULT_CAPACITY, 32);
 		}
-		if (state->sort != NULL)
+		if (state->sort != NULL && state->wagg == NULL)
 		{
 			/* the sort consumes and produces the join output columns as-is */
 			int			ncols = ExecGetResultType(outerPlanState(state->sort))->natts;
@@ -891,6 +990,19 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			 */
 			state->vagg = VectorAggCreate(estate->es_query_cxt, state->agg,
 										  VectorRegionInputBatch(state));
+		}
+		if (state->wagg != NULL)
+		{
+			/*
+			 * NULL is legitimate: a shape the plan gate accepted but the
+			 * batch machinery cannot cover (an argument expression or
+			 * output column with no batch source).  The executor then
+			 * drives the wrapped window node row-wise.
+			 */
+			state->vwin = VectorWindowAggCreate(estate->es_query_cxt,
+												state->wagg, state->sort,
+												state->batch,
+												state->sort_attnos);
 		}
 		if (state->hj != NULL && !state->nested_batches)
 		{
@@ -2096,12 +2208,12 @@ VectorRegionExec(CustomScanState *node)
 
 	/*
 	 * A sort root rewinds through the random-access reader.  An aggregate
-	 * region with a pass-through sort must NOT take this branch: its sort
-	 * is fed with sort_attnos inside the aggregate driver below, and
-	 * output_attnos is never built for it.
+	 * or window region with a pass-through sort must NOT take this
+	 * branch: its sort is fed with sort_attnos inside the driver below,
+	 * and output_attnos is never built for it.
 	 */
 	if (state->sort != NULL && state->sort->randomAccess &&
-		state->agg == NULL)
+		state->agg == NULL && state->wagg == NULL)
 	{
 		VectorRegionSortInput(state, state->output_attnos);
 		return VectorSortNext(state->sort);
@@ -2205,6 +2317,48 @@ VectorRegionExec(CustomScanState *node)
 			if (instr)
 				InstrStopNode(instr, result ? 1 : 0);
 			return result;
+		}
+	}
+
+	/*
+	 * The window driver declined this shape at init (NULL vwin): the
+	 * standard executor drives the wrapped window node row-wise, like
+	 * the aggregate fallback above.
+	 */
+	if (state->wagg != NULL && state->vwin == NULL)
+		return ExecProcNode((PlanState *) state->wagg);
+
+	if (state->vwin != NULL)
+	{
+		VectorBatch *out_batch = VectorWindowAggOutputBatch(state->vwin);
+
+		if (!state->vwin_started)
+		{
+			/* drain the leaf into the sort once, then stream from it */
+			VectorRegionSortInput(state, state->sort_attnos);
+			VectorWindowAggDrained(state->vwin);
+			state->vwin_started = true;
+		}
+		for (;;)
+		{
+			int			row;
+			int			col;
+
+			ExecClearTuple(slot);
+			if (state->position >= out_batch->nselected)
+			{
+				if (!VectorWindowAggNextBatch(state->vwin))
+					return slot;
+				state->position = 0;
+			}
+			row = VectorBatchSelectedRow(out_batch, state->position++);
+			for (col = 0; col < state->output_ncols; col++)
+			{
+				slot->tts_values[col] = VectorBatchGetDatum(out_batch, col, row);
+				slot->tts_isnull[col] = VectorBatchIsNull(out_batch, col, row);
+			}
+			slot->tts_nvalid = state->output_ncols;
+			return ExecStoreVirtualTuple(slot);
 		}
 	}
 
@@ -2348,6 +2502,8 @@ VectorRegionEnd(CustomScanState *node)
 	}
 	if (state->vagg != NULL)
 		VectorAggDestroy(state->vagg);
+	if (state->vwin != NULL)
+		VectorWindowAggDestroy(state->vwin);
 	if (state->batch != NULL)
 		VectorBatchDestroy(state->batch);
 	if (state->agg_out_batch != NULL)
@@ -2453,6 +2609,11 @@ VectorRegionRescan(CustomScanState *node)
 		}
 		ExecClearTuple(state->sort->ss.ps.ps_ResultTupleSlot);
 	}
+	if (state->vwin != NULL)
+	{
+		VectorWindowAggReset(state->vwin);
+		state->vwin_started = false;
+	}
 	if (state->vhj != NULL)
 		VectorHashJoinReset(state->vhj);
 	if (state->row_leaf != NULL)
@@ -2537,7 +2698,7 @@ VectorRegionMarkPos(CustomScanState *node)
 {
 	VectorRegionState *state = (VectorRegionState *) node;
 
-	if (state->sort != NULL)
+	if (state->sort != NULL && state->wagg == NULL)
 		VectorSortMarkPos(state->sort);
 	else if (state->material != NULL)
 		ExecMaterialMarkPos(state->material);
@@ -2550,7 +2711,7 @@ VectorRegionRestrPos(CustomScanState *node)
 {
 	VectorRegionState *state = (VectorRegionState *) node;
 
-	if (state->sort != NULL)
+	if (state->sort != NULL && state->wagg == NULL)
 		VectorSortRestrPos(state->sort);
 	else if (state->material != NULL)
 		ExecMaterialRestrPos(state->material);

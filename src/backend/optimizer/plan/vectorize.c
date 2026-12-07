@@ -32,6 +32,7 @@
 #include "executor/vectorAgg.h"
 #include "executor/vectorExpr.h"
 #include "executor/vectorHashJoin.h"
+#include "executor/vectorWindowAgg.h"
 #include "nodes/makefuncs.h"
 #include "nodes/nodeFuncs.h"
 #include "optimizer/optimizer.h"
@@ -749,7 +750,7 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 			return false;
 		}
 	}
-	else if (!IsA(plan, Agg) && !IsA(plan, HashJoin))
+	else if (!IsA(plan, Agg) && !IsA(plan, HashJoin) && !IsA(plan, WindowAgg))
 	{
 		decision(ctx, plan, "auto mode does not wrap this node");
 		return false;
@@ -1040,7 +1041,8 @@ make_region(VectorizeContext *ctx, Plan *root)
 			cs->flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE;
 	}
 	else if (IsA(root, HashJoin) || IsA(root, Sort) || IsA(root, Unique) ||
-			 IsA(root, MergeJoin) || IsA(root, Material))
+			 IsA(root, MergeJoin) || IsA(root, Material) ||
+			 IsA(root, WindowAgg))
 		cs->flags |= CUSTOMPATH_GP_MEMORY_INTENSIVE |
 				 CUSTOMPATH_GP_BLOCKING;
 
@@ -1256,6 +1258,44 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		is_simple_scan(ctx, (SeqScan *) outerPlan(node)) &&
 		auto_allowed(ctx, (Plan *) node))
 		return (Node *) make_region(ctx, (Plan *) node);
+
+	if (IsA(node, WindowAgg) && slice_runs_on_segments(ctx))
+	{
+		const char *why = VectorWindowAggPlanDeclineReason((WindowAgg *) node);
+
+		/*
+		 * The streaming window driver needs the native batch sort below
+		 * and a plain-column leaf under it.  Capture swallows the whole
+		 * subtree, so the shape checks run before the wrap.
+		 */
+		if (why == NULL)
+		{
+			Plan	   *sort = outerPlan(node);
+			Plan	   *leaf = outerPlan(sort);
+
+			if (!IsA(sort, Sort) || !VectorSortPlanIsSupported((Sort *) sort))
+				why = "the sort below the window aggregate is not a native "
+					"region candidate";
+			else if (IsA(leaf, SeqScan))
+			{
+				if (!is_simple_scan(ctx, (SeqScan *) leaf))
+					why = "the scan below the window sort is not simple";
+			}
+			else if (!IsA(leaf, Motion))
+				why = psprintf("the leaf below the window sort is a %s",
+							   plan_node_name(leaf));
+		}
+		if (why != NULL)
+		{
+			decision(ctx, (Plan *) node, why);
+			return plan_tree_mutator(node, vectorize_mutator, ctx, false);
+		}
+		/* capture swallows the subtree: vectorize motion producers first */
+		vectorize_motion_subtrees(ctx, outerPlan(node));
+		if (auto_allowed(ctx, (Plan *) node))
+			return (Node *) make_region(ctx, (Plan *) node);
+		return node;
+	}
 
 	if (IsA(node, Sort) && slice_runs_on_segments(ctx) &&
 		VectorSortPlanIsSupported((Sort *) node) &&
