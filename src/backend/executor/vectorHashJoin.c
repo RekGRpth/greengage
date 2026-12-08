@@ -109,6 +109,17 @@ struct VectorHashJoinState
 	 */
 	VectorHashJoinHashKind probe_hash_kind;
 	Oid			probe_hash_coll;
+	/* chain ping-pong shells: see VectorHashJoinCreateBatch */
+	VectorBatch *output_alt;
+	bool		output_swap;
+	/*
+	 * The source feeding this level refills its batch in place (a scan
+	 * batch or a motion leaf), so a fill detaches the output's by-
+	 * reference payloads into the output shell's own varlena context:
+	 * the hand-up must not reference storage the source is about to
+	 * recycle.
+	 */
+	bool		detach_output;
 	Datum		probe_key;		/* current probe key (survives a resume) */
 	/*
 	 * Batched fill_inner finish: a cursor over the hash table's buckets that
@@ -256,7 +267,8 @@ VectorHashJoinCreate(MemoryContext parent, HashJoinState *hj)
 VectorHashJoinState *
 VectorHashJoinCreateBatch(MemoryContext parent, HashJoinState *hj,
 						  VectorHashJoinSourceNext next_outer, void *outer_arg,
-							  VectorHashJoinState *outer_join)
+							  VectorHashJoinState *outer_join, bool chain_fed,
+							  bool detach_output)
 {
 	VectorHashJoinState *state = VectorHashJoinCreate(parent, hj);
 
@@ -268,13 +280,21 @@ VectorHashJoinCreateBatch(MemoryContext parent, HashJoinState *hj,
 	state->output = VectorBatchCreate(parent,
 									  hj->js.ps.ps_ResultTupleDesc,
 									  VECTOR_BATCH_DEFAULT_CAPACITY, false);
+	if (chain_fed)
+		state->output_alt = VectorBatchCreate(parent,
+											  hj->js.ps.ps_ResultTupleDesc,
+											  VECTOR_BATCH_DEFAULT_CAPACITY,
+											  false);
+	elog(LOG, "VHJC vhj=%p out=%p alt=%p det=%d",
+		 (void *) state, (void *) state->output, (void *) state->output_alt,
+		 (int) detach_output);
 	return state;
 }
 
 VectorBatch *
 VectorHashJoinOutput(VectorHashJoinState *state)
 {
-	return state->output;
+	return state->output_swap ? state->output_alt : state->output;
 }
 
 /*
@@ -856,6 +876,47 @@ VectorHashJoinCopyResult(VectorHashJoinState *state, TupleTableSlot *slot, int r
 	MemoryContextSwitchTo(oldcontext);
 }
 
+/*
+ * Copy the by-reference payloads of the filled output batch into the
+ * batch's own varlena context.  Levels whose input source refills its
+ * batch in place must hand up a self-owned batch: the stolen-by-
+ * reference pointers of a chained probe would otherwise dangle the
+ * moment the source refills.
+ */
+static void
+vh_detach_output(VectorHashJoinState *state)
+{
+	VectorBatch *out = VectorHashJoinOutput(state);
+	MemoryContext oldcontext;
+	int			col;
+	int			pos;
+
+	if (!state->detach_output || out->nselected == 0)
+		return;
+	oldcontext = MemoryContextSwitchTo(out->varlena_context);
+	for (col = 0; col < out->ncols; col++)
+	{
+		VectorColumn *column = &out->columns[col];
+
+		if (column->typbyval)
+			continue;
+		for (pos = 0; pos < out->nselected; pos++)
+		{
+			int			row = VectorBatchSelectedRow(out, pos);
+
+			if (!VectorBatchIsNull(out, col, row))
+			{
+				Datum		value = VectorBatchGetDatum(out, col, row);
+				Datum		copied = VectorBatchCopyDatumInContext(out, col,
+														   value, false);
+
+				VectorColumnSetDatum(column, row, copied, false);
+			}
+		}
+	}
+	MemoryContextSwitchTo(oldcontext);
+}
+
 bool
 VectorHashJoinNextBatch(VectorHashJoinState *state)
 {
@@ -1024,8 +1085,18 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 			}
 			VectorHashJoinCopyResult(state, result, nrows++);
 		}
-		VectorBatchSetRowCount(state->output, nrows);
+		VectorBatchSetRowCount(VectorHashJoinOutput(state), nrows);
 	} while (nrows == 0 && !state->done);
+	/*
+	 * Detach the by-reference payloads when the source refills in place,
+	 * then flip the ping-pong shells: the just-filled batch is handed up
+	 * through the chain source, and the next fill goes to the other
+	 * shell, whose prior contents the upper level consumed before asking
+	 * for the hand-up.
+	 */
+	vh_detach_output(state);
+	if (state->output_alt != NULL)
+		state->output_swap = !state->output_swap;
 	/*
 	 * A done chain with rows in the batch still reports true: the caller
 	 * consumes the final partial batch before the next call reports EOF.
@@ -1042,6 +1113,10 @@ VectorHashJoinBatchReset(VectorHashJoinState *state)
 		return;
 	if (state->output != NULL)
 		VectorBatchReset(state->output);
+	if (state->output_alt != NULL)
+		VectorBatchReset(state->output_alt);
+	state->output_swap = false;
+	state->detach_output = state->detach_output;
 	state->outer_batch = NULL;
 	state->outer_position = 0;
 	state->outer_eof = false;
