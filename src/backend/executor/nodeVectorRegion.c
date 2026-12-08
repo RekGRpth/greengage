@@ -196,8 +196,7 @@ typedef struct VectorNestLoopProxy
 
 static TupleTableSlot *VectorRegionNestLoopOuter(PlanState *pstate);
 static TupleTableSlot *VectorRegionMaterialOuter(PlanState *pstate);
-static bool VectorRegionInitJoinChain(VectorRegionState *state,
-									  bool detach_inplace_source);
+static bool VectorRegionInitJoinChain(VectorRegionState *state);
 static void VectorRowLeafDestroy(VectorRowLeafState *leaf);
 static bool VectorRegionSortIsPassthrough(SortState *sort);
 static void VectorRegionInitBuildChain(VectorRegionState *state);
@@ -665,7 +664,7 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 	 * an unsupported chain falls back to the row-wise input adapter.
 	 */
 	if (state->agg != NULL && state->hj != NULL &&
-		!VectorRegionInitJoinChain(state, false))
+		!VectorRegionInitJoinChain(state))
 	{
 		state->scan = NULL;
 		state->hj = NULL;
@@ -914,40 +913,6 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			state->output_attnos[col] = col;
 	}
 
-	/*
-	 * The chain init must run BEFORE the region batch is created: it
-	 * identifies the chain's leaf, whose output shape the batch must
-	 * carry - the leaf fills the batch, and for a multi-level chain the
-	 * top join's output shape is different from the leaf's.
-	 */
-	if (state->hj != NULL && !state->nested_batches)
-	{
-		if (state->hj != NULL && !state->nested_batches)
-		{
-			if (VectorRegionInitJoinChain(state, true))
-			{
-				state->output_ncols = state->join_batch->ncols;
-				state->output_attnos = MemoryContextAlloc(estate->es_query_cxt,
-													sizeof(int) * state->output_ncols);
-				for (col = 0; col < state->output_ncols; col++)
-					state->output_attnos[col] = col;
-				VectorRegionInitBuildChain(state);
-			}
-			else
-			{
-				state->vhj = VectorHashJoinCreate(estate->es_query_cxt, state->hj);
-				if (state->vhj == NULL)
-					elog(ERROR, "vector region could not initialize its hash join");
-				/*
-				 * The build side may itself be a join chain (e.g. a NOT IN
-				 * anti-semi leaf); feed the hash build from its output batches
-				 * when it batch-probes.  On any failure the build stays with
-				 * the row-wise MultiExecHash pull.
-				 */
-				VectorRegionInitBuildChain(state);
-			}
-		}
-	}
 	if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 	{
 		state->batch = VectorBatchCreate(estate->es_query_cxt,
@@ -958,16 +923,6 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 										 state->wagg != NULL ?
 										 /* the sort's output columns as-is */
 										 ExecGetResultType((PlanState *) state->sort) :
-										 state->nested_batches ?
-										 /* a join-chain root fills its batch
-										  * from the chain's leaf: the batch
-										  * must carry the leaf's columns, not
-										  * the top join's */
-										 ExecGetResultType(state->scan != NULL ?
-														   (PlanState *) state->scan :
-														   state->motion_leaf != NULL ?
-														   (PlanState *) state->motion_leaf->motion :
-														   state->input) :
 										 /* a Motion probe leaf delivers its
 										  * producer's output columns as-is */
 										 ExecGetResultType(outerPlanState(state->hj)),
@@ -1145,7 +1100,38 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 												state->batch,
 												state->sort_attnos);
 		}
-
+		if (state->hj != NULL && !state->nested_batches)
+		{
+			/*
+			 * An HJ-root region can drive its join from batches like an
+			 * aggregate-over-join region does: the probe feed comes from the
+			 * chain machinery and the output rows are the join batches
+			 * themselves.  Fall back to the per-row driver when the chain
+			 * is not batchable.
+			 */
+			if (VectorRegionInitJoinChain(state))
+			{
+				state->output_ncols = state->join_batch->ncols;
+				state->output_attnos = MemoryContextAlloc(estate->es_query_cxt,
+													sizeof(int) * state->output_ncols);
+				for (col = 0; col < state->output_ncols; col++)
+					state->output_attnos[col] = col;
+				VectorRegionInitBuildChain(state);
+			}
+			else
+			{
+				state->vhj = VectorHashJoinCreate(estate->es_query_cxt, state->hj);
+				if (state->vhj == NULL)
+					elog(ERROR, "vector region could not initialize its hash join");
+				/*
+				 * The build side may itself be a join chain (e.g. a NOT IN
+				 * anti-semi leaf); feed the hash build from its output batches
+				 * when it batch-probes.  On any failure the build stays with
+				 * the row-wise MultiExecHash pull.
+				 */
+				VectorRegionInitBuildChain(state);
+			}
+		}
 	}
 }
 
@@ -1540,8 +1526,7 @@ VectorRegionProbeSourceFeed(void *arg, VectorBatch **batch)
 }
 
 static VectorHashJoinState *
-VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj,
-							bool detach_inplace_source)
+VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj)
 {
 	PlanState  *outer = outerPlanState(hj);
 	VectorHashJoinState *outer_join = NULL;
@@ -1553,8 +1538,7 @@ VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj,
 		return NULL;
 	if (IsA(outer, HashJoinState))
 	{
-		outer_join = VectorRegionCreateJoinChain(region, (HashJoinState *) outer,
-												 detach_inplace_source);
+		outer_join = VectorRegionCreateJoinChain(region, (HashJoinState *) outer);
 		if (outer_join == NULL)
 			return NULL;
 		source = VectorHashJoinSourceNextBatch;
@@ -1610,9 +1594,7 @@ VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj,
 	else
 		return NULL;
 	vhj = VectorHashJoinCreateBatch(region->css.ss.ps.state->es_query_cxt,
-									hj, source, source_arg, outer_join,
-									true,
-									detach_inplace_source);
+									hj, source, source_arg, outer_join);
 	if (vhj == NULL)
 	{
 		VectorHashJoinDestroy(outer_join);
@@ -1631,11 +1613,9 @@ VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj,
 }
 
 static bool
-VectorRegionInitJoinChain(VectorRegionState *state,
-						  bool detach_inplace_source)
+VectorRegionInitJoinChain(VectorRegionState *state)
 {
-	VectorHashJoinState *vhj =
-		VectorRegionCreateJoinChain(state, state->hj, detach_inplace_source);
+	VectorHashJoinState *vhj = VectorRegionCreateJoinChain(state, state->hj);
 
 	if (vhj == NULL)
 		return false;
@@ -1984,8 +1964,7 @@ VectorRegionCreateBuildChain(VectorRegionState *region, HashJoinState *hj)
 	else
 		return NULL;
 	vhj = VectorHashJoinCreateBatch(region->css.ss.ps.state->es_query_cxt,
-									hj, source, source_arg, outer_join,
-									false, false);
+									hj, source, source_arg, outer_join);
 	if (vhj == NULL)
 	{
 		VectorHashJoinDestroy(outer_join);
@@ -2085,8 +2064,6 @@ VectorRegionNextBatch(VectorRegionState *state)
 		 */
 		if (!VectorHashJoinNextBatch(state->vhj))
 			return false;
-		/* the chain flips its ping-pong shells: track the active one */
-		state->join_batch = VectorHashJoinOutput(state->vhj);
 		state->join_position = 0;
 		return true;
 	}
@@ -2975,8 +2952,6 @@ VectorRegionPullOutputBatch(PlanState *ps, VectorBatch **batch)
 		/* HJ-root region: join output batches are the region output. */
 		if (VectorHashJoinNextBatch(state->vhj))
 		{
-			/* track the chain's ping-pong shells */
-			state->join_batch = VectorHashJoinOutput(state->vhj);
 			*batch = state->join_batch;
 			return true;
 		}

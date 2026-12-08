@@ -1200,42 +1200,30 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		const char *why = slice_runs_on_segments(ctx)
 			? VectorHashJoinPlanDeclineReason((HashJoin *) node)
 			: "the slice does not run on segments";
-		Plan	   *probe = outerPlan(node);
 		Plan	   *hash;
 
-		/*
-		 * The probe side may be a nested hash-join chain: the executor
-		 * init recurses through such chains (VectorRegionCreateJoinChain)
-		 * and drives every level from batches, so the capture accepts the
-		 * whole chain as long as each join in it passes the per-join
-		 * checks and the chain bottoms out at a leaf the chain machinery
-		 * can feed from.
-		 */
-		while (why == NULL && IsA(probe, HashJoin))
-		{
-			why = VectorHashJoinPlanDeclineReason((HashJoin *) probe);
-			probe = outerPlan(probe);
-		}
 		if (why == NULL)
 		{
-			if (IsA(probe, SeqScan))
+			if (IsA(outerPlan(node), SeqScan))
 			{
-				if (!is_simple_scan(ctx, (SeqScan *) probe))
+				if (!is_simple_scan(ctx, (SeqScan *) outerPlan(node)))
 					why = "the probe scan is not simple";
 			}
-			else if (IsA(probe, Motion))
+			else if (IsA(outerPlan(node), Motion))
 			{
-				if (!motion_probe_tlist_is_simple(probe))
+				if (!motion_probe_tlist_is_simple(outerPlan(node)))
 					why = "the motion probe targetlist is not a plain projection";
 				else if (gp_vectorized_chain_max_growth > 0 &&
 						 ((Plan *) node)->plan_rows >
-						 probe->plan_rows * gp_vectorized_chain_max_growth)
+						 outerPlan(node)->plan_rows *
+						 gp_vectorized_chain_max_growth)
 					why = "the chain join multiplies the batched rows beyond "
 						  "gp_vectorized_chain_max_growth";
 			}
 			else
-				why = psprintf("the probe side is a %s, not a simple scan or a motion",
-							   plan_node_name(probe));
+				why = psprintf("the probe side is a %s, not a simple scan "
+								   "or a motion",
+							   plan_node_name(outerPlan(node)));
 		}
 		if (why != NULL)
 		{
@@ -1244,11 +1232,12 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		}
 		hash = innerPlan(node);
 		/*
-		 * Capture swallows the whole chain: vectorize the motion producers
-		 * everywhere inside it (build sides and the probe leaf alike)
-		 * before the subtree freezes.
+		 * A Motion probe leaf receives its rows from another slice: capture
+		 * swallows the producer subtree, so vectorize it first.  The region
+		 * converts the received rows into probe batches.
 		 */
-		vectorize_motion_subtrees(ctx, (Plan *) node);
+		if (IsA(outerPlan(node), Motion))
+			vectorize_motion_subtrees(ctx, outerPlan(node));
 		outerPlan(hash) = (Plan *) vectorize_mutator((Node *) outerPlan(hash), ctx);
 		if (auto_allowed(ctx, (Plan *) node))
 			return (Node *) make_region(ctx, (Plan *) node);

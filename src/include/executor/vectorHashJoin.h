@@ -22,8 +22,7 @@ extern VectorHashJoinState *VectorHashJoinCreateBatch(MemoryContext parent,
 									HashJoinState *hj,
 									VectorHashJoinSourceNext next_outer,
 									void *outer_arg,
-									VectorHashJoinState *outer_join,
-									bool chain_fed, bool detach_output);
+									VectorHashJoinState *outer_join);
 extern VectorBatch *VectorHashJoinOutput(VectorHashJoinState *state);
 extern void VectorHashJoinSetBuildSource(VectorHashJoinState *state,
 										 VectorHashJoinSourceNext next,
