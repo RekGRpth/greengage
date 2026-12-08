@@ -401,14 +401,15 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 		outer = outerPlanState(state->agg);
 		/*
 		 * A pass-through Sort below the aggregate (the sorted-aggregate plan
-		 * shape) is driven by the region: the join chain feeds the native
-		 * batch sort, and the aggregate reads sorted batches from it.  Only
-		 * the join-chain shape is wired this way; anything else keeps the
-		 * row-wise input adapter over the Sort.
+		 * shape) is driven by the region: the join chain or the motion
+		 * adapter feeds the native batch sort, and the aggregate reads
+		 * sorted batches from it.  Anything else keeps the row-wise input
+		 * adapter over the Sort.
 		 */
 		if (IsA(outer, SortState) &&
 			VectorRegionSortIsPassthrough((SortState *) outer) &&
-			IsA(outerPlanState((SortState *) outer), HashJoinState))
+			(IsA(outerPlanState((SortState *) outer), HashJoinState) ||
+			 IsA(outerPlanState((SortState *) outer), MotionState)))
 		{
 			state->sort = (SortState *) outer;
 			outer = outerPlanState(state->sort);
@@ -922,35 +923,68 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 	 */
 	if (state->hj != NULL && !state->nested_batches)
 	{
-		if (state->hj != NULL && !state->nested_batches)
+		if (VectorRegionInitJoinChain(state, true))
 		{
-			if (VectorRegionInitJoinChain(state, true))
-			{
-				state->output_ncols = state->join_batch->ncols;
-				state->output_attnos = MemoryContextAlloc(estate->es_query_cxt,
-													sizeof(int) * state->output_ncols);
-				for (col = 0; col < state->output_ncols; col++)
-					state->output_attnos[col] = col;
-				VectorRegionInitBuildChain(state);
-			}
-			else
-			{
-				state->vhj = VectorHashJoinCreate(estate->es_query_cxt, state->hj);
-				if (state->vhj == NULL)
-					elog(ERROR, "vector region could not initialize its hash join");
-				/*
-				 * The build side may itself be a join chain (e.g. a NOT IN
-				 * anti-semi leaf); feed the hash build from its output batches
-				 * when it batch-probes.  On any failure the build stays with
-				 * the row-wise MultiExecHash pull.
-				 */
-				VectorRegionInitBuildChain(state);
-			}
+			state->output_ncols = state->join_batch->ncols;
+			state->output_attnos = MemoryContextAlloc(estate->es_query_cxt,
+												sizeof(int) * state->output_ncols);
+			for (col = 0; col < state->output_ncols; col++)
+				state->output_attnos[col] = col;
+			VectorRegionInitBuildChain(state);
 		}
+		else
+		{
+			state->vhj = VectorHashJoinCreate(estate->es_query_cxt, state->hj);
+			if (state->vhj == NULL)
+				elog(ERROR, "vector region could not initialize its hash join");
+			/*
+			 * The build side may itself be a join chain (e.g. a NOT IN
+			 * anti-semi leaf); feed the hash build from its output batches
+			 * when it batch-probes.  On any failure the build stays with
+			 * the row-wise MultiExecHash pull.
+			 */
+			VectorRegionInitBuildChain(state);
+		}
+	}
+	/*
+	 * The chain init may have replaced state->scan with the chain's leaf
+	 * (found below the top join), so re-extract the scan plan and its
+	 * relation: the extraction above ran before the leaf was known and
+	 * left them stale.
+	 */
+	if (state->scan != NULL)
+	{
+		if (!IsA(state->scan, SeqScanState))
+			elog(ERROR, "vector region leaf is not a SeqScan");
+		scan = (SeqScan *) state->scan->ss.ps.plan;
+		relation = state->scan->ss.ss_currentRelation;
 	}
 	if ((eflags & EXEC_FLAG_EXPLAIN_ONLY) == 0)
 	{
 		state->batch = VectorBatchCreate(estate->es_query_cxt,
+										 state->nested_batches && state->agg == NULL ?
+										 /* a join-chain root fills its batch
+										  * from the chain's leaf.  A scan
+										  * leaf feeds relation-width batches
+										  * (the AOCS reader asserts the
+										  * relation's width); a motion leaf
+										  * delivers its producer's result
+										  * columns as-is.  An aggregate over
+										  * a join chain also sets
+										  * nested_batches, but keeps its
+										  * batch keyed to the aggregate's
+										  * scan slot below.  The leaf is
+										  * found after the relation
+										  * extraction above ran, so the
+										  * local `relation` is stale there -
+										  * the chain arm must come first. */
+										 state->scan != NULL ?
+										 RelationGetDescr(relation) :
+										 state->motion_leaf != NULL ?
+										 ExecGetResultType((PlanState *) state->motion_leaf->motion) :
+										 state->input != NULL ?
+										 ExecGetResultType(state->input) :
+										 ExecGetResultType(outerPlanState(state->hj)) :
 										 state->scan != NULL ?
 										 RelationGetDescr(relation) :
 										 state->agg != NULL ?
@@ -958,16 +992,6 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 										 state->wagg != NULL ?
 										 /* the sort's output columns as-is */
 										 ExecGetResultType((PlanState *) state->sort) :
-										 state->nested_batches ?
-										 /* a join-chain root fills its batch
-										  * from the chain's leaf: the batch
-										  * must carry the leaf's columns, not
-										  * the top join's */
-										 ExecGetResultType(state->scan != NULL ?
-														   (PlanState *) state->scan :
-														   state->motion_leaf != NULL ?
-														   (PlanState *) state->motion_leaf->motion :
-														   state->input) :
 										 /* a Motion probe leaf delivers its
 										  * producer's output columns as-is */
 										 ExecGetResultType(outerPlanState(state->hj)),
@@ -1109,28 +1133,57 @@ VectorRegionBegin(CustomScanState *node, EState *estate, int eflags)
 			 * correlated-subquery build chain) pass the plan-time
 			 * acceptance but not the batch compiler.  The region then
 			 * runs the standard aggregate executor row-wise (see
-			 * VectorRegionExec and VectorRegionAggOutputBatch).
+			 * VectorRegionExec and VectorRegionAggOutputBatch).  The same
+			 * holds for a region whose input the region itself drives
+			 * row-wise - a nestloop, a merge join, a material: their
+			 * input batch is never filled, so the batch aggregate stays
+			 * NULL and the standard executor drives the child.
 			 */
-		{
-			uint64		grantKB = estate->es_plannedstmt != NULL &&
-				estate->es_plannedstmt->query_mem > 0 ?
-				estate->es_plannedstmt->query_mem / 1024 : 0;
+			bool		rowwise_input = state->nestloop != NULL ||
+				state->mergejoin != NULL ||
+				state->material != NULL || state->unique != NULL ||
+				state->nl_proxy != NULL ||
+				/* a declined sorted-aggregate shape leaves the native
+				 * Sort node as the row-wise input: its sort keys are
+				 * expressions the batch feed cannot re-sort by */
+				(state->input != NULL && IsA(state->input, SortState)) ||
+				/* a sorted aggregate whose Sort the region did not take
+				 * (a non-pass-through sort over a motion leaf) must not
+				 * read the raw motion order: the grouping and the ordered
+				 * gather above both rely on sorted input */
+				(state->sort == NULL &&
+				 ((Agg *) state->agg->ss.ps.plan)->aggstrategy == AGG_SORTED &&
+				 state->input != NULL && IsA(state->input, MotionState)) ||
+				/* the taken sorted-aggregate shape whose sort keys are
+				 * expressions (a grouping key like s.id % 3): the batch
+				 * feed sorts by region columns, the sorted grouping
+				 * needs the key expression materialized - every row
+				 * would compare as a new group */
+				(state->sort != NULL &&
+				 !VectorRegionSortIsPassthrough(state->sort));
 
-			if (grantKB > 0)
+			if (!rowwise_input)
+				state->vagg = VectorAggCreate(estate->es_query_cxt, state->agg,
+											  VectorRegionInputBatch(state));
+
 			{
-				RegionMemoryBumpContext ctx;
+				uint64		grantKB = estate->es_plannedstmt != NULL &&
+					estate->es_plannedstmt->query_mem > 0 ?
+					estate->es_plannedstmt->query_mem / 1024 : 0;
 
-				exec_init_plan_tree_base(&ctx.base, estate->es_plannedstmt);
-				ctx.nblocking = 0;
-				VectorRegionCountBlockingWalker(
-					(Node *) linitial(cscan->custom_plans), &ctx);
-				ctx.shareKB = grantKB / Max(1, ctx.nblocking);
-				VectorRegionBumpMemoryWalker(
-					(Node *) linitial(cscan->custom_plans), &ctx);
+				if (grantKB > 0)
+				{
+					RegionMemoryBumpContext ctx;
+
+					exec_init_plan_tree_base(&ctx.base, estate->es_plannedstmt);
+					ctx.nblocking = 0;
+					VectorRegionCountBlockingWalker(
+						(Node *) linitial(cscan->custom_plans), &ctx);
+					ctx.shareKB = grantKB / Max(1, ctx.nblocking);
+					VectorRegionBumpMemoryWalker(
+						(Node *) linitial(cscan->custom_plans), &ctx);
+				}
 			}
-		}
-			state->vagg = VectorAggCreate(estate->es_query_cxt, state->agg,
-										  VectorRegionInputBatch(state));
 		}
 		if (state->wagg != NULL)
 		{
@@ -1354,8 +1407,12 @@ VectorHashJoinSourceNextBatch(void *arg, VectorBatch **batch)
 {
 	VectorHashJoinState *state = (VectorHashJoinState *) arg;
 
+	/* NextBatch flips its shells before the fill: the post-call lookup
+	 * names the shell just filled. */
+	if (!VectorHashJoinNextBatch(state))
+		return false;
 	*batch = VectorHashJoinOutput(state);
-	return VectorHashJoinNextBatch(state);
+	return true;
 }
 
 static void
@@ -1657,9 +1714,47 @@ VectorRegionSortIsPassthrough(SortState *sort)
 	Sort	   *plan = (Sort *) sort->ss.ps.plan;
 	ListCell   *lc;
 	int			ncols = 0;
+	int			i;
+	bool		result;
 
 	if (plan->plan.qual != NIL)
 		return false;
+
+	/*
+	 * Every sort key must land on a real output column: the region sorts
+	 * its batch by column numbers, and a key the planner parked in a
+	 * resjunk entry (a grouping expression like c1 % 3) has no batch
+	 * column behind it - the input would reach a sorted aggregate
+	 * ungrouped, every row its own group.
+	 */
+	for (i = 0; i < plan->numCols; i++)
+	{
+		AttrNumber	resno = plan->sortColIdx[i];
+		TargetEntry *te = NULL;
+		ListCell   *tlc;
+
+		foreach(tlc, plan->plan.targetlist)
+		{
+			te = lfirst_node(TargetEntry, tlc);
+
+			if (te->resno == resno)
+				break;
+			te = NULL;
+		}
+		if (te == NULL || te->resjunk)
+			return false;
+		/*
+		 * The sort key must be a plain output column, not an expression
+		 * computed on the fly (a grouping key like c1 % 3): the region
+		 * sorts its batch by column numbers, and a sorted aggregate fed
+		 * from such a sort would see its grouping key unmaterialized -
+		 * the boundary check reads a stale slot column and splits every
+		 * row into its own group.
+		 */
+		if (!IsA(te->expr, Var))
+			return false;
+	}
+
 	foreach(lc, plan->plan.targetlist)
 	{
 		TargetEntry *te = lfirst_node(TargetEntry, lc);
@@ -1674,7 +1769,8 @@ VectorRegionSortIsPassthrough(SortState *sort)
 			return false;
 		ncols++;
 	}
-	return ncols == ExecGetResultType(outerPlanState(sort))->natts;
+	result = ncols == ExecGetResultType(outerPlanState(sort))->natts;
+	return result;
 }
 
 static void
@@ -1967,7 +2063,28 @@ VectorRegionCreateBuildChain(VectorRegionState *region, HashJoinState *hj)
 		source = VectorBuildLeafSource;
 		source_arg = region->build_scan;
 	}
-	else if (IsA(outer, MotionState) || IsA(outer, CustomScanState))
+	else if (IsA(outer, MotionState))
+	{
+		/*
+		 * Adaptive leaf: the sender above the child region ships batch
+		 * interconnect frames when it can and plain tuples otherwise;
+		 * VectorMotionLeafSource decodes either.  A row-only leaf here
+		 * would silently drop a sender's whole batch stream.
+		 */
+		region->build_motion_leaf = MemoryContextAllocZero(
+			region->css.ss.ps.state->es_query_cxt,
+			sizeof(VectorMotionLeafState));
+		region->build_motion_leaf->motion = (MotionState *) outer;
+		region->build_motion_leaf->row.input = outer;
+		region->build_motion_leaf->row.batch = VectorBatchCreate(
+			region->css.ss.ps.state->es_query_cxt,
+			ExecGetResultType(outer),
+			VECTOR_BATCH_DEFAULT_CAPACITY,
+			false);
+		source = VectorMotionLeafSource;
+		source_arg = region->build_motion_leaf;
+	}
+	else if (IsA(outer, CustomScanState))
 	{
 		region->build_row_leaf = MemoryContextAllocZero(
 			region->css.ss.ps.state->es_query_cxt,
@@ -2085,7 +2202,8 @@ VectorRegionNextBatch(VectorRegionState *state)
 		 */
 		if (!VectorHashJoinNextBatch(state->vhj))
 			return false;
-		/* the chain flips its ping-pong shells: track the active one */
+		/* the machine flips its shells before the fill, so the post-call
+		 * lookup names the shell just filled */
 		state->join_batch = VectorHashJoinOutput(state->vhj);
 		state->join_position = 0;
 		return true;
@@ -2106,7 +2224,16 @@ VectorRegionNextScanBatch(VectorRegionState *state)
 	if (state->position < state->batch->nselected)
 		return true;
 
-	if (state->input != NULL)
+	/*
+	 * A nested join chain never pulls the row adapter: its Begin-time input
+	 * pointer (the top join's outer child) is stale once the chain init
+	 * succeeded - the chain's true leaf is state->scan below (a scan-leaf
+	 * chain is the only shape that reaches this point nested; the motion,
+	 * row-leaf and child-region leaf sources bypass this function).  Letting
+	 * the adapter see the stale pointer re-executed the whole chain row-wise
+	 * from the top join while the vector machine probed its output.
+	 */
+	if (state->input != NULL && !state->nested_batches)
 	{
 		if (state->motion_input != NULL)
 			return VectorRegionMotionInputNext(state);
@@ -2213,6 +2340,9 @@ VectorRegionSortInput(VectorRegionState *state, const int *sort_attnos)
 	state->css.ss.ps.state->es_direction = ForwardScanDirection;
 	while (VectorRegionNextBatch(state))
 	{
+		/* re-read per iteration: the chain machine flips its ping-pong
+		 * shells per call, so each handed-out batch is a new pointer */
+		input = VectorRegionInputBatch(state);
 		VectorSortPutBatch(state->sort, input, sort_attnos);
 		*cursor = input->nselected;
 	}
@@ -2371,6 +2501,16 @@ VectorRegionExec(CustomScanState *node)
 			VectorRegionSortInput(state, state->sort_attnos);
 			for (;;)
 			{
+				/*
+				 * Re-read the input accessor every iteration: the drain
+				 * above flipped the chain's ping-pong shells and reassigned
+				 * the join batch pointer, so the branch-entry capture names
+				 * a shell whose content and row count predate the sorted
+				 * batches this loop hands out.  After the drain the chain
+				 * never pulls again, so every re-read returns the shell the
+				 * emission below fills.
+				 */
+				input = VectorRegionInputBatch(state);
 				if (*cursor >= input->nselected)
 				{
 					if (!VectorSortNextBatch(state->sort, input,
@@ -2404,6 +2544,9 @@ VectorRegionExec(CustomScanState *node)
 				   (*cursor < input->nselected ||
 					VectorRegionNextBatch(state)))
 			{
+				/* the chain machine flips its shells per call: re-read the
+				 * input accessor after each pull */
+				input = VectorRegionInputBatch(state);
 				TupleTableSlot *result = VectorAggProcessBatchSorted(state->vagg,
 															 input,
 															 cursor);
@@ -2425,6 +2568,10 @@ VectorRegionExec(CustomScanState *node)
 			 */
 			while (VectorRegionNextBatch(state))
 			{
+				/* the chain machine flips its shells per call: re-read the
+				 * input accessor, a stale pointer would re-process the old
+				 * shell and spin on its cursor */
+				input = VectorRegionInputBatch(state);
 				VectorAggProcessBatch(state->vagg, input);
 				*cursor = input->nselected;
 			}
@@ -2869,6 +3016,8 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 	}
 	batch_out = state->agg_out_batch;
 
+	int			filled = 0;
+
 	if (!state->agg_out_ready)
 	{
 		VectorBatch  *input = VectorRegionInputBatch(state);
@@ -2877,16 +3026,69 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 
 		/*
 		 * Without a batch aggregate (its argument expressions did not
-		 * compile for this shape) the standard executor drives the child
-		 * row-wise below; there is nothing to feed here.
+		 * compile for this shape, or the region drives its input
+		 * row-wise) the standard executor drives the child row-wise
+		 * below; there is nothing to feed here.
 		 */
 		if (state->vagg != NULL)
 		{
-			while (!agg->input_done &&
-				   (*cursor < input->nselected || VectorRegionNextBatch(state)))
+			if (state->sort != NULL)
 			{
-				VectorAggProcessBatch(state->vagg, input);
-				*cursor = input->nselected;
+				/*
+				 * The sorted-aggregate shape: drain the join chain into
+				 * the region's native sort, then drive the aggregate's
+				 * sorted grouping over the sort's batches.  The driver
+				 * hands back one finalized group row at a time; collect
+				 * them into the output batch.  The whole input is
+				 * consumed here, so the group set is complete.
+				 */
+				VectorRegionSortInput(state, state->sort_attnos);
+				for (;;)
+				{
+					TupleTableSlot *rslot;
+
+					if (*cursor >= input->nselected)
+					{
+						if (!VectorSortNextBatch(state->sort, input,
+												 state->sort_attnos))
+							break;
+						*cursor = 0;
+					}
+					rslot = VectorAggProcessBatchSorted(state->vagg, input,
+														cursor);
+					if (rslot == NULL || TupIsNull(rslot))
+						continue;
+					if (filled >= batch_out->capacity)
+						break;
+					slot_getallattrs(rslot);
+					for (int c2 = 0; c2 < batch_out->ncols; c2++)
+					{
+						Datum		v = rslot->tts_values[c2];
+						bool		isnull = rslot->tts_isnull[c2];
+
+						v = VectorBatchCopyDatumInContext(batch_out, c2, v,
+														  isnull);
+						VectorBatchSetValue(batch_out, c2, filled, v, isnull);
+					}
+					filled++;
+				}
+				state->agg_out_done = true;
+			}
+			else
+			{
+				while (!agg->input_done && !QueryFinishPending &&
+					   (*cursor < input->nselected || VectorRegionNextBatch(state)))
+				{
+					/*
+					 * NextBatch re-reads the input accessor: the chain machine
+					 * flips its ping-pong shells per call, so the batch handed
+					 * out this iteration is not the one the previous iteration
+					 * held - a stale local would spin on a zero cursor.
+					 */
+					input = VectorRegionInputBatch(state);
+					VectorAggProcessBatch(state->vagg, input);
+					*cursor = input->nselected;
+				}
 			}
 			VectorAggFinish(state->vagg);
 		}
@@ -2894,7 +3096,11 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
 	}
 
 	if (state->agg_out_done)
-		return false;
+	{
+		VectorBatchSetRowCount(batch_out, filled);
+		*batch = batch_out;
+		return filled > 0;
+	}
 
 	VectorBatchReset(batch_out);
 	/*
@@ -2953,6 +3159,17 @@ VectorRegionPullOutputBatch(PlanState *ps, VectorBatch **batch)
 		return false;
 	state = (VectorRegionState *) ps;
 
+	/*
+	 * During unwind (a statement error, a cancel) the executor below this
+	 * motion is being torn down while this pull is still in flight: hand
+	 * back EOF instead of touching the region's state.
+	 */
+	if (QueryFinishPending)
+	{
+		*batch = NULL;
+		return true;
+	}
+
 	/* a sort consumes the join batches: row-wise output */
 	if (state->sort != NULL)
 		return false;
@@ -2972,10 +3189,11 @@ VectorRegionPullOutputBatch(PlanState *ps, VectorBatch **batch)
 
 	if (state->nested_batches)
 	{
-		/* HJ-root region: join output batches are the region output. */
+		/* HJ-root region: join output batches are the region output.  The
+		 * machine flips its shells before the fill, so the post-call lookup
+		 * names the shell just filled. */
 		if (VectorHashJoinNextBatch(state->vhj))
 		{
-			/* track the chain's ping-pong shells */
 			state->join_batch = VectorHashJoinOutput(state->vhj);
 			*batch = state->join_batch;
 			return true;

@@ -285,9 +285,6 @@ VectorHashJoinCreateBatch(MemoryContext parent, HashJoinState *hj,
 											  hj->js.ps.ps_ResultTupleDesc,
 											  VECTOR_BATCH_DEFAULT_CAPACITY,
 											  false);
-	elog(LOG, "VHJC vhj=%p out=%p alt=%p det=%d",
-		 (void *) state, (void *) state->output, (void *) state->output_alt,
-		 (int) detach_output);
 	return state;
 }
 
@@ -500,12 +497,15 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 	HashJoinTable hashtable = hj->hj_HashTable;
 	HashState  *hashNode = castNode(HashState, innerPlanState(hj));
 	VectorBatch *batch = state->outer_batch;
-	VectorBatch *out = state->output;
+	VectorBatch *out = VectorHashJoinOutput(state);
 	ExprContext *econtext = hj->js.ps.ps_ExprContext;
 	int			nrows = start_row;
 	int			row = 0;
 	int			k;
 	MemoryContext oldcontext;
+
+	if (hashtable == NULL || hashtable->eagerlyReleased)
+		return nrows;
 
 	while (nrows < out->capacity)
 	{
@@ -857,21 +857,22 @@ VectorHashJoinSetBuildSource(VectorHashJoinState *state,
 static void
 VectorHashJoinCopyResult(VectorHashJoinState *state, TupleTableSlot *slot, int row)
 {
+	VectorBatch *out = VectorHashJoinOutput(state);
 	MemoryContext oldcontext;
 	int			col;
 
 	slot_getallattrs(slot);
-	if (slot->tts_nvalid != state->output->ncols)
+	if (slot->tts_nvalid != out->ncols)
 		elog(ERROR, "hash join output shape changed during execution");
 	/* one context switch per row instead of one per by-ref value */
-	oldcontext = MemoryContextSwitchTo(state->output->varlena_context);
-	for (col = 0; col < state->output->ncols; col++)
+	oldcontext = MemoryContextSwitchTo(out->varlena_context);
+	for (col = 0; col < out->ncols; col++)
 	{
 		Datum		value = slot->tts_values[col];
 		bool		isnull = slot->tts_isnull[col];
 
-		value = VectorBatchCopyDatumInContext(state->output, col, value, isnull);
-		VectorBatchSetValue(state->output, col, row, value, isnull);
+		value = VectorBatchCopyDatumInContext(out, col, value, isnull);
+		VectorBatchSetValue(out, col, row, value, isnull);
 	}
 	MemoryContextSwitchTo(oldcontext);
 }
@@ -950,13 +951,38 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 		VectorHashJoinBuild(state);
 		state->built = true;
 	}
+	/*
+	 * Flip the ping-pong shells BEFORE the fill: the consumer holds the
+	 * shell handed out by the previous call while this call fills the
+	 * other one, and the just-filled batch is the current shell again
+	 * when this call returns - so every consumer reads
+	 * VectorHashJoinOutput after the call.
+	 */
+	if (state->output_alt != NULL)
+		state->output_swap = !state->output_swap;
 	do
 	{
 		nrows = 0;
-		VectorBatchReset(state->output);
-		while (nrows < state->output->capacity && !state->done)
+		VectorBatchReset(VectorHashJoinOutput(state));
+		while (nrows < VectorHashJoinOutput(state)->capacity && !state->done)
 		{
 			TupleTableSlot *result = NULL;
+
+			if (state->hj->hj_HashTable != NULL &&
+				state->hj->hj_HashTable->eagerlyReleased)
+			{
+				/*
+				 * The join was squelched and its hash table eagerly
+				 * released: ReleaseHashTable frees the bucket arrays
+				 * but keeps the table header, so the non-NULL check
+				 * alone would still deref freed memory.  A squelched
+				 * join produces no more output.  A NULL table is the
+				 * ordinary not-built-yet state and goes to the build
+				 * below.
+				 */
+				state->done = true;
+				break;
+			}
 
 			if (state->fast_probe && !state->outer_in_progress &&
 				!state->outer_eof && !state->done)
@@ -985,9 +1011,20 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 					}
 					if (state->done)
 						break;	/* empty INNER/SEMI build, set by the build */
+					if (hashtable->eagerlyReleased)
+					{
+						/*
+						 * The join was squelched while the build was in
+						 * flight: the bucket arrays are freed and a
+						 * squelched join produces no more output.
+						 * Continuing - through either the fast probe or
+						 * the machine path - walks freed memory.
+						 */
+						state->done = true;
+						break;
+					}
 					if (hashtable->nbatch != 1 ||
-						hashtable->parallel_state != NULL ||
-						hashtable->eagerlyReleased)
+						hashtable->parallel_state != NULL)
 						state->fast_probe = false;
 				}
 				if (state->fast_probe)
@@ -1088,15 +1125,10 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 		VectorBatchSetRowCount(VectorHashJoinOutput(state), nrows);
 	} while (nrows == 0 && !state->done);
 	/*
-	 * Detach the by-reference payloads when the source refills in place,
-	 * then flip the ping-pong shells: the just-filled batch is handed up
-	 * through the chain source, and the next fill goes to the other
-	 * shell, whose prior contents the upper level consumed before asking
-	 * for the hand-up.
+	 * Detach the by-reference payloads when the source refills in place:
+	 * the just-filled current shell is handed up after the return.
 	 */
 	vh_detach_output(state);
-	if (state->output_alt != NULL)
-		state->output_swap = !state->output_swap;
 	/*
 	 * A done chain with rows in the batch still reports true: the caller
 	 * consumes the final partial batch before the next call reports EOF.
@@ -1489,7 +1521,14 @@ VectorHashFinishBatch(VectorHashJoinState *state, int start_row)
 {
 	HashJoinState *hj = state->hj;
 	HashJoinTable hashtable = hj->hj_HashTable;
-	VectorBatch *out = state->output;
+
+	if (hashtable == NULL || hashtable->eagerlyReleased)
+	{
+		/* squelched mid-run: the table is gone, nothing more to emit */
+		state->finish_done = true;
+		return start_row;
+	}
+	VectorBatch *out = VectorHashJoinOutput(state);
 	TupleTableSlot *hslot = hj->hj_HashTupleSlot;
 	ExprContext *econtext = hj->js.ps.ps_ExprContext;
 	int			nrows = start_row;

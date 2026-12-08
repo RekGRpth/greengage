@@ -1384,6 +1384,7 @@ execMotionSenderBatch(MotionState *node)
 		 * Stop promptly on query cancel, like the row path's
 		 * ExecProcNodeGPDB check; the caller still sends EoS.
 		 */
+		CHECK_FOR_INTERRUPTS();
 		if (QueryFinishPending)
 			break;
 
