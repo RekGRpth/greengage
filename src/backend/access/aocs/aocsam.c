@@ -2219,17 +2219,18 @@ ReadNext:
 		rowNum = InvalidAORowNum;
 		if (scan->cur_seg < 0 || err < 0)
 		{
-			if (scan->columnScanInfo.num_proj_atts == 0)
-				break;
-
-			err = open_next_scan_seg(scan);
-			if (err < 0)
+			/*
+			 * The public segment-advance primitive does the lazy init,
+			 * closes the current segment and opens the next one; eof
+			 * leaves cur_seg at -1.  err must not stay negative, or the
+			 * next pass would advance another segment.
+			 */
+			if (!aocs_scan_next_seg(scan))
 			{
 				scan->batch_eof = true;
-				scan->cur_seg = -1;
 				break;
 			}
-			scan->segrowsprocessed = 0;
+			err = 0;
 		}
 
 		Assert(scan->columnScanInfo.num_proj_atts > 0);
@@ -2298,10 +2299,8 @@ ReadNext:
 				err = datumstreamread_block(scan->columnScanInfo.ds[attno],
 											scan->blockDirectory, attno);
 				if (err < 0)
-				{
-					close_cur_scan_seg(scan);
+					/* the segment advance at ReadNext closes the seg */
 					goto ReadNext;
-				}
 
 				AOCSScanDesc_UpdateTotalBytesRead(scan, attno);
 				pgstat_count_buffer_read_ao(scan->rs_base.rs_rd,
