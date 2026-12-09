@@ -135,6 +135,10 @@ VectorBatchCopyDatumInContext(VectorBatch *batch, int col, Datum value,
 	if (column->typbyval)
 		return value;
 
+	if (value == 0)
+		elog(ERROR, "vector batch: zero by-reference datum copied "
+			 "(col %d of %d cols, row source corrupt)", col, batch->ncols);
+
 	return datumCopy(value, column->typbyval, column->typlen);
 }
 

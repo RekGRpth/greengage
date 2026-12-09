@@ -202,6 +202,7 @@ typedef struct VectorExprStep
 	struct VectorExprStep **args;
 	int			nargs;
 	VectorColumn *column_cache;	/* VEC_VAR: the aliased batch column */
+	int			var_attno;		/* VEC_VAR: 1-based batch column number */
 
 	/*
 	 * Numeric Const operand (VEC_CONST over numeric), decoded once at step
@@ -1479,6 +1480,7 @@ build_step(Expr *expr, VectorBatch *batch, const VectorExprVarMap *vars,
 				step = alloc_step(VEC_VAR, 0, batch->capacity);
 				column = &batch->columns[attno - 1];
 				step->column_cache = column;
+				step->var_attno = attno;
 				step->value.typid = column->typid;
 				step->value.typmod = column->typmod;
 				step->value.typlen = column->typlen;
@@ -2270,9 +2272,48 @@ VectorExprJitPacked(VectorExprState *state)
 	return state->root->value.i32_values != NULL;
 }
 
+/*
+ * Re-bind every VEC_VAR step's value arrays to the given batch's columns.
+ * The chain machine flips its ping-pong shells per NextBatch call, so the
+ * batch handed to the evaluator alternates between two shells: a compile-
+ * time binding would read whichever shell the expression was compiled
+ * against, not the one just filled.
+ */
+static void
+VectorExprRebindVars(VectorExprStep *step, VectorBatch *batch)
+{
+	int			argno;
+
+	if (step == NULL)
+		return;
+	if (step->kind == VEC_VAR && step->var_attno >= 1 &&
+		step->var_attno <= batch->ncols)
+	{
+		VectorColumn *column = &batch->columns[step->var_attno - 1];
+
+		step->column_cache = column;
+		step->value.values = column->values;
+		step->value.i32_values = column->i32_values;
+		step->value.i16_values = column->i16_values;
+		step->value.nulls = column->nulls;
+	}
+	for (argno = 0; argno < step->nargs; argno++)
+		VectorExprRebindVars(step->args[argno], batch);
+	/*
+	 * A relabel aliases its child's arrays at build time; the child's
+	 * rebind above (a VEC_VAR over a batch whose columns move between
+	 * shells) leaves the alias stale, and a consumer reading this step's
+	 * arrays sees the compile-time batch.  Re-establish the alias after
+	 * the children are rebound.
+	 */
+	if (step->kind == VEC_RELABEL && step->nargs == 1)
+		step->value = step->args[0]->value;
+}
+
 void
 VectorExprEvalRowFallback(VectorExprState *state, VectorBatch *batch, int32 row)
 {
+	VectorExprRebindVars(state->root, batch);
 	eval_step(state->root, batch, &row, 1);
 }
 
@@ -4768,6 +4809,7 @@ VectorExprEvalSelection(VectorBatch *batch, VectorExprState *state,
 
 	if (state == NULL)
 		return;
+	VectorExprRebindVars(state->root, batch);
 
 	CHECK_FOR_INTERRUPTS();
 	oldcontext = MemoryContextSwitchTo(batch->varlena_context);
@@ -5324,6 +5366,8 @@ VectorExprFilter(VectorBatch *batch, VectorExprState *state)
 
 	if (state == NULL)
 		return;
+
+	VectorExprRebindVars(state->root, batch);
 
 	CHECK_FOR_INTERRUPTS();
 

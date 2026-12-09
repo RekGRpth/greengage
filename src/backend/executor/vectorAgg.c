@@ -660,6 +660,30 @@ VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 	state->vars.parent = &agg->ss.ps;
 	state->vars.allow_correlated = true;
 
+	/*
+	 * Every grouping key must land on a real batch column.  The scan
+	 * build declines computed keys itself; a key parked in a motion or
+	 * join-chain targetlist maps by position, and a position past the
+	 * chain's output width (a computed key nothing below materialized)
+	 * would read a stale column - decline the batch aggregate instead.
+	 */
+	{
+		Agg		   *plan = (Agg *) agg->ss.ps.plan;
+		int			keycol;
+
+		for (keycol = 0; keycol < plan->numCols; keycol++)
+		{
+			AttrNumber	attno = state->vars.outer_attnos[plan->grpColIdx[keycol] - 1];
+
+			if (attno <= 0 || attno > batch->ncols)
+			{
+				MemoryContextSwitchTo(oldcontext);
+				VectorAggDestroy(state);
+				return NULL;
+			}
+		}
+	}
+
 	state->args = palloc0(sizeof(VectorExprState **) * agg->numtrans);
 	state->filters = palloc0(sizeof(VectorExprState *) * agg->numtrans);
 	state->filter_values = palloc0(sizeof(Datum *) * agg->numtrans);
@@ -954,6 +978,7 @@ typedef struct VectorAggFastGroups
 	int			ntrans;
 	int			keycols[VFAST_MAXKEYS];	/* batch column index */
 	int16		keylen[VFAST_MAXKEYS];
+	Oid			keytypid[VFAST_MAXKEYS];
 	Size		mem_used;
 	bool		converted;
 } VectorAggFastGroups;
@@ -1030,6 +1055,7 @@ fast_groups_init(VectorAggState *state, VectorBatch *batch)
 
 		t->keycols[col] = attno - 1;
 		t->keylen[col] = batch->columns[attno - 1].typlen;
+		t->keytypid[col] = batch->columns[attno - 1].typid;
 	}
 	t->mem_used = sizeof(uint32) * nbuckets +
 		t->nslots * (sizeof(uint64) * VFAST_WORDS +
@@ -1037,14 +1063,41 @@ fast_groups_init(VectorAggState *state, VectorBatch *batch)
 	state->fast = t;
 }
 
+/*
+ * A negative zero packs to a bit pattern distinct from positive zero, yet
+ * the two are equal by the type's ordering and hashing semantics: grouping
+ * by raw bits would split every float group holding both into two rows.
+ * Normalize -0 to +0 at every hash and compare point; the stored key keeps
+ * its raw first-encounter bits for the output projection.
+ */
+static inline uint64
+fast_key_norm_word(const VectorAggFastGroups *t, int col, uint64 w)
+{
+	if (t->keytypid[col] == FLOAT4OID)
+	{
+		if ((uint32) w == 0x80000000)
+			return 0;
+	}
+	else if (t->keytypid[col] == FLOAT8OID)
+	{
+		if (w == UINT64CONST(0x8000000000000000))
+			return 0;
+	}
+	return w;
+}
+
 static uint32
-fast_key_hash(const uint64 *key, int nwords)
+fast_key_hash(const VectorAggFastGroups *t, const uint64 *key, int nwords)
 {
 	uint64		h = UINT64CONST(0x9E3779B97F4A7C15);
 	int			c;
 
 	for (c = 0; c < nwords; c++)
-		h = (h ^ key[c]) * UINT64CONST(0xC2B7AE3D27D4EB4F);
+	{
+		uint64		w = c > 0 ? fast_key_norm_word(t, c - 1, key[c]) : key[c];
+
+		h = (h ^ w) * UINT64CONST(0xC2B7AE3D27D4EB4F);
+	}
 	h ^= h >> 33;
 	h *= UINT64CONST(0xFF51AFD7ED5581C3);
 	h ^= h >> 33;
@@ -1086,7 +1139,7 @@ fast_key_pack(VectorAggFastGroups *t, VectorBatch *batch, int row,
 		key[0] |= (uint64) 1 << c;
 		key[c + 1] = 0;
 	}
-	return fast_key_hash(key, t->nkeys + 1);
+	return fast_key_hash(t, key, t->nkeys + 1);
 }
 
 static inline bool
@@ -1096,8 +1149,13 @@ fast_key_eq(const VectorAggFastGroups *t, uint32 e, const uint64 *key)
 	int			c;
 
 	for (c = 0; c <= t->nkeys; c++)
-		if (k[c] != key[c])
+	{
+		uint64		a = c > 0 ? fast_key_norm_word(t, c - 1, k[c]) : k[c];
+		uint64		b = c > 0 ? fast_key_norm_word(t, c - 1, key[c]) : key[c];
+
+		if (a != b)
 			return false;
+	}
 	return true;
 }
 
@@ -1219,7 +1277,7 @@ fast_lookup_group(VectorAggState *state, VectorAggFastGroups *t,
 
 		for (i = 0; i < t->nentries; i++)
 		{
-			uint32		h2 = fast_key_hash(&t->keys[(Size) i * VFAST_WORDS],
+			uint32		h2 = fast_key_hash(t, &t->keys[(Size) i * VFAST_WORDS],
 										   t->nkeys + 1);
 			uint32		j = h2 & (nb - 1);
 

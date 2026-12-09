@@ -1213,24 +1213,27 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 insert into non_part select i, i from generate_series(8,12)i;
 analyze non_part;
 explain select * from part_mixed join non_part on part_mixed.a=non_part.a;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.25 rows=5 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=101.04..308.19 rows=2 width=16)
-         ->  Hash Join  (cost=101.04..308.19 rows=2 width=16)
-               Hash Cond: (gp_all.a = vector_region.c1)
-               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
-                     Hash Key: gp_all.a
-                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
-                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
-                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
-               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
- Optimizer: Postgres-based planner
-(15 rows)
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=5 width=16)
+   ->  Hash Join  (cost=0.00..1724.00 rows=2 width=16)
+         Hash Cond: (a = non_part.a)
+         ->  Append  (cost=0.00..1293.00 rows=5 width=8)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Result  (cost=0.00..431.00 rows=2 width=8)
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=5 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+         ->  Hash  (cost=431.00..431.00 rows=2 width=8)
+               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=2 width=8)
+ Optimizer: GPORCA
+(18 rows)
 
 select * from part_mixed join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
@@ -1243,24 +1246,27 @@ select * from part_mixed join non_part on part_mixed.a=non_part.a;
 (5 rows)
 
 explain select * from part_mixed left join non_part on part_mixed.a=non_part.a;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.42 rows=15 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=101.04..308.22 rows=5 width=16)
-         ->  Hash Left Join  (cost=101.04..308.22 rows=5 width=16)
-               Hash Cond: (gp_all.a = vector_region.c1)
-               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
-                     Hash Key: gp_all.a
-                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
-                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
-                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
-               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
- Optimizer: Postgres-based planner
-(15 rows)
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=16 width=16)
+   ->  Hash Left Join  (cost=0.00..1724.00 rows=6 width=16)
+         Hash Cond: (a = non_part.a)
+         ->  Append  (cost=0.00..1293.00 rows=5 width=8)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Result  (cost=0.00..431.00 rows=2 width=8)
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=5 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+         ->  Hash  (cost=431.00..431.00 rows=2 width=8)
+               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=2 width=8)
+ Optimizer: GPORCA
+(18 rows)
 
 select * from part_mixed left join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
@@ -1293,24 +1299,27 @@ select * from part_mixed left join non_part on part_mixed.a=non_part.a;
 (25 rows)
 
 explain select * from part_mixed right join non_part on part_mixed.a=non_part.a;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=101.04..308.25 rows=5 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=101.04..308.19 rows=2 width=16)
-         ->  Hash Right Join  (cost=101.04..308.19 rows=2 width=16)
-               Hash Cond: (gp_all.a = vector_region.c1)
-               ->  Redistribute Motion 1:3  (slice2)  (cost=100.00..307.11 rows=8 width=8)
-                     Hash Key: gp_all.a
-                     ->  Append  (cost=100.00..306.77 rows=25 width=8)
-                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=100.00..102.35 rows=15 width=8)
-                                 ->  Foreign Scan on gp_all  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_any  (cost=100.00..102.15 rows=5 width=8)
-                           ->  Foreign Scan on gp_coord  (cost=100.00..102.15 rows=5 width=8)
-               ->  Hash  (cost=1.02..1.02 rows=2 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on non_part  (cost=0.00..1.02 rows=2 width=8)
- Optimizer: Postgres-based planner
-(15 rows)
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1724.00 rows=5 width=16)
+   ->  Hash Right Join  (cost=0.00..1724.00 rows=2 width=16)
+         Hash Cond: (a = non_part.a)
+         ->  Append  (cost=0.00..1293.00 rows=5 width=8)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Result  (cost=0.00..431.00 rows=2 width=8)
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+               ->  Redistribute Motion 1:3  (slice3)  (cost=0.00..431.00 rows=2 width=8)
+                     Hash Key: a
+                     ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=5 width=8)
+                           Number of partitions to scan: 1 (out of 3)
+         ->  Hash  (cost=431.00..431.00 rows=2 width=8)
+               ->  Seq Scan on non_part  (cost=0.00..431.00 rows=2 width=8)
+ Optimizer: GPORCA
+(18 rows)
 
 select * from part_mixed right join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
