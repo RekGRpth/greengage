@@ -113,8 +113,9 @@ SET
 -- An injected fault in the vectorized spill path fails the query cleanly:
 -- under ORCA the aggregate runs inside the region (the Postgres planner
 -- leaves it above the region, on the standard executor), so this section
--- pins the optimizer; under a small statement_mem the vectorized hash
--- aggregate spills groups and the armed fault fires on the first write.
+-- pins the optimizer; the text group keys make every hash entry wide
+-- enough that the vectorized hash aggregate spills its 512kB statement
+-- budget and the armed fault fires on the first write.
 1:SET optimizer = on;
 SET
 1:SET statement_mem = '512kB';
@@ -124,7 +125,7 @@ SET
 -----------------
  Success:        
 (1 row)
-1:SELECT count(*) FROM (SELECT id % 9999 AS k, count(*) FROM vec_iso GROUP BY 1) t;
+1:SELECT count(*) FROM (SELECT (id % 19999)::text AS k, count(*) FROM vec_iso GROUP BY 1) t;
 ERROR:  fault triggered, fault name:'vector_agg_spill' fault type:'error'
 2:SELECT gp_inject_fault('vector_agg_spill', 'reset', dbid) FROM gp_segment_configuration WHERE role = 'p' AND content = 0;
  gp_inject_fault 
@@ -133,10 +134,10 @@ ERROR:  fault triggered, fault name:'vector_agg_spill' fault type:'error'
 (1 row)
 
 -- The same spilling query succeeds after the reset.
-1:SELECT count(*) FROM (SELECT id % 9999 AS k, count(*) FROM vec_iso GROUP BY 1) t;
+1:SELECT count(*) FROM (SELECT (id % 19999)::text AS k, count(*) FROM vec_iso GROUP BY 1) t;
  count 
 -------
- 9999  
+ 19999 
 (1 row)
 1:RESET statement_mem;
 RESET
@@ -151,10 +152,10 @@ RESET
 SET
 1:SET statement_mem = '512kB';
 SET
-1:SELECT count(*) FROM (SELECT id % 9999 AS k, count(*) FROM vec_iso GROUP BY 1) t;
+1:SELECT count(*) FROM (SELECT (id % 19999)::text AS k, count(*) FROM vec_iso GROUP BY 1) t;
  count 
 -------
- 9999  
+ 19999 
 (1 row)
 1:RESET statement_mem;
 RESET
