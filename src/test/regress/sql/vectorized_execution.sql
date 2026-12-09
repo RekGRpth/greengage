@@ -2538,5 +2538,19 @@ FROM vector_window_t WHERE id <= 6 ORDER BY id;
 SELECT count(s.r) FROM
   (SELECT id, rank() OVER (PARTITION BY id % 3 ORDER BY id % 5) r
    FROM vector_window_t WHERE id < 30) s;
+-- a window inside a union arm whose sort a sibling capture has already
+-- wrapped into its own region: the wrapped scan carries no child, the
+-- decline guard must see the cut sort-and-leaf chain and keep the
+-- windows row-wise (planning SIGSEGV'd here before the guard)
+SELECT count(distinct c) AS pass_ind FROM (
+  SELECT f1, f2, f3, f4, count(*) c FROM (
+    SELECT 0 f1, 10 f2, 10 f3, 10 f4 FROM vector_window_t WHERE id = 1 UNION
+    SELECT 0 f1, 10 f2, 10 f3, 10 f4 FROM vector_window_t WHERE id = 1 UNION
+    SELECT 1 f1, 25 f2, 25 f3, 15 f4 FROM vector_window_t WHERE id = 1 UNION
+    SELECT id f1, g f2, sum(v) OVER w1 f3, sum(v) OVER w2 f4
+    FROM vector_window_t WHERE id <= 8
+    WINDOW w1 AS (PARTITION BY g ORDER BY id),
+           w2 AS (w1 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  ) Q GROUP BY f1, f2, f3, f4) Q;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;

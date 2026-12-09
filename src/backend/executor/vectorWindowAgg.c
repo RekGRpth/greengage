@@ -191,6 +191,8 @@ vwin_plan_varmap(Plan *leaf, VectorExprVarMap *vars)
 	ListCell   *lc;
 	int			col = 0;
 
+	if (leaf == NULL)
+		return false;
 	vars->outer_ncols = list_length(leaf->targetlist);
 	vars->outer_attnos = palloc(sizeof(AttrNumber) *
 								Max(vars->outer_ncols, 1));
@@ -269,6 +271,15 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 		return "the window has no ORDER BY";
 	if (node->startOffset != NULL || node->endOffset != NULL)
 		return "the window frame carries offset bounds";
+	/*
+	 * The streaming driver reads its leaf through the sort two levels
+	 * below.  A sibling capture (a Sort wrapped into its own region by an
+	 * earlier step of this same mutation walk) leaves the wrapped node's
+	 * child pointer NULL, so the chain can end short of two levels; the
+	 * shape is row-wise then, and the map must not dereference it.
+	 */
+	if (outerPlan(node) == NULL || outerPlan(outerPlan(node)) == NULL)
+		return "the window aggregate lacks the sort-and-leaf chain below";
 
 	memset(&vars, 0, sizeof(vars));
 	if (!vwin_plan_varmap(outerPlan(outerPlan(node)), &vars))
