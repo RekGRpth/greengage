@@ -2151,9 +2151,7 @@ jit_build_node(VectorExprStep *step, MemoryContext context)
 			if (step->value.typid != INT4OID)
 				return NULL;
 			node->kind = VECTOR_JIT_VAR;
-			node->values = step->value.values;
-			node->i32_values = step->value.i32_values;
-			node->nulls = step->value.nulls;
+			node->step = step;
 			return node;
 		case VEC_CONST:
 			if (step->value.typid != INT4OID || value_is_null(&step->value, 0))
@@ -2221,8 +2219,6 @@ jit_build_numeric_node(VectorExprStep *step, MemoryContext context)
 				return NULL;
 			node->kind = VECTOR_JIT_NUMERIC_VAR;
 			node->step = step;
-			node->values = step->value.values;
-			node->nulls = step->value.nulls;
 			return node;
 		case VEC_CONST:
 			if (step->value.typid != NUMERICOID ||
@@ -3095,6 +3091,32 @@ VectorExprNumericArgDecode(VectorExprStep *arg, int row, uint32 gen,
 						   int64 *mant, int *scale, int *dscale)
 {
 	return numeric_arg_decode(arg, row, gen, mant, scale, dscale);
+}
+
+/*
+ * Runtime side of a compiled INT4 Var: read the value and the null flag
+ * through the step, whose arrays VectorExprRebindVars re-points at the
+ * batch just filled.  The chain machine flips its ping-pong shells per
+ * NextBatch call, so array pointers baked into the compiled function at
+ * tree-build time would read whichever shell the tree was compiled
+ * against, not the one just filled.
+ */
+bool
+VectorExprJitInt4Arg(VectorExprStep *arg, int row, int32 *value)
+{
+	*value = value_get_int4(&arg->value, row);
+	return value_is_null(&arg->value, row);
+}
+
+/*
+ * Same rebind-safe read of the null flag for a compiled numeric Var: its
+ * value decodes through VectorExprNumericArgDecode, but the flag must
+ * come from the rebound arrays too.
+ */
+bool
+VectorExprJitArgIsNull(VectorExprStep *arg, int row)
+{
+	return value_is_null(&arg->value, row);
 }
 
 /*

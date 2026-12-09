@@ -43,22 +43,6 @@ bool_const(LLVMContextRef lc, bool value)
 	return LLVMConstInt(LLVMInt1TypeInContext(lc), value ? 1 : 0, false);
 }
 
-static LLVMValueRef
-emit_null_bit(LLVMBuilderRef b, LLVMValueRef nulls, LLVMValueRef row)
-{
-	LLVMContextRef lc = LLVMGetTypeContext(LLVMTypeOf(row));
-	LLVMTypeRef i64 = LLVMInt64TypeInContext(lc);
-	LLVMValueRef wordidx = LLVMBuildLShr(b, row, l_int32_const(lc, 6), "");
-	LLVMValueRef wordptr = l_gep(b, i64, nulls, &wordidx, 1, "");
-	LLVMValueRef word = l_load(b, i64, wordptr, "");
-	LLVMValueRef shift = LLVMBuildZExt(b,
-		LLVMBuildAnd(b, row, l_int32_const(lc, 63), ""), i64, "");
-	LLVMValueRef bit = LLVMBuildShl(b, l_int64_const(lc, 1), shift, "");
-	LLVMValueRef masked = LLVMBuildAnd(b, word, bit, "");
-
-	return LLVMBuildICmp(b, LLVMIntNE, masked, l_int64_const(lc, 0), "");
-}
-
 static JitResult
 emit_node(LLVMBuilderRef b, LLVMModuleRef mod, VectorJitNode *node,
 		  LLVMValueRef row, LLVMValueRef gen)
@@ -73,24 +57,19 @@ emit_node(LLVMBuilderRef b, LLVMModuleRef mod, VectorJitNode *node,
 	{
 		case VECTOR_JIT_VAR:
 			{
-				LLVMValueRef nulls = l_ptr_const(node->nulls, l_ptr(i64));
+				LLVMTypeRef params[3] = {l_ptr(LLVMInt8TypeInContext(lc)), i32,
+					l_ptr(i32)};
+				LLVMTypeRef fn_type = LLVMFunctionType(LLVMInt1TypeInContext(lc),
+					params, 3, false);
+				LLVMValueRef fn = l_ptr_const((void *) VectorExprJitInt4Arg,
+											  l_ptr(fn_type));
+				LLVMValueRef value_ptr = LLVMBuildAlloca(b, i32, "var");
+				LLVMValueRef args[3] = {l_ptr_const(node->step,
+					l_ptr(LLVMInt8TypeInContext(lc))), row, value_ptr};
+				LLVMValueRef isnull = l_call(b, fn_type, fn, args, 3, "");
 
-				if (node->i32_values != NULL)
-				{
-					LLVMValueRef values = l_ptr_const(node->i32_values, l_ptr(i32));
-					LLVMValueRef ptr = l_gep(b, i32, values, &row, 1, "");
-
-					result.value = l_load(b, i32, ptr, "");
-				}
-				else
-				{
-					LLVMValueRef values = l_ptr_const(node->values, l_ptr(i64));
-					LLVMValueRef ptr = l_gep(b, i64, values, &row, 1, "");
-					LLVMValueRef datum = l_load(b, i64, ptr, "");
-
-					result.value = LLVMBuildTrunc(b, datum, i32, "");
-				}
-				result.isnull = emit_null_bit(b, nulls, row);
+				result.value = l_load(b, i32, value_ptr, "");
+				result.isnull = isnull;
 				return result;
 			}
 		case VECTOR_JIT_CONST:
@@ -132,11 +111,18 @@ emit_node(LLVMBuilderRef b, LLVMModuleRef mod, VectorJitNode *node,
 				LLVMValueRef args[6] = {l_ptr_const(node->step, l_ptr(LLVMInt8TypeInContext(lc))),
 					row, gen, mant_ptr, scale_ptr, dscale_ptr};
 				LLVMValueRef valid = l_call(b, fn_type, fn, args, 6, "");
+				LLVMTypeRef null_params[2] = {l_ptr(LLVMInt8TypeInContext(lc)), i32};
+				LLVMTypeRef null_type = LLVMFunctionType(LLVMInt1TypeInContext(lc),
+					null_params, 2, false);
+				LLVMValueRef null_fn = l_ptr_const((void *) VectorExprJitArgIsNull,
+					l_ptr(null_type));
+				LLVMValueRef null_args[2] = {l_ptr_const(node->step,
+					l_ptr(LLVMInt8TypeInContext(lc))), row};
 
 				result.value = l_load(b, i64, mant_ptr, "mant");
 				result.scale = l_load(b, i32, scale_ptr, "scale");
 				result.dscale = l_load(b, i32, dscale_ptr, "dscale");
-				result.isnull = emit_null_bit(b, l_ptr_const(node->nulls, l_ptr(i64)), row);
+				result.isnull = l_call(b, null_type, null_fn, null_args, 2, "");
 				result.overflow = LLVMBuildNot(b, valid, "decode_failed");
 				return result;
 			}

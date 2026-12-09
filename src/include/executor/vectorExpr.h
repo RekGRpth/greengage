@@ -104,6 +104,9 @@ extern void VectorExprEvalRowFallback(VectorExprState *state,
 extern bool VectorExprNumericArgDecode(struct VectorExprStep *arg, int row,
 									   uint32 gen, int64 *mant, int *scale,
 									   int *dscale);
+extern bool VectorExprJitInt4Arg(struct VectorExprStep *arg, int row,
+								 int32 *value);
+extern bool VectorExprJitArgIsNull(struct VectorExprStep *arg, int row);
 extern void VectorExprStoreDeferred(VectorExprState *state, int32 row,
 									int64 mantissa, int dscale, bool isnull);
 
