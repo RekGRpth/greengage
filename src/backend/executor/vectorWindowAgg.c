@@ -1828,8 +1828,14 @@ vwin_eval_args(VectorWindowAggState *state)
 	{
 		VectorWindowFuncState *f = &state->funcs[fi];
 
-		if (f->kind != VW_AGG)
-			continue;
+		/*
+		 * Offset-family arguments need the same batch-wide evaluation:
+		 * a computed expression fills the root value array here, and
+		 * the per-row reads in the delay line, the lead capture and
+		 * vwin_offset_value see every row.  A plain-column argument
+		 * compiles to a live batch column read and needs no array, so
+		 * evaluating it again is harmless.
+		 */
 		for (i = 0; i < f->numArguments; i++)
 			VectorExprEval(state->input, f->argexprs[i]);
 	}

@@ -7662,6 +7662,84 @@ ORDER BY g, o;
 (9 rows)
 
 DROP TABLE vector_window_off;
+-- lag/lead/first_value over a computed argument expression: the driver
+-- evaluates every window-function argument batch-wide, so an expression
+-- argument reads the same values as a plain column.  Without the
+-- batch-wide evaluation the expression reads an empty root value array
+-- and every real row prints zero
+DROP TABLE IF EXISTS vector_window_off;
+CREATE TABLE vector_window_off (g int, o int, x int, s text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_off VALUES
+ (1, 1, 10, 'a'), (1, 2, 20, 'b'), (1, 3, 30, 'c'), (1, 4, 40, 'd'),
+ (2, 1, 100, 'e'), (2, 2, NULL, 'f'), (2, 3, 300, 'g'),
+ (3, 1, 7, 'h'), (3, 2, 8, 'i');
+SELECT g, o, x, lag(x * 2, 1) over w, lag(x * 2, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o |  x  | lag | lag 
+---+---+-----+-----+-----
+ 1 | 1 |  10 |     |  -1
+ 1 | 2 |  20 |  20 |  -1
+ 1 | 3 |  30 |  40 |  20
+ 1 | 4 |  40 |  60 |  40
+ 2 | 1 | 100 |     |  -1
+ 2 | 2 |     | 200 |  -1
+ 2 | 3 | 300 |     | 200
+ 3 | 1 |   7 |     |  -1
+ 3 | 2 |   8 |  14 |  -1
+(9 rows)
+
+SELECT g, o, x, lead(x * 2, 1) over w, lead(x + 0, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o |  x  | lead | lead 
+---+---+-----+------+------
+ 1 | 1 |  10 |   40 |   30
+ 1 | 2 |  20 |   60 |   40
+ 1 | 3 |  30 |   80 |   -1
+ 1 | 4 |  40 |      |   -1
+ 2 | 1 | 100 |      |  300
+ 2 | 2 |     |  600 |   -1
+ 2 | 3 | 300 |      |   -1
+ 3 | 1 |   7 |   16 |   -1
+ 3 | 2 |   8 |      |   -1
+(9 rows)
+
+SELECT g, o, x, first_value(x * 2) over w, last_value(x * 2) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o |  x  | first_value | last_value 
+---+---+-----+-------------+------------
+ 1 | 1 |  10 |          20 |         20
+ 1 | 2 |  20 |          20 |         40
+ 1 | 3 |  30 |          20 |         60
+ 1 | 4 |  40 |          20 |         80
+ 2 | 1 | 100 |         200 |        200
+ 2 | 2 |     |         200 |           
+ 2 | 3 | 300 |         200 |        600
+ 3 | 1 |   7 |          14 |         14
+ 3 | 2 |   8 |          14 |         16
+(9 rows)
+
+SELECT g, o, lag(x * 2, 1) over w, lead(x * 2, 1) over w,
+       sum(x * 2) over w2
+FROM vector_window_off window w as (partition by g order by o),
+     w2 as (partition by g order by o)
+ORDER BY g, o;
+ g | o | lag | lead | sum 
+---+---+-----+------+-----
+ 1 | 1 |     |   40 |  20
+ 1 | 2 |  20 |   60 |  60
+ 1 | 3 |  40 |   80 | 120
+ 1 | 4 |  60 |      | 200
+ 2 | 1 |     |      | 200
+ 2 | 2 | 200 |  600 | 200
+ 2 | 3 |     |      | 800
+ 3 | 1 |     |   16 |  14
+ 3 | 2 |  14 |      |  30
+(9 rows)
+
+DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns
 -- through batches: the capture declines the outer join to the row
