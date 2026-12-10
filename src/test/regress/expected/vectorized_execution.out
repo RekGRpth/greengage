@@ -7455,5 +7455,132 @@ FROM vector_window_ord ow_sale ORDER BY ord;
 (12 rows)
 
 DROP TABLE vector_window_ord;
+-- a probe chain whose join targetlist carries a flattened subquery
+-- expression (a constant output column) cannot map its probe columns
+-- through batches: the capture declines the outer join to the row
+-- executor instead of erroring at region init, and the query completes
+-- with the correct rows
+DROP TABLE IF EXISTS vector_chain_ints;
+CREATE TABLE vector_chain_ints (f1 int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_chain_ints VALUES
+ (0), (123456), (-123456), (2147483647), (-2147483647);
+DROP TABLE IF EXISTS vector_chain_keys;
+CREATE TABLE vector_chain_keys (k int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_chain_keys SELECT i FROM generate_series(0, 19) i;
+SELECT foo1.join_key AS foo1_id, foo3.join_key AS foo3_id, bug_field FROM
+  (VALUES (0), (1)) foo1(join_key)
+  LEFT JOIN
+  (SELECT join_key, bug_field FROM
+     (SELECT ss1.join_key, ss1.bug_field FROM
+        (SELECT f1 AS join_key, 666 AS bug_field FROM vector_chain_ints) ss1
+     ) foo2
+     LEFT JOIN
+     (SELECT k AS join_key FROM vector_chain_keys) ss2
+     USING (join_key)
+  ) foo3
+  USING (join_key) ORDER BY 1;
+ foo1_id | foo3_id | bug_field 
+---------+---------+-----------
+       0 |       0 |       666
+       1 |         |          
+(2 rows)
+
+DROP TABLE vector_chain_ints;
+DROP TABLE vector_chain_keys;
+-- a multiply-referenced shared CTE leaves a NULL constant in the join
+-- targetlist of the probe chain (gp_cte_sharing off keeps the CTE
+-- spilled): the same decline, correct row results
+DROP TABLE IF EXISTS vector_chain_cte_l;
+CREATE TABLE vector_chain_cte_l AS
+  SELECT i AS a, i + 1 AS b FROM generate_series(1, 10) i;
+DROP TABLE IF EXISTS vector_chain_cte_r;
+CREATE TABLE vector_chain_cte_r AS
+  SELECT i AS c, i + 1 AS d FROM generate_series(1, 10) i;
+SET gp_cte_sharing = off;
+SET optimizer_cte_inlining = off;
+WITH cte(x, y) AS (SELECT a, b FROM vector_chain_cte_l WHERE a > 1)
+SELECT s.c, cte.x FROM
+  (SELECT cte.x, r.c FROM cte, vector_chain_cte_r r WHERE cte.x = r.c) s,
+  cte
+WHERE s.c = cte.y ORDER BY 1;
+ c  | x 
+----+---
+  3 | 2
+  4 | 3
+  5 | 4
+  6 | 5
+  7 | 6
+  8 | 7
+  9 | 8
+ 10 | 9
+(8 rows)
+
+RESET optimizer_cte_inlining;
+RESET gp_cte_sharing;
+DROP TABLE vector_chain_cte_l;
+DROP TABLE vector_chain_cte_r;
+-- a multi-phase sorted aggregate (non-prefix grouping sets over a join)
+-- spools its input per phase: once the region's sort hands out its last
+-- batch, the phase machinery must keep replaying its spool batches from
+-- the same region batch instead of losing the rows a pending phase has
+-- not read.  The tables are column-oriented: the packed batches feed the
+-- region's sort, and without the fix the second grouping set lost every
+-- group after the first one per segment
+SET default_table_access_method = ao_column;
+DROP TABLE IF EXISTS vector_gset_emp;
+CREATE TABLE vector_gset_emp (empno int, loc text, job text,
+  comm numeric(7,2), dept int) DISTRIBUTED BY (empno);
+INSERT INTO vector_gset_emp VALUES
+ (1, 'ST LOUIS', 'ADMIN', 10, 1),
+ (2, 'ATLANTA', 'MANAGER', 15, 3),
+ (3, 'ATLANTA', 'SALES I', 20, 3),
+ (4, 'ATLANTA', 'SALES I', 15, 3),
+ (5, 'SEATTLE', 'TECH', 15, 4),
+ (6, 'SEATTLE', 'MANAGER', 20, 4),
+ (7, 'SEATTLE', 'TECH', 15, 4),
+ (8, 'NEW YORK', 'ENGINEER', 20, 2),
+ (9, 'SEATTLE', 'CEO', 30, 4),
+ (10, 'NEW YORK', 'MANAGER', 20, 2),
+ (11, 'NEW YORK', 'ENGINEER', 20, 2),
+ (12, 'SEATTLE', 'ADMIN', 15, 4),
+ (13, 'NEW YORK', 'ENGINEER', 20, 2),
+ (14, 'ST LOUIS', 'CPA', 30, 1),
+ (15, 'NEW YORK', 'ENGINEER', 20, 2),
+ (16, 'ATLANTA', 'SALES I', 15, 3),
+ (17, 'ST LOUIS', 'CPA', 30, 1);
+DROP TABLE IF EXISTS vector_gset_dept;
+CREATE TABLE vector_gset_dept (dept int, loc text) DISTRIBUTED BY (dept);
+INSERT INTO vector_gset_dept VALUES
+ (1, 'ST LOUIS'), (2, 'NEW YORK'), (3, 'ATLANTA'), (4, 'SEATTLE');
+SELECT e.loc, e.job, e.comm, sum(e.comm) AS comm_sum
+FROM vector_gset_emp e, vector_gset_dept d
+WHERE e.dept = d.dept
+GROUP BY GROUPING SETS ((e.loc, e.job), (e.loc, e.comm))
+ORDER BY 1, 2, 3;
+   loc    |   job    | comm  | comm_sum 
+----------+----------+-------+----------
+ ATLANTA  | MANAGER  |       |    15.00
+ ATLANTA  | SALES I  |       |    50.00
+ ATLANTA  |          | 15.00 |    45.00
+ ATLANTA  |          | 20.00 |    20.00
+ NEW YORK | ENGINEER |       |    80.00
+ NEW YORK | MANAGER  |       |    20.00
+ NEW YORK |          | 20.00 |   100.00
+ SEATTLE  | ADMIN    |       |    15.00
+ SEATTLE  | CEO      |       |    30.00
+ SEATTLE  | MANAGER  |       |    20.00
+ SEATTLE  | TECH     |       |    30.00
+ SEATTLE  |          | 15.00 |    45.00
+ SEATTLE  |          | 20.00 |    20.00
+ SEATTLE  |          | 30.00 |    30.00
+ ST LOUIS | ADMIN    |       |    10.00
+ ST LOUIS | CPA      |       |    60.00
+ ST LOUIS |          | 10.00 |    10.00
+ ST LOUIS |          | 30.00 |    60.00
+(18 rows)
+
+DROP TABLE vector_gset_emp;
+DROP TABLE vector_gset_dept;
+RESET default_table_access_method;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;

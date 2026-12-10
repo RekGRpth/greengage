@@ -140,6 +140,8 @@ struct VectorHashJoinState
 const char *
 VectorHashJoinPlanDeclineReason(HashJoin *join)
 {
+	ListCell   *lc;
+
 	if (!IsA(innerPlan(join), Hash))
 		return "the build side is not a Hash";
 	/*
@@ -161,6 +163,27 @@ VectorHashJoinPlanDeclineReason(HashJoin *join)
 		join->join.plan.initPlan != NIL || join->join.plan.extParam != NULL)
 		return "the hash clauses, the residual join filter or the plan "
 			   "params are not region-friendly";
+
+	/*
+	 * The executor maps the probe side through its targetlist columns
+	 * (VectorHashJoinCreate): every entry must be a plain column
+	 * reference.  A flattened subquery projection - a constant output
+	 * column such as "666 as bug_field", or a NULL::int placeholder a
+	 * multiply-referenced shared CTE leaves behind - fails that mapping,
+	 * and the region errored at executor init, taking the whole query
+	 * down.  The capture already applies this test to the scan and motion
+	 * leaves (is_simple_scan, motion_probe_tlist_is_simple); this closes
+	 * the same gap for the join levels of a probe chain, so the join
+	 * keeps the row executor while the capture still descends and may
+	 * wrap the probe chain itself.
+	 */
+	foreach (lc, outerPlan(join)->targetlist)
+	{
+		TargetEntry *te = (TargetEntry *) lfirst(lc);
+
+		if (te->resjunk || !IsA(te->expr, Var))
+			return "the probe targetlist is not a plain column reference";
+	}
 
 	switch (join->join.jointype)
 	{
