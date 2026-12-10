@@ -2573,5 +2573,51 @@ SELECT ord,
                                       order by ow_sale.cn asc)
 FROM vector_window_ord ow_sale ORDER BY ord;
 DROP TABLE vector_window_ord;
+-- a probe chain whose join targetlist carries a flattened subquery
+-- expression (a constant output column) cannot map its probe columns
+-- through batches: the capture declines the outer join to the row
+-- executor instead of erroring at region init, and the query completes
+-- with the correct rows
+DROP TABLE IF EXISTS vector_chain_ints;
+CREATE TABLE vector_chain_ints (f1 int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_chain_ints VALUES
+ (0), (123456), (-123456), (2147483647), (-2147483647);
+DROP TABLE IF EXISTS vector_chain_keys;
+CREATE TABLE vector_chain_keys (k int) DISTRIBUTED REPLICATED;
+INSERT INTO vector_chain_keys SELECT i FROM generate_series(0, 19) i;
+SELECT foo1.join_key AS foo1_id, foo3.join_key AS foo3_id, bug_field FROM
+  (VALUES (0), (1)) foo1(join_key)
+  LEFT JOIN
+  (SELECT join_key, bug_field FROM
+     (SELECT ss1.join_key, ss1.bug_field FROM
+        (SELECT f1 AS join_key, 666 AS bug_field FROM vector_chain_ints) ss1
+     ) foo2
+     LEFT JOIN
+     (SELECT k AS join_key FROM vector_chain_keys) ss2
+     USING (join_key)
+  ) foo3
+  USING (join_key) ORDER BY 1;
+DROP TABLE vector_chain_ints;
+DROP TABLE vector_chain_keys;
+-- a multiply-referenced shared CTE leaves a NULL constant in the join
+-- targetlist of the probe chain (gp_cte_sharing off keeps the CTE
+-- spilled): the same decline, correct row results
+DROP TABLE IF EXISTS vector_chain_cte_l;
+CREATE TABLE vector_chain_cte_l AS
+  SELECT i AS a, i + 1 AS b FROM generate_series(1, 10) i;
+DROP TABLE IF EXISTS vector_chain_cte_r;
+CREATE TABLE vector_chain_cte_r AS
+  SELECT i AS c, i + 1 AS d FROM generate_series(1, 10) i;
+SET gp_cte_sharing = off;
+SET optimizer_cte_inlining = off;
+WITH cte(x, y) AS (SELECT a, b FROM vector_chain_cte_l WHERE a > 1)
+SELECT s.c, cte.x FROM
+  (SELECT cte.x, r.c FROM cte, vector_chain_cte_r r WHERE cte.x = r.c) s,
+  cte
+WHERE s.c = cte.y ORDER BY 1;
+RESET optimizer_cte_inlining;
+RESET gp_cte_sharing;
+DROP TABLE vector_chain_cte_l;
+DROP TABLE vector_chain_cte_r;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;
