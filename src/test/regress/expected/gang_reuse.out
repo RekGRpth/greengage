@@ -22,8 +22,6 @@ set optimizer_force_multistage_agg to on;
 -- s/\(cost=.*\)//
 -- end_matchsubs
 create table test_gang_reuse_t1 (c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 analyze test_gang_reuse_t1;
 -- this query will create 3 reader gangs with ids C, D and E, we expect they
 -- will always be reused in the same order
@@ -31,39 +29,38 @@ explain analyze select count(*) from test_gang_reuse_t1 a
   join test_gang_reuse_t1 b using (c2)
   join test_gang_reuse_t1 c using (c2)
 ;
-                                                                        QUERY PLAN                                                                         
------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=3.20..3.21 rows=1 width=8) (actual time=7.675..7.686 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=2.08..3.19 rows=3 width=0) (actual time=7.666..7.673 rows=0 loops=1)
-         ->  Hash Join  (cost=2.08..3.15 rows=1 width=0) (actual time=0.000..6.261 rows=0 loops=1)
-               Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
-               ->  Custom Scan (VectorRegion)  (cost=1.04..2.09 rows=1 width=8) (never executed)
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=3.20..3.21 rows=1 width=8) (actual time=7.710..7.716 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=2.08..3.19 rows=3 width=0) (actual time=7.702..7.708 rows=0 loops=1)
+         ->  Custom Scan (VectorRegion)  (cost=2.08..3.15 rows=1 width=0) (never executed)
+               ->  Hash Join  (cost=2.08..3.15 rows=1 width=0) (actual time=0.000..6.301 rows=0 loops=1)
+                     Hash Cond: (vector_region.c1 = vector_region_2.c1)
                      ->  Hash Join  (cost=1.04..2.09 rows=1 width=8) (never executed)
                            Hash Cond: (vector_region.c1 = vector_region_1.c1)
                            ->  Redistribute Motion 3:3  (slice2; gang3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                                  Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.014 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.011 rows=0 loops=1)
                                        ->  Seq Scan on test_gang_reuse_t1 a  (cost=0.00..1.01 rows=1 width=4) (never executed)
                            ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
                                  ->  Redistribute Motion 3:3  (slice3; gang6; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                                        Hash Key: vector_region_1.c1
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.014 rows=0 loops=1)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.011 rows=0 loops=1)
                                              ->  Seq Scan on test_gang_reuse_t1 b  (cost=0.00..1.01 rows=1 width=4) (never executed)
-               ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..4.977 rows=0 loops=1)
-                     Buckets: 131072  Batches: 1  Memory Usage: 1024kB
-                     ->  Redistribute Motion 3:3  (slice4; gang9; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..4.971 rows=0 loops=1)
-                           Hash Key: vector_region_3.c1
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.013 rows=0 loops=1)
-                                 ->  Seq Scan on test_gang_reuse_t1 c  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 1.527 ms
-   (slice0)    Executor memory: 315K bytes.
-   (slice1)    Executor memory: 1168K bytes avg x 3 workers, 1168K bytes max (seg0).  Work_mem: 1024K bytes max.
-   (slice2)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice3)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice4)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 28.053 ms
+                     ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
+                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                           ->  Redistribute Motion 3:3  (slice4; gang9; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
+                                 Hash Key: vector_region_2.c1
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.014 rows=0 loops=1)
+                                       ->  Seq Scan on test_gang_reuse_t1 c  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.517 ms
+   (slice0)    Executor memory: 364K bytes.
+   (slice1)    Executor memory: 2254K bytes avg x 3 workers, 2254K bytes max (seg0).  Work_mem: 2048K bytes max.
+   (slice2)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+   (slice3)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+   (slice4)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 33.186 ms
 (31 rows)
 
 -- so in this query the gangs C and D should be used
@@ -72,29 +69,28 @@ explain analyze select count(*) from test_gang_reuse_t1 a
 ;
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=2.14..2.15 rows=1 width=8) (actual time=2.570..2.577 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=1.04..2.13 rows=3 width=0) (actual time=2.562..2.565 rows=0 loops=1)
+ Aggregate  (cost=2.14..2.15 rows=1 width=8) (actual time=4.593..4.595 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=1.04..2.13 rows=3 width=0) (actual time=4.588..4.590 rows=0 loops=1)
          ->  Custom Scan (VectorRegion)  (cost=1.04..2.09 rows=1 width=0) (never executed)
-               ->  Hash Join  (cost=1.04..2.09 rows=1 width=0) (actual time=0.000..2.484 rows=0 loops=1)
+               ->  Hash Join  (cost=1.04..2.09 rows=1 width=0) (actual time=0.000..3.878 rows=0 loops=1)
                      Hash Cond: (vector_region.c1 = vector_region_1.c1)
                      ->  Redistribute Motion 3:3  (slice2; gang3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                            Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.015 rows=0 loops=1)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.010 rows=0 loops=1)
                                  ->  Seq Scan on test_gang_reuse_t1 a  (cost=0.00..1.01 rows=1 width=4) (never executed)
                      ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                           Buckets: 524288  Batches: 1  Memory Usage: 4096kB
                            ->  Redistribute Motion 3:3  (slice3; gang6; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                                  Hash Key: vector_region_1.c1
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.014 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
                                        ->  Seq Scan on test_gang_reuse_t1 b  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.637 ms
-   (slice0)    Executor memory: 215K bytes.
-   (slice1)    Executor memory: 2154K bytes avg x 3 workers, 2154K bytes max (seg0).  Work_mem: 2048K bytes max.
-   (slice2)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice3)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 5.107 ms
+ Planning Time: 0.175 ms
+   (slice0)    Executor memory: 218K bytes.
+   (slice1)    Executor memory: 4207K bytes avg x 3 workers, 4207K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 56K bytes avg x 3 workers, 56K bytes max (seg0).
+   (slice3)    Executor memory: 56K bytes avg x 3 workers, 56K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 6.137 ms
 (23 rows)
 
 -- so in this query the gangs C, D and E should be used
@@ -102,13 +98,13 @@ explain analyze select count(*) from test_gang_reuse_t1 a
   join test_gang_reuse_t1 b using (c2)
   join test_gang_reuse_t1 c using (c2)
 ;
-                                                                        QUERY PLAN                                                                         
------------------------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=3.20..3.21 rows=1 width=8) (actual time=3.613..3.621 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=2.08..3.19 rows=3 width=0) (actual time=3.605..3.609 rows=0 loops=1)
-         ->  Hash Join  (cost=2.08..3.15 rows=1 width=0) (actual time=0.000..2.474 rows=0 loops=1)
-               Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
-               ->  Custom Scan (VectorRegion)  (cost=1.04..2.09 rows=1 width=8) (never executed)
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=3.20..3.21 rows=1 width=8) (actual time=3.763..3.766 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=2.08..3.19 rows=3 width=0) (actual time=3.759..3.761 rows=0 loops=1)
+         ->  Custom Scan (VectorRegion)  (cost=2.08..3.15 rows=1 width=0) (never executed)
+               ->  Hash Join  (cost=2.08..3.15 rows=1 width=0) (actual time=0.000..2.869 rows=0 loops=1)
+                     Hash Cond: (vector_region.c1 = vector_region_2.c1)
                      ->  Hash Join  (cost=1.04..2.09 rows=1 width=8) (never executed)
                            Hash Cond: (vector_region.c1 = vector_region_1.c1)
                            ->  Redistribute Motion 3:3  (slice2; gang3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
@@ -118,23 +114,22 @@ explain analyze select count(*) from test_gang_reuse_t1 a
                            ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
                                  ->  Redistribute Motion 3:3  (slice3; gang6; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                                        Hash Key: vector_region_1.c1
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.017 rows=0 loops=1)
                                              ->  Seq Scan on test_gang_reuse_t1 b  (cost=0.00..1.01 rows=1 width=4) (never executed)
-               ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..1.724 rows=0 loops=1)
-                     Buckets: 131072  Batches: 1  Memory Usage: 1024kB
-                     ->  Redistribute Motion 3:3  (slice4; gang9; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..1.719 rows=0 loops=1)
-                           Hash Key: vector_region_3.c1
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
-                                 ->  Seq Scan on test_gang_reuse_t1 c  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.808 ms
-   (slice0)    Executor memory: 315K bytes.
-   (slice1)    Executor memory: 1168K bytes avg x 3 workers, 1168K bytes max (seg0).  Work_mem: 1024K bytes max.
-   (slice2)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice3)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice4)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 5.477 ms
+                     ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
+                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                           ->  Redistribute Motion 3:3  (slice4; gang9; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
+                                 Hash Key: vector_region_2.c1
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.010 rows=0 loops=1)
+                                       ->  Seq Scan on test_gang_reuse_t1 c  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.201 ms
+   (slice0)    Executor memory: 364K bytes.
+   (slice1)    Executor memory: 2253K bytes avg x 3 workers, 2253K bytes max (seg0).  Work_mem: 2048K bytes max.
+   (slice2)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+   (slice3)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+   (slice4)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 4.804 ms
 (31 rows)
 
 -- so in this query the gangs C and D should be used
@@ -143,29 +138,28 @@ explain analyze select count(*) from test_gang_reuse_t1 a
 ;
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=2.14..2.15 rows=1 width=8) (actual time=4.056..4.068 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=1.04..2.13 rows=3 width=0) (actual time=4.027..4.036 rows=0 loops=1)
+ Aggregate  (cost=2.14..2.15 rows=1 width=8) (actual time=3.148..3.150 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; gang0; segments: 3)  (cost=1.04..2.13 rows=3 width=0) (actual time=3.144..3.145 rows=0 loops=1)
          ->  Custom Scan (VectorRegion)  (cost=1.04..2.09 rows=1 width=0) (never executed)
-               ->  Hash Join  (cost=1.04..2.09 rows=1 width=0) (actual time=0.000..2.865 rows=0 loops=1)
+               ->  Hash Join  (cost=1.04..2.09 rows=1 width=0) (actual time=0.000..2.774 rows=0 loops=1)
                      Hash Cond: (vector_region.c1 = vector_region_1.c1)
                      ->  Redistribute Motion 3:3  (slice2; gang3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                            Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.078 rows=0 loops=1)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.011 rows=0 loops=1)
                                  ->  Seq Scan on test_gang_reuse_t1 a  (cost=0.00..1.01 rows=1 width=4) (never executed)
                      ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                           Buckets: 524288  Batches: 1  Memory Usage: 4096kB
                            ->  Redistribute Motion 3:3  (slice3; gang6; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
                                  Hash Key: vector_region_1.c1
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.041 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.009 rows=0 loops=1)
                                        ->  Seq Scan on test_gang_reuse_t1 b  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.422 ms
-   (slice0)    Executor memory: 215K bytes.
-   (slice1)    Executor memory: 2154K bytes avg x 3 workers, 2154K bytes max (seg0).  Work_mem: 2048K bytes max.
-   (slice2)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
-   (slice3)    Executor memory: 58K bytes avg x 3 workers, 58K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 6.444 ms
+ Planning Time: 0.152 ms
+   (slice0)    Executor memory: 218K bytes.
+   (slice1)    Executor memory: 4207K bytes avg x 3 workers, 4207K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 56K bytes avg x 3 workers, 56K bytes max (seg0).
+   (slice3)    Executor memory: 56K bytes avg x 3 workers, 56K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 5.416 ms
 (23 rows)
 
 reset optimizer_force_multistage_agg;

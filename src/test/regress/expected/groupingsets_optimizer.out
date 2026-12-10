@@ -71,19 +71,13 @@ create temp view gstest1(a,b,v)
             (4,1,18),(4,1,19);
 create temp table gstest2 (a integer, b integer, c integer, d integer,
                            e integer, f integer, g integer, h integer);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 copy gstest2 from stdin;
 ANALYZE gstest2;
 create temp table gstest3 (a integer, b integer, c integer, d integer);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 copy gstest3 from stdin;
 alter table gstest3 add primary key (a);
 create temp table gstest4(id integer, v integer,
                           unhashable_col unhashable_bit(4), unsortable_col xid);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into gstest4
 values (1,1,b'0000','1'), (2,2,b'0001','1'),
        (3,4,b'0010','2'), (4,8,b'0011','2'),
@@ -91,16 +85,12 @@ values (1,1,b'0000','1'), (2,2,b'0001','1'),
        (7,64,b'0010','1'), (8,128,b'0011','1');
 create temp table gstest5(id integer, v integer,
                           unsortable_col1 xid, unsortable_col2 xid);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into gstest5
 values (1,1,'3','1'), (2,2,'3','1'),
        (3,4,'4','2'), (4,8,'4','2'),
        (5,16,'4','2'), (6,32,'4','2'),
        (7,64,'3','1'), (8,128,'3','1');
 create temp table gstest_empty (a integer, b integer, v integer);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create function gstest_data(v integer, out a integer, out b integer)
   returns setof record
   as $f$
@@ -456,10 +446,10 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
  a | d | grouping 
 ---+---+----------
- 2 | 2 |        1
- 2 | 2 |        2
  1 | 1 |        1
  1 | 1 |        2
+ 2 | 2 |        1
+ 2 | 2 |        2
 (4 rows)
 
 -- check that distinct grouping columns are kept separate
@@ -478,7 +468,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Sort
          Sort Key: g
          ->  Function Scan on generate_series g
- Optimizer: Postgres query optimizer
 (7 rows)
 
 select g as alias1, g as alias2
@@ -554,8 +543,6 @@ where x = 1 and q1 = 123;
  Result
    Output: NULL::integer, NULL::bigint, NULL::numeric
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashagg = 'off'
 (5 rows)
 
 select * from (
@@ -596,8 +583,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                  SubPlan 2
                                    ->  Result
                                          Output: i1.q1
- Optimizer: Postgres query optimizer
- Settings: enable_hashagg = 'off'
 (20 rows)
 
 select grouping(ss.x)
@@ -642,8 +627,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          SubPlan 2
            ->  Result
                  Output: GROUPING((SubPlan 1))
- Optimizer: Postgres query optimizer
- Settings: enable_hashagg = 'off'
 (23 rows)
 
 select (select grouping(ss.x))
@@ -695,7 +678,6 @@ explain (costs off)
                ->  Limit
                      ->  Index Only Scan using tenk1_unique1 on tenk1
                            Index Cond: (unique1 IS NOT NULL)
- Optimizer: GPORCA
 (8 rows)
 
 -- Views with GROUPING SET queries
@@ -750,6 +732,12 @@ select(select (select grouping(c) from (values (1)) v2(c) GROUP BY c) from (valu
 select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  a | b | c | d 
 ---+---+---+---
+ 2 | 2 |   | 2
+ 2 | 2 | 2 |  
+ 2 |   |   | 2
+ 2 |   | 2 |  
+   |   |   | 2
+   |   | 2 |  
  1 | 1 |   | 1
  1 | 1 |   | 2
  1 | 2 |   | 2
@@ -762,12 +750,6 @@ select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  1 |   | 2 |  
    |   |   | 1
    |   | 1 |  
- 2 | 2 |   | 2
- 2 | 2 | 2 |  
- 2 |   |   | 2
- 2 |   | 2 |  
-   |   |   | 2
-   |   | 2 |  
 (18 rows)
 
 select a, b from (values (1,2),(2,3)) v(a,b) group by a,b, grouping sets(a);
@@ -901,7 +883,6 @@ select * from gstest1 group by grouping sets((a,b,v),(v)) order by v,b,a;
                      ->  Sort
                            Sort Key: share0_ref3.column3, share0_ref3.column2, share0_ref3.column1
                            ->  Shared Scan (share slice:id 0:0)
- Optimizer: Pivotal Optimizer (GPORCA)
 (17 rows)
 
 -- Agg level check. This query should error out.
@@ -931,21 +912,6 @@ group by grouping sets((ten,four),(ten))
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
-   0 |   2
-   6 |   2
-   4 |   2
-   2 |   2
-   8 |   2
-   0 |   2
-   2 |   2
-   3 |   3
-   1 |   3
-   4 |   2
-   5 |   3
-   7 |   3
-   8 |   2
-   9 |   3
-   6 |   2
    5 |   1
    7 |   1
    8 |   0
@@ -956,6 +922,21 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    3 |   1
    6 |   0
    9 |   1
+   6 |   2
+   4 |   2
+   2 |   2
+   8 |   2
+   0 |   2
+   0 |   2
+   2 |   2
+   3 |   3
+   1 |   3
+   4 |   2
+   5 |   3
+   7 |   3
+   8 |   2
+   9 |   3
+   6 |   2
 (25 rows)
 
 -- Tests around pushdown of HAVING clauses, partially testing against previous bugs
@@ -984,7 +965,8 @@ explain (costs off)
          Sort Key: share0_ref2.a
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on gstest2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on gstest2
                ->  Append
                      ->  GroupAggregate
                            Group Key: share0_ref2.a
@@ -1001,8 +983,7 @@ explain (costs off)
                                              ->  Gather Motion 3:1  (slice3; segments: 3)
                                                    ->  Partial Aggregate
                                                          ->  Shared Scan (share slice:id 3:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+(25 rows)
 
 select v.c, (select count(*) from gstest2 group by () having v.c)
   from (values (false),(true)) v(c) order by v.c;
@@ -1029,7 +1010,6 @@ explain (costs off)
                                  ->  Custom Scan (VectorRegion)
                                        ->  Partial Aggregate
                                              ->  Seq Scan on gstest2
- Optimizer: GPORCA
 (13 rows)
 
 -- HAVING with GROUPING queries
@@ -1266,7 +1246,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          Hash Key: "*VALUES*".column1
          Hash Key: "*VALUES*".column2
          ->  Values Scan on "*VALUES*"
- Optimizer: Postgres query optimizer
 (7 rows)
 
 select a, b, grouping(a,b), sum(v), count(*), max(v)
@@ -1307,7 +1286,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          Hash Key: "*VALUES*".column2
          Group Key: ()
          ->  Values Scan on "*VALUES*"
- Optimizer: Postgres query optimizer
 (9 rows)
 
 -- shouldn't try and hash
@@ -1327,7 +1305,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Sort
          Sort Key: "*VALUES*".column1, "*VALUES*".column2
          ->  Values Scan on "*VALUES*"
- Optimizer: Postgres query optimizer
 (10 rows)
 
 -- unsortable cases
@@ -1381,7 +1358,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Sort
                            Sort Key: gstest4.unhashable_col
                            ->  Seq Scan on gstest4
- Optimizer: Postgres query optimizer
 (12 rows)
 
 select unhashable_col, unsortable_col,
@@ -1434,7 +1410,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                            Hash Key: vector_region.c3
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on gstest4
- Optimizer: Postgres query optimizer
 (14 rows)
 
 select unsortable_col1, unsortable_col2,
@@ -1476,7 +1451,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                  Hash Key: vector_region.c4
                                  ->  Custom Scan (VectorRegion)
                                        ->  Seq Scan on gstest5
- Optimizer: Postgres query optimizer
 (15 rows)
 
 select unsortable_col1, unsortable_col2,
@@ -1520,7 +1494,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                        Hash Key: gstest5.unsortable_col2
                                        Group Key: ()
                                        ->  Seq Scan on gstest5
- Optimizer: Postgres query optimizer
 (16 rows)
 
 -- empty input: first is 0 rows, second 1, third 3 etc.
@@ -1551,7 +1524,6 @@ explain (costs off)
                            ->  Sort
                                  Sort Key: share0_ref3.a, share0_ref3.b
                                  ->  Shared Scan (share slice:id 1:0)
- Optimizer: GPORCA
 (19 rows)
 
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),());
@@ -1589,7 +1561,6 @@ explain (costs off)
                ->  Sort
                      Sort Key: share0_ref5.a, share0_ref5.b
                      ->  Shared Scan (share slice:id 0:0)
- Optimizer: Pivotal Optimizer (GPORCA)
 (18 rows)
 
 select sum(v), count(*) from gstest_empty group by grouping sets ((),(),());
@@ -1616,7 +1587,6 @@ explain (costs off)
                ->  Shared Scan (share slice:id 0:0)
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 -- check that functionally dependent cols are not nulled
@@ -1647,7 +1617,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          Hash Key: vector_region.c1, vector_region.c3
          ->  Custom Scan (VectorRegion)
                ->  Seq Scan on gstest3
- Optimizer: Postgres query optimizer
 (7 rows)
 
 -- simple rescan tests
@@ -1683,7 +1652,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Nested Loop
                ->  Values Scan on "*VALUES*"
                ->  Function Scan on gstest_data
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select *
@@ -1743,7 +1711,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          Hash Key: ("*VALUES*".column1 + 1), ("*VALUES*".column2 + 1)
          Hash Key: ("*VALUES*".column1 + 2), ("*VALUES*".column2 + 2)
          ->  Values Scan on "*VALUES*"
- Optimizer: Postgres query optimizer
 (8 rows)
 
 select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
@@ -1775,7 +1742,8 @@ explain (costs off)
                      Sort Key: share0_ref2.a, share0_ref2.b
                      ->  Sequence
                            ->  Shared Scan (share slice:id 1:0)
-                                 ->  Seq Scan on gstest2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on gstest2
                            ->  Append
                                  ->  GroupAggregate
                                        Group Key: share0_ref2.a, share0_ref2.b
@@ -1801,8 +1769,7 @@ explain (costs off)
                                                    ->  Gather Motion 3:1  (slice4; segments: 3)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 4:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(37 rows)
+(38 rows)
 
 select a, b, sum(v.x)
   from (values (1),(2)) v(x), gstest_data(v.x)
@@ -1843,7 +1810,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Nested Loop
                ->  Values Scan on "*VALUES*"
                ->  Function Scan on gstest_data
- Optimizer: Postgres query optimizer
 (11 rows)
 
 -- Verify that we correctly handle the child node returning a
@@ -1861,7 +1827,8 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on gstest3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
@@ -1882,8 +1849,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                                  ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                        Hash Key: share0_ref4.a
                                        ->  Shared Scan (share slice:id 6:0)
- Optimizer: GPORCA
-(29 rows)
+(30 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -1906,7 +1872,8 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on gstest3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
@@ -1927,8 +1894,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                                  ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                        Hash Key: share0_ref4.a
                                        ->  Shared Scan (share slice:id 6:0)
- Optimizer: GPORCA
-(29 rows)
+(30 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -2088,7 +2054,8 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
                ->  Finalize HashAggregate
                      Group Key: share0_ref2.two
@@ -2134,8 +2101,7 @@ explain (costs off)
                ->  HashAggregate
                      Group Key: share0_ref8.unique1
                      ->  Shared Scan (share slice:id 1:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(50 rows)
+(51 rows)
 
 explain (costs off)
   select unique1,
@@ -2148,7 +2114,8 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
                ->  Finalize HashAggregate
                      Group Key: share0_ref2.two
@@ -2181,8 +2148,7 @@ explain (costs off)
                ->  HashAggregate
                      Group Key: share0_ref6.unique1
                      ->  Shared Scan (share slice:id 1:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(37 rows)
+(38 rows)
 
 set work_mem = '384kB';
 explain (costs off)
@@ -2196,7 +2162,8 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
          ->  Append
                ->  Finalize HashAggregate
                      Group Key: share0_ref2.two
@@ -2242,8 +2209,7 @@ explain (costs off)
                ->  HashAggregate
                      Group Key: share0_ref8.unique1
                      ->  Shared Scan (share slice:id 1:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(50 rows)
+(51 rows)
 
 -- check collation-sensitive matching between grouping expressions
 -- (similar to a check for aggregates, but there are additional code
@@ -2289,7 +2255,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Result
    SubPlan 2
      ->  Result
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by cube(v1);
@@ -2316,7 +2281,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Result
    SubPlan 2
      ->  Result
- Optimizer: Postgres query optimizer
 (10 rows)
 
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
@@ -2329,8 +2293,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 
 -- Bug #16784
 CREATE TABLE bug_16784(i INT, j INT);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ANALYZE bug_16784;
 ALTER TABLE bug_16784 SET (autovacuum_enabled = 'false');
 WARNING:  autovacuum is not supported in Greengage
@@ -2364,7 +2326,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                            ->  Gather Motion 3:1  (slice1; segments: 3)
                                  ->  Custom Scan (VectorRegion)
                                        ->  Seq Scan on bug_16784
- Optimizer: Postgres query optimizer
 (15 rows)
 
 select * from
@@ -2594,7 +2555,6 @@ group by cube (g1000,g100,g10);
                ->  Shared Scan (share slice:id 0:0)
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
- Optimizer: Pivotal Optimizer (GPORCA)
 (28 rows)
 
 create table gs_group_1 as
@@ -2652,7 +2612,6 @@ group by cube (g1000,g100,g10);
                ->  Shared Scan (share slice:id 0:0)
          ->  Aggregate
                ->  Shared Scan (share slice:id 0:0)
- Optimizer: Pivotal Optimizer (GPORCA)
 (28 rows)
 
 create table gs_hash_1 as

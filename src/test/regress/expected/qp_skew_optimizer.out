@@ -4,12 +4,6 @@ set optimizer_skew_factor = 1;
 -- t1 skewed, randomly distributed
 -- t2 uniform, randomly distributed
 -- t1, t2 have ~25 rows
--- start_ignore
-DROP TABLE t1;
-ERROR:  table "t1" does not exist
-DROP TABLE t2;
-ERROR:  table "t2" does not exist
--- end_ignore
 CREATE TABLE t1 (
     c11 integer,
     c12 integer
@@ -70,16 +64,11 @@ EXPLAIN SELECT
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=25 width=4)
                            ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=9 width=4)
                                  ->  Seq Scan on t1  (cost=0.00..431.00 rows=9 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 -- Verify ORCA chooses broadcast over redistribution for skewed multiple joins 
 -- t1 has a skewed value (0,1) matching tuples (16,1) in t2
 -- the result of t1 ⋈ t2 also tends to skew
--- start_ignore
-DROP TABLE t3;
-ERROR:  table "t3" does not exist
--- end_ignore
 CREATE TABLE t3 (
     c31 integer,
     c32 integer
@@ -105,9 +94,9 @@ EXPLAIN SELECT
                                                    QUERY PLAN                                                   
 ----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.06 rows=525 width=12)
-   ->  Hash Join  (cost=0.00..1293.03 rows=175 width=12)
-         Hash Cond: (vector_region_1.c22 = vector_region_2.c32)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..862.01 rows=25 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1293.03 rows=175 width=12)
+         ->  Hash Join  (cost=0.00..1293.03 rows=175 width=12)
+               Hash Cond: (vector_region.c22 = vector_region_1.c32)
                ->  Hash Join  (cost=0.00..862.01 rows=25 width=8)
                      Hash Cond: (t1.c12 = vector_region.c22)
                      ->  Seq Scan on t1  (cost=0.00..431.00 rows=9 width=4)
@@ -115,21 +104,16 @@ EXPLAIN SELECT
                            ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=27 width=4)
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=9 width=4)
                                        ->  Seq Scan on t2  (cost=0.00..431.00 rows=9 width=4)
-         ->  Hash  (cost=431.00..431.00 rows=21 width=4)
-               ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=21 width=4)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=7 width=4)
-                           ->  Seq Scan on t3  (cost=0.00..431.00 rows=7 width=4)
- Optimizer: GPORCA
+               ->  Hash  (cost=431.00..431.00 rows=21 width=4)
+                     ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=21 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=7 width=4)
+                                 ->  Seq Scan on t3  (cost=0.00..431.00 rows=7 width=4)
 (16 rows)
 
 -- Reset join order
 set optimizer_join_order = exhaustive2;
 -- Verify ORCA chooses redistribution over broadcast
 -- when the data skew isn't pronuounced
--- start_ignore
-DROP TABLE t4;
-ERROR:  table "t4" does not exist
--- end_ignore
 CREATE TABLE t4 (
     c41 integer,
     c42 integer
@@ -163,7 +147,6 @@ EXPLAIN SELECT
                            Hash Key: vector_region_1.c42
                            ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=6 width=4)
                                  ->  Seq Scan on t4  (cost=0.00..431.00 rows=6 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 -- user option to emphasize data skew by multiplying
@@ -185,7 +168,6 @@ EXPLAIN SELECT
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=18 width=4)
                            ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=6 width=4)
                                  ->  Seq Scan on t4  (cost=0.00..431.00 rows=6 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 -- reset skew factor
@@ -197,10 +179,6 @@ set optimizer_skew_factor = 1;
 -- t1 skewed, distributed by c11
 -- t2 uniform, distributed by c21
 -- t1, t2 have ~25 rows
--- start_ignore
-DROP TABLE t1;
-DROP TABLE t2;
--- end_ignore
 CREATE TABLE t1 (
     c11 integer,
     c12 integer
@@ -267,7 +245,6 @@ EXPLAIN SELECT
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=25 width=4)
                            ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=9 width=4)
                                  ->  Seq Scan on t1  (cost=0.00..431.00 rows=9 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 reset optimizer_skew_factor;

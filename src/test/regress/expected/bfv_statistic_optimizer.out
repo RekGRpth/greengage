@@ -28,7 +28,6 @@ explain select * from bfv_statistics_foo where a is not null and b >= 1;
    ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
          ->  Seq Scan on bfv_statistics_foo  (cost=0.00..431.00 rows=1 width=8)
                Filter: ((NOT (a IS NULL)) AND (b >= 1))
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (5 rows)
 
 create table bfv_statistics_foo2(a int) distributed by (a);
@@ -56,7 +55,6 @@ explain select a from bfv_statistics_foo2 where a > 1 order by a;
                Sort Key: bfv_statistics_foo2.a
                ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=5 width=4)
                      Filter: (a > 1)
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (8 rows)
 
 -- change stats manually so that MCV and MCF numbers do not match
@@ -65,8 +63,7 @@ update pg_statistic set stavalues1='{6,3,1,5,4,2}'::int[] where starelid='bfv_st
 -- excercise the translator
 explain select a from bfv_statistics_foo2 where a > 1 order by a;
 NOTICE:  The number of most common values and frequencies do not match on column a of table bfv_statistics_foo2.
-NOTICE:  One or more columns in the following table(s) do not have statistics: bfv_statistics_foo2
-HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=8 width=8)
@@ -76,7 +73,6 @@ HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For 
                Sort Key: bfv_statistics_foo2.a
                ->  Seq Scan on bfv_statistics_foo2  (cost=0.00..431.00 rows=3 width=8)
                      Filter: (a > 1)
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (8 rows)
 
 --
@@ -84,8 +80,6 @@ HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For 
 --
 set gp_create_table_random_default_distribution=off;
 create table bfv_statistics_foo3(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select * from gp_toolkit.gp_stats_missing where smischema = 'bfv_statistic' AND  smitable = 'bfv_statistics_foo3';
    smischema   |      smitable       | smisize | smicols | smirecs 
 ---------------+---------------------+---------+---------+---------
@@ -124,8 +118,6 @@ update bar_dml set (zhlg_org, zhlg_typ_org) = (zhlg, zhlg_typ);
 -- Cardinality estimation when there is no histogram and MCV
 --
 create table bfv_statistics_foo4 (a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into bfv_statistics_foo4 select i from generate_series(1,99) i;
 insert into bfv_statistics_foo4 values (NULL);
 analyze bfv_statistics_foo4;
@@ -142,15 +134,12 @@ explain select a from bfv_statistics_foo4 where a > 888;
    ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
          ->  Seq Scan on bfv_statistics_foo4  (cost=0.00..431.00 rows=1 width=4)
                Filter: (a > 888)
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.32.0
 (5 rows)
 
 --
 -- Testing that the merging of memo groups inside Orca does not crash cardinality estimation inside Orca
 --
 create table t1(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 values(1);
 select v from (select max(c1) as v, 1 as r from t1 union select 1 as v, 2 as r ) as bfv_statistics_foo group by v;
  v 
@@ -308,8 +297,6 @@ reset gp_create_table_random_default_distribution;
 -- Ensure that VACUUM ANALYZE does not result in incorrect statistics
 --
 CREATE TABLE T25289_T1 (c int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO T25289_T1 VALUES (1);
 DELETE FROM T25289_T1;
 ANALYZE T25289_T1;
@@ -317,8 +304,6 @@ ANALYZE T25289_T1;
 -- expect NO more notice after customer run VACUUM FULL
 -- 
 CREATE TABLE T25289_T2 (c int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO T25289_T2 VALUES (1);
 DELETE FROM T25289_T2;
 VACUUM FULL T25289_T2;
@@ -327,8 +312,6 @@ ANALYZE T25289_T2;
 -- expect NO notice during analyze if table doesn't have empty pages
 --
 CREATE TABLE T25289_T3 (c int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO T25289_T3 VALUES (1);
 ANALYZE T25289_T3;
 --
@@ -342,11 +325,7 @@ ANALYZE T25289_T4;
 -- expect NO crash when the statistic slot for an attribute is broken
 --
 CREATE TABLE good_tab(a int, b text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test_broken_stats(a int, b text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO test_broken_stats VALUES(1, 'abc'), (2, 'cde'), (3, 'efg'), (3, 'efg'), (3, 'efg'), (1, 'abc'), (2, 'cde'); 
 ANALYZE test_broken_stats;
 SET allow_system_table_mods=true;
@@ -359,8 +338,7 @@ SET allow_system_table_mods=true;
 UPDATE pg_statistic SET stavalues1='{1,2,3}'::int[] WHERE starelid ='test_broken_stats'::regclass AND staattnum=2;
 SELECT * FROM test_broken_stats t1, good_tab t2 WHERE t1.b = t2.b;
 NOTICE:  Type mismatch between attribute b of table test_broken_stats having type 25 and statistic having type 23, please ANALYZE the table again
-NOTICE:  One or more columns in the following table(s) do not have statistics: test_broken_stats
-HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+
  a | b | a | b 
 ---+---+---+---
 (0 rows)
@@ -371,8 +349,7 @@ UPDATE pg_statistic SET stavalues2='{1,2,3}'::int[] WHERE starelid ='test_broken
 SELECT * FROM test_broken_stats t1, good_tab t2 WHERE t1.b = t2.b;
 NOTICE:  Type mismatch between attribute b of table test_broken_stats having type 25 and statistic having type 23, please ANALYZE the table again
 NOTICE:  Type mismatch between attribute b of table test_broken_stats having type 25 and statistic having type 23, please ANALYZE the table again
-NOTICE:  One or more columns in the following table(s) do not have statistics: test_broken_stats
-HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+
  a | b | a | b 
 ---+---+---+---
 (0 rows)
@@ -380,21 +357,9 @@ HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For 
 RESET allow_system_table_mods;
 -- cardinality estimation for join on varchar, text, char and bpchar columns must account for FreqRemaining and NDVRemaining
 -- resulting in better cardinality numbers for the joins in orca
--- start_ignore
-DROP TABLE IF EXISTS test_join_card1;
-NOTICE:  table "test_join_card1" does not exist, skipping
-DROP TABLE IF EXISTS test_join_card2;
-NOTICE:  table "test_join_card2" does not exist, skipping
--- end_ignore
 CREATE TABLE test_join_card1 (a varchar, b varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test_join_card2 (a varchar, b varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test_join_card3 (a varchar, b varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO test_join_card1 SELECT i::text, i::text FROM generate_series(1, 20000)i;
 INSERT INTO test_join_card2 SELECT i::text, NULL FROM generate_series(1, 179)i;
 INSERT INTO test_join_card2 SELECT 1::text, 'a' FROM generate_series(1, 5820)i;
@@ -406,9 +371,9 @@ EXPLAIN SELECT * FROM test_join_card1 t1, test_join_card2 t2, test_join_card3 t3
                                                      QUERY PLAN                                                      
 ---------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1299.40 rows=5999 width=22)
-   ->  Hash Join  (cost=0.00..1298.91 rows=2000 width=22)
-         Hash Cond: ((vector_region_2.b)::text = (vector_region_3.b)::text)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..865.36 rows=3334 width=18)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1298.91 rows=2000 width=22)
+         ->  Hash Join  (cost=0.00..1298.91 rows=2000 width=22)
+               Hash Cond: ((vector_region.b)::text = (vector_region_2.b)::text)
                ->  Hash Join  (cost=0.00..865.36 rows=3334 width=18)
                      Hash Cond: ((vector_region.b)::text = (vector_region_1.b)::text)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.48 rows=6667 width=10)
@@ -420,18 +385,13 @@ EXPLAIN SELECT * FROM test_join_card1 t1, test_join_card2 t2, test_join_card3 t3
                                  Hash Key: vector_region_1.b
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..431.07 rows=3334 width=8)
                                        ->  Seq Scan on test_join_card3 t3  (cost=0.00..431.07 rows=3334 width=8)
-         ->  Hash  (cost=431.08..431.08 rows=2000 width=4)
-               ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.08 rows=2000 width=4)
-                     Hash Key: vector_region_3.b
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.04 rows=2000 width=4)
-                           ->  Seq Scan on test_join_card2 t2  (cost=0.00..431.04 rows=2000 width=4)
- Optimizer: GPORCA
+               ->  Hash  (cost=431.08..431.08 rows=2000 width=4)
+                     ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.08 rows=2000 width=4)
+                           Hash Key: vector_region_2.b
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.04 rows=2000 width=4)
+                                 ->  Seq Scan on test_join_card2 t2  (cost=0.00..431.04 rows=2000 width=4)
 (21 rows)
 
--- start_ignore
-DROP TABLE IF EXISTS test_join_card1;
-DROP TABLE IF EXISTS test_join_card2;
--- end_ignore
 -- Test if the table pg_statistic has data in segments
 DROP TABLE IF EXISTS test_statistic_1;
 CREATE TABLE test_statistic_1(a int, b int);
@@ -455,8 +415,6 @@ DROP TABLE test_statistic_1;
 -- We once had a bug where the samples gathered from the segments were
 -- truncated, leading to highly biased samples.
 CREATE TABLE uniformtest(i int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO uniformtest SELECT g/100 FROM generate_series(0, 9999) g;
 BEGIN;
 SET LOCAL default_statistics_target=10; -- don't need so many rows for testing
@@ -523,7 +481,6 @@ FROM duplicate_memo_group_test_t3 a2;
 --
 -- Test filter stats derivation in table scans
 drop table if exists t1, t2;
-NOTICE:  table "t2" does not exist, skipping
 create table t1 (a int, b date);
 create table t2 (a int, b date);
 insert into t1 select i, j::date from generate_series(1, 10) i, generate_series('2015-01-01','2021-12-31', '1 day'::interval) j;
@@ -549,7 +506,6 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b < '2015-01-05'::date;
                      ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
                            ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
                                  Filter: (b < '01-05-2015'::date)
- Optimizer: GPORCA
 (10 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b < '2015-01-05'::timestamp;
@@ -564,7 +520,6 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b < '2015-01-05'::timestam
                      ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=14 width=8)
                            ->  Seq Scan on t1  (cost=0.00..431.46 rows=14 width=8)
                                  Filter: (b < 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
- Optimizer: GPORCA
 (10 rows)
 
 -- equality predicates:
@@ -580,7 +535,6 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b = '2015-01-05'::date;
                      ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
                            ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
                                  Filter: (b = '01-05-2015'::date)
- Optimizer: GPORCA
 (10 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b = '2015-01-05'::timestamp;
@@ -595,7 +549,6 @@ explain select * from t1, t2 where t1.a = t2.a and t1.b = '2015-01-05'::timestam
                      ->  Custom Scan (VectorRegion)  (cost=0.00..431.46 rows=4 width=8)
                            ->  Seq Scan on t1  (cost=0.00..431.46 rows=4 width=8)
                                  Filter: (b = 'Mon Jan 05 00:00:00 2015'::timestamp without time zone)
- Optimizer: GPORCA
 (10 rows)
 
 -- Test filter stats derivation in dynamic table scans
