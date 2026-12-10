@@ -7455,6 +7455,98 @@ FROM vector_window_ord ow_sale ORDER BY ord;
 (12 rows)
 
 DROP TABLE vector_window_ord;
+-- offset-family window functions over the columnar driver: lag walks a
+-- per-partition delay line, first_value anchors on the partition's
+-- first row, last_value reads the current row (the accepted frame ends
+-- at CURRENT ROW); lead stays row-wise through the plan gate
+DROP TABLE IF EXISTS vector_window_off;
+CREATE TABLE vector_window_off (g int, o int, x int, s text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_off VALUES
+ (1, 1, 10, 'a'), (1, 2, 20, 'b'), (1, 3, 30, 'c'), (1, 4, 40, 'd'),
+ (2, 1, 100, 'e'), (2, 2, NULL, 'f'), (2, 3, 300, 'g'),
+ (3, 1, 7, 'h'), (3, 2, 8, 'i');
+SELECT g, o, x, lag(x) over w, lag(x, 2) over w, lag(x, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o |  x  | lag | lag | lag 
+---+---+-----+-----+-----+-----
+ 1 | 1 |  10 |     |     |  -1
+ 1 | 2 |  20 |  10 |     |  -1
+ 1 | 3 |  30 |  20 |  10 |  10
+ 1 | 4 |  40 |  30 |  20 |  20
+ 2 | 1 | 100 |     |     |  -1
+ 2 | 2 |     | 100 |     |  -1
+ 2 | 3 | 300 |     | 100 | 100
+ 3 | 1 |   7 |     |     |  -1
+ 3 | 2 |   8 |   7 |     |  -1
+(9 rows)
+
+SELECT g, o, first_value(x) over w, last_value(x) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o | first_value | last_value 
+---+---+-------------+------------
+ 1 | 1 |          10 |         10
+ 1 | 2 |          10 |         20
+ 1 | 3 |          10 |         30
+ 1 | 4 |          10 |         40
+ 2 | 1 |         100 |        100
+ 2 | 2 |         100 |           
+ 2 | 3 |         100 |        300
+ 3 | 1 |           7 |          7
+ 3 | 2 |           7 |          8
+(9 rows)
+
+SELECT g, o, s, lag(s, 1, 'none') over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o | s | lag  
+---+---+---+------
+ 1 | 1 | a | none
+ 1 | 2 | b | a
+ 1 | 3 | c | b
+ 1 | 4 | d | c
+ 2 | 1 | e | none
+ 2 | 2 | f | e
+ 2 | 3 | g | f
+ 3 | 1 | h | none
+ 3 | 2 | i | h
+(9 rows)
+
+SELECT g, o, row_number() over w, lag(x, 1) over w, sum(x) over w2
+FROM vector_window_off window w as (partition by g order by o),
+     w2 as (partition by g order by o)
+ORDER BY g, o;
+ g | o | row_number | lag | sum 
+---+---+------------+-----+-----
+ 1 | 1 |          1 |     |  10
+ 1 | 2 |          2 |  10 |  30
+ 1 | 3 |          3 |  20 |  60
+ 1 | 4 |          4 |  30 | 100
+ 2 | 1 |          1 |     | 100
+ 2 | 2 |          2 | 100 | 100
+ 2 | 3 |          3 |     | 400
+ 3 | 1 |          1 |     |   7
+ 3 | 2 |          2 |   7 |  15
+(9 rows)
+
+SELECT g, o, lead(x) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+ g | o | lead 
+---+---+------
+ 1 | 1 |   20
+ 1 | 2 |   30
+ 1 | 3 |   40
+ 1 | 4 |     
+ 2 | 1 |     
+ 2 | 2 |  300
+ 2 | 3 |     
+ 3 | 1 |    8
+ 3 | 2 |     
+(9 rows)
+
+DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns
 -- through batches: the capture declines the outer join to the row

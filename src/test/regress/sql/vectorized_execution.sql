@@ -2573,6 +2573,33 @@ SELECT ord,
                                       order by ow_sale.cn asc)
 FROM vector_window_ord ow_sale ORDER BY ord;
 DROP TABLE vector_window_ord;
+-- offset-family window functions over the columnar driver: lag walks a
+-- per-partition delay line, first_value anchors on the partition's
+-- first row, last_value reads the current row (the accepted frame ends
+-- at CURRENT ROW); lead stays row-wise through the plan gate
+DROP TABLE IF EXISTS vector_window_off;
+CREATE TABLE vector_window_off (g int, o int, x int, s text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_off VALUES
+ (1, 1, 10, 'a'), (1, 2, 20, 'b'), (1, 3, 30, 'c'), (1, 4, 40, 'd'),
+ (2, 1, 100, 'e'), (2, 2, NULL, 'f'), (2, 3, 300, 'g'),
+ (3, 1, 7, 'h'), (3, 2, 8, 'i');
+SELECT g, o, x, lag(x) over w, lag(x, 2) over w, lag(x, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, first_value(x) over w, last_value(x) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, s, lag(s, 1, 'none') over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, row_number() over w, lag(x, 1) over w, sum(x) over w2
+FROM vector_window_off window w as (partition by g order by o),
+     w2 as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, lead(x) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns
 -- through batches: the capture declines the outer join to the row
