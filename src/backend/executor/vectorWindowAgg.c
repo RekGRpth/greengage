@@ -57,12 +57,26 @@
 #define VW_ROW_NUMBER_FUNCOID	3100
 #define VW_RANK_FUNCOID			3101
 #define VW_DENSE_RANK_FUNCOID	3102
+/* lag and lead each carry three type-variant OIDs */
+#define VW_LAG_FUNCOID_MIN		3106
+#define VW_LAG_FUNCOID_MAX		3108
+#define VW_LEAD_FUNCOID_MIN		3109
+#define VW_LEAD_FUNCOID_MAX		3111
+#define VW_FIRST_VALUE_FUNCOID	3112
+#define VW_LAST_VALUE_FUNCOID	3113
+
+/* the widest lag distance the delay line accepts at plan time */
+#define VW_LAG_MAX_OFFSET		1000000
 
 typedef enum VectorWindowFuncKind
 {
 	VW_ROW_NUMBER,
 	VW_RANK,
 	VW_DENSE_RANK,
+	VW_LAG,
+	VW_FIRST_VALUE,
+	VW_LAST_VALUE,
+	VW_LEAD,
 	VW_AGG
 } VectorWindowFuncKind;
 
@@ -70,6 +84,30 @@ typedef struct VectorWindowFuncState
 {
 	VectorWindowFuncKind kind;
 	int			outcol;			/* output batch column of the result */
+	Oid			winfnoid;		/* the window function's OID */
+	/* offset-family (lag/first_value/last_value) machinery */
+	Datum	   *lag_vals;		/* the delay line, in key_context */
+	bool	   *lag_nulls;
+	int			lag_head;		/* next write slot; the oldest value */
+	int			lag_count;		/* values held, capped at the offset */
+	int			lag_offset;		/* the requested distance */
+	Datum		default_val;	/* lag's out-of-partition value */
+	bool		default_null;
+	bool		have_anchor;	/* first_value: the partition's first arg */
+	Datum		anchor_val;
+	bool		anchor_null;
+	/* sliding ROWS-frame aggregate: exact int delay line (key_context) */
+	bool		sliding;
+	Datum	   *sl_vals;
+	bool	   *sl_nulls;
+	int			sl_head;
+	int			sl_count;
+	bool	   *lead_captured;	/* lead: per arrived row, the arg was
+									 * captured (bitmap, q_context) */
+	Datum	   *lead_args;		/* lead: captured args, one per arrived
+									 * row (q_context) */
+	bool	   *lead_argnulls;
+	int			lead_cap;		/* the capture arrays' allocated rows */
 	/* VW_AGG machinery */
 	FmgrInfo	transfn;
 	FmgrInfo	finalfn;
@@ -151,9 +189,27 @@ typedef struct VectorWindowAggState
 	/* peer-group pending store (RANGE frames with aggregates) */
 	bool		pend_mode;
 	bool		group_closed;	/* the closed group's rows wait in pending */
+	/* one-row staging for the lead delay queue */
+	Datum	   *stage_vals;
+	bool	   *stage_nulls;
+	bool		drain_switch;	/* a partition switch waits for the queue */
 	MemoryContext pend_context;
 	int64		pend_capacity;
 	int64		pend_nrows;
+	/*
+	 * The lead delay queue: finished rows wait here until their lead
+	 * functions' lookahead rows have arrived.  Linear, partition-scoped,
+	 * reset with q_context at the partition boundary.
+	 */
+	MemoryContext q_context;
+	Datum	  **q_vals;			/* per column, one datum per queued row */
+	bool	  **q_nulls;		/* per column null bitmaps */
+	int64		q_capacity;
+	int64		q_nrows;		/* rows enqueued this partition */
+	int64		q_emitted;		/* rows already released to the output */
+	int64		q_arrived;		/* rows consumed this partition */
+	int			lead_delay;		/* max lead offset; 0 = no lead function */
+	int			frame_k;		/* sliding ROWS frame depth, 0 = not sliding */
 	int64		pend_first_rownum;	/* group context frozen at close */
 	int64		pend_rowbase;		/* pend_first_rownum advanced past the
 								 * rows a partial flush already emitted,
@@ -174,6 +230,14 @@ typedef struct VectorWindowAggState
 
 static Datum vwin_finalize(VectorWindowAggState *state,
 						   VectorWindowFuncState *f, bool *isnull);
+static void vwin_retreat(VectorWindowAggState *state,
+						  VectorWindowFuncState *f, Datum value,
+						  bool isnull);
+static void vwin_offset_value(VectorWindowAggState *state,
+							  VectorWindowFuncState *f, VectorBatch *input,
+							  int row, Datum *value, bool *isnull);
+static int vwin_q_release(VectorWindowAggState *state, int out_nrows);
+static void vwin_q_append_stage(VectorWindowAggState *state);
 
 /* ---------------------------------------------------------------------
  * Plan-time eligibility
@@ -258,13 +322,35 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 	HeapTuple	aggTuple;
 	ListCell   *lc;
 	bool		have_func = false;
+	/*
+	 * A sliding ROWS frame (k PRECEDING .. CURRENT ROW, constant k): the
+	 * sum aggregates run exact int64 add/retreat over a delay line.
+	 */
+	bool		sliding_rows = false;
+	Const	   *frame_start;
+
+	if ((mode_bits == FRAMEOPTION_ROWS) &&
+		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
+		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 &&
+		(node->frameOptions & FRAMEOPTION_EXCLUSION) == 0 &&
+		(node->frameOptions & FRAMEOPTION_END_UNBOUNDED_FOLLOWING) == 0 &&
+		(node->frameOptions & FRAMEOPTION_END_OFFSET) == 0 &&
+		node->startOffset != NULL && IsA(node->startOffset, Const))
+	{
+		frame_start = castNode(Const, node->startOffset);
+		sliding_rows = frame_start->consttype == INT4OID &&
+			!frame_start->constisnull &&
+			DatumGetInt32(frame_start->constvalue) >= 1 &&
+			DatumGetInt32(frame_start->constvalue) <= VW_LAG_MAX_OFFSET;
+	}
 
 	if (node->plan.qual != NIL)
 		return "the window aggregate carries a qual";
-	if ((node->frameOptions & bad_bits) != 0 ||
-		(mode_bits != FRAMEOPTION_RANGE && mode_bits != FRAMEOPTION_ROWS) ||
-		(node->frameOptions & FRAMEOPTION_START_UNBOUNDED_PRECEDING) == 0 ||
-		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) == 0)
+	if (!sliding_rows &&
+		((node->frameOptions & bad_bits) != 0 ||
+		 (mode_bits != FRAMEOPTION_RANGE && mode_bits != FRAMEOPTION_ROWS) ||
+		 (node->frameOptions & FRAMEOPTION_START_UNBOUNDED_PRECEDING) == 0 ||
+		 (node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) == 0))
 		return "the window frame is not cumulative UNBOUNDED PRECEDING .. "
 			"CURRENT ROW";
 	if (node->ordNumCols < 1)
@@ -319,15 +405,90 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 		if (!wfunc->winagg)
 		{
 			/* ranking functions take no arguments and read no neighbors */
-			if (wfunc->winfnoid != VW_ROW_NUMBER_FUNCOID &&
-				wfunc->winfnoid != VW_RANK_FUNCOID &&
-				wfunc->winfnoid != VW_DENSE_RANK_FUNCOID)
-				return "the window function is neither rank-family nor a "
-					"plain aggregate";
-			if (wfunc->args != NIL)
-				return "the window function carries arguments";
-			continue;
+			if (wfunc->winfnoid == VW_ROW_NUMBER_FUNCOID ||
+				wfunc->winfnoid == VW_RANK_FUNCOID ||
+				wfunc->winfnoid == VW_DENSE_RANK_FUNCOID)
+			{
+				if (wfunc->args != NIL)
+					return "the window function carries arguments";
+				continue;
+			}
+			/*
+			 * Offset-family functions read their own argument column:
+			 * first_value/last_value anchor on the partition, lag walks
+			 * a delay line.  The argument must be a plain leaf column,
+			 * the lag offset a constant, the default a constant.
+			 */
+			if (wfunc->winfnoid == VW_FIRST_VALUE_FUNCOID ||
+				wfunc->winfnoid == VW_LAST_VALUE_FUNCOID)
+			{
+				if (list_length(wfunc->args) != 1 ||
+					!VectorExprIsSupported(lfirst(list_head(wfunc->args)),
+										   &vars))
+					return "first_value/last_value argument is not a "
+						"plain column";
+				continue;
+			}
+			if (wfunc->winfnoid >= VW_LAG_FUNCOID_MIN &&
+				wfunc->winfnoid <= VW_LAG_FUNCOID_MAX)
+			{
+				Node	   *offnode;
+				Const	   *off;
+
+				if (list_length(wfunc->args) < 2 ||
+					list_length(wfunc->args) > 3 ||
+					!VectorExprIsSupported(lfirst(list_head(wfunc->args)),
+										   &vars))
+					return "lag needs a plain column argument, a constant "
+						"offset and an optional constant default";
+				offnode = lsecond(wfunc->args);
+				if (!IsA(offnode, Const))
+					return "lag offset is not a constant within 1 .. "
+						"1000000";
+				off = castNode(Const, offnode);
+				if (off->constisnull || off->consttype != INT4OID ||
+					DatumGetInt32(off->constvalue) < 1 ||
+					DatumGetInt32(off->constvalue) > VW_LAG_MAX_OFFSET)
+					return "lag offset is not a constant within 1 .. "
+						"1000000";
+				if (list_length(wfunc->args) == 3 &&
+					!IsA(lthird(wfunc->args), Const))
+					return "lag default is not a constant";
+				continue;
+			}
+			if (wfunc->winfnoid >= VW_LEAD_FUNCOID_MIN &&
+				wfunc->winfnoid <= VW_LEAD_FUNCOID_MAX)
+			{
+				Node	   *offnode;
+				Const	   *off;
+
+				if (list_length(wfunc->args) < 2 ||
+					list_length(wfunc->args) > 3 ||
+					!VectorExprIsSupported(lfirst(list_head(wfunc->args)),
+										   &vars))
+					return "lead needs a plain column argument, a constant "
+						"offset and an optional constant default";
+				offnode = lsecond(wfunc->args);
+				if (!IsA(offnode, Const))
+					return "lead offset is not a constant within 1 .. "
+						"1000000";
+				off = castNode(Const, offnode);
+				if (off->constisnull || off->consttype != INT4OID ||
+					DatumGetInt32(off->constvalue) < 1 ||
+					DatumGetInt32(off->constvalue) > VW_LAG_MAX_OFFSET)
+					return "lead offset is not a constant within 1 .. "
+						"1000000";
+				if (list_length(wfunc->args) == 3 &&
+					!IsA(lthird(wfunc->args), Const))
+					return "lead default is not a constant";
+				continue;
+			}
+			return "the window function is neither rank-family nor a "
+				"plain aggregate";
 		}
+		if (sliding_rows &&
+			(wfunc->winfnoid < 2107 || wfunc->winfnoid > 2109))
+			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
 			elog(ERROR, "cache lookup failed for aggregate %u",
@@ -567,12 +728,21 @@ vwin_pend_append(VectorWindowAggState *state, VectorBatch *input, int row)
 
 		if (!state->pend_store[col])
 			continue;
-		isnull = VectorBatchIsNull(input, state->col_input[col], row);
-		if (!isnull)
-			value = datumCopy(VectorBatchGetDatum(input,
-												  state->col_input[col], row),
-							  state->out->columns[col].typbyval,
-							  state->out->columns[col].typlen);
+		if (state->col_input[col] < 0)
+		{
+			/* an offset-family column: value computed at arrival */
+			vwin_offset_value(state, &state->funcs[state->col_func[col]],
+							  input, row, &value, &isnull);
+		}
+		else
+		{
+			isnull = VectorBatchIsNull(input, state->col_input[col], row);
+			if (!isnull)
+				value = datumCopy(VectorBatchGetDatum(input,
+													  state->col_input[col], row),
+								  state->out->columns[col].typbyval,
+								  state->out->columns[col].typlen);
+		}
 		state->pend_vals[col][i] = value;
 		if (isnull)
 			state->pend_nulls[col][i / 64] |= mask;
@@ -596,6 +766,64 @@ vwin_pend_flush(VectorWindowAggState *state, int out_nrows)
 	int64		i;
 	int			outr = out_nrows;
 	int			col;
+
+	if (state->lead_delay > 0)
+	{
+		/*
+		 * The queue absorbs the whole pending store at once: partial
+		 * flushes and the row-base bookkeeping collapse into a full
+		 * drain, and the release runs as far as the lead lookahead
+		 * allows.  Rank values are the group's frozen first row number,
+		 * aggregate columns read the group's finalized result.
+		 */
+		for (i = 0; i < state->pend_nrows; i++)
+		{
+			for (col = 0; col < state->ncols; col++)
+			{
+				VectorWindowFuncState *f = state->col_func[col] >= 0 ?
+					&state->funcs[state->col_func[col]] : NULL;
+
+				if (state->col_input[col] >= 0 || state->pend_store[col])
+				{
+					uint64		mask = (uint64) 1 << (i % 64);
+
+					state->stage_vals[col] = state->pend_vals[col][i];
+					state->stage_nulls[col] =
+						(state->pend_nulls[col][i / 64] & mask) != 0;
+				}
+				else if (f != NULL && f->kind == VW_ROW_NUMBER)
+				{
+					state->stage_vals[col] =
+						Int64GetDatum(state->pend_rowbase + i);
+					state->stage_nulls[col] = false;
+				}
+				else if (f != NULL && f->kind == VW_RANK)
+				{
+					state->stage_vals[col] =
+						Int64GetDatum(state->pend_first_rownum);
+					state->stage_nulls[col] = false;
+				}
+				else if (f != NULL && f->kind == VW_DENSE_RANK)
+				{
+					state->stage_vals[col] =
+						Int64GetDatum(state->pend_dense);
+					state->stage_nulls[col] = false;
+				}
+				else
+				{
+					state->stage_vals[col] = f->result;
+					state->stage_nulls[col] = f->result_isnull;
+				}
+			}
+			vwin_q_append_stage(state);
+		}
+		state->pend_nrows = 0;
+		MemoryContextReset(state->pend_context);
+		state->pend_vals = NULL;
+		state->pend_nulls = NULL;
+		state->pend_capacity = 0;
+		return vwin_q_release(state, out_nrows);
+	}
 
 	MemoryContextSwitchTo(out->varlena_context);
 	for (i = 0; i < state->pend_nrows && outr < out->capacity; i++, outr++)
@@ -746,6 +974,33 @@ vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
 
 	MemoryContextSwitchTo(oldcontext);
 	return result;
+}
+
+/*
+ * Remove the row leaving a sliding ROWS frame from an exact int sum:
+ * int8 transValue, straight subtraction.  NULL rows never advanced the
+ * state, so a NULL exit is a no-op.
+ */
+static void
+vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
+			 Datum value, bool isnull)
+{
+	int64		v;
+
+	if (isnull || f->transValueIsNull)
+		return;
+	v = DatumGetInt64(f->transValue);
+	switch (f->winfnoid)
+	{
+		case 2107:
+		case 2108:
+		case 2109:
+			f->transValue = Int64GetDatum(v - DatumGetInt64(value));
+			break;
+		default:
+			/* unreachable: the plan gate whitelists sum(int) only */
+			break;
+	}
 }
 
 /*
@@ -972,7 +1227,25 @@ vwin_begin_partition(VectorWindowAggState *state)
 		VectorWindowFuncState *f = &state->funcs[fi];
 
 		if (f->kind != VW_AGG)
+		{
+			/*
+			 * The delay line lives in key_context, reset below: drop the
+			 * stale pointers with it.
+			 */
+			f->lag_vals = NULL;
+			f->lag_nulls = NULL;
+			f->lag_head = 0;
+			f->lag_count = 0;
+			f->have_anchor = false;
+			f->sl_vals = NULL;
+			f->sl_nulls = NULL;
+			f->sl_head = 0;
+			f->sl_count = 0;
+			f->lead_args = NULL;
+			f->lead_argnulls = NULL;
+			f->lead_cap = 0;
 			continue;
+		}
 		if (f->initValueIsNull)
 			f->transValue = f->initValue;
 		else
@@ -990,6 +1263,21 @@ vwin_begin_partition(VectorWindowAggState *state)
 	state->peer_first_rownum = 0;
 	state->dense_count = 0;
 	MemoryContextReset(state->key_context);
+	if (state->lead_delay > 0)
+	{
+		MemoryContextReset(state->q_context);
+		/*
+		 * The per-column arrays died with the context reset; rebuild the
+		 * pointer arrays in the fresh one (the column arrays grow lazily
+		 * in vwin_q_grow).
+		 */
+		state->q_vals = palloc0(sizeof(Datum *) * state->ncols);
+		state->q_nulls = palloc0(sizeof(bool *) * state->ncols);
+		state->q_capacity = 0;
+		state->q_nrows = 0;
+		state->q_emitted = 0;
+		state->q_arrived = 0;
+	}
 	state->have_partition = true;
 }
 
@@ -1030,7 +1318,299 @@ vwin_close_peer(VectorWindowAggState *state)
  * Emit one row into the output batch (stream mode: no deferred
  * aggregates).  The caller has switched to the batch's varlena context.
  */
+/*
+ * The offset-family value for the row being consumed: first_value
+ * anchors on the partition's first argument, last_value reads the
+ * current row (the accepted frame ends at CURRENT ROW), lag reads the
+ * delay line and then appends the current row's argument.  The state
+ * mutation happens exactly once per consumed row, here — the caller is
+ * either the arrival-time pending store or the immediate emission.
+ */
 static void
+vwin_offset_value(VectorWindowAggState *state, VectorWindowFuncState *f,
+				  VectorBatch *input, int row, Datum *value, bool *isnull)
+{
+	Datum		arg;
+	bool		argnull;
+
+	switch (f->kind)
+	{
+		case VW_FIRST_VALUE:
+			if (!f->have_anchor)
+			{
+				MemoryContext oldcontext =
+					MemoryContextSwitchTo(state->key_context);
+
+				arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+				f->anchor_val = argnull ? (Datum) 0 :
+					datumCopy(arg,
+							  state->out->columns[f->outcol].typbyval,
+							  state->out->columns[f->outcol].typlen);
+				f->anchor_null = argnull;
+				f->have_anchor = true;
+				MemoryContextSwitchTo(oldcontext);
+			}
+			*value = f->anchor_val;
+			*isnull = f->anchor_null;
+			break;
+		case VW_LAST_VALUE:
+			*value = VectorExprGetValue(f->argexprs[0], row, isnull);
+			break;
+		case VW_LAG:
+			if (f->lag_count < f->lag_offset)
+			{
+				*value = f->default_val;
+				*isnull = f->default_null;
+			}
+			else
+			{
+				*value = f->lag_vals[f->lag_head];
+				*isnull = f->lag_nulls[f->lag_head];
+			}
+			/* append the current row's argument to the delay line */
+			arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+			MemoryContextSwitchTo(state->key_context);
+			if (f->lag_vals == NULL)
+			{
+				f->lag_vals = MemoryContextAlloc(state->key_context,
+												 sizeof(Datum) * f->lag_offset);
+				f->lag_nulls = MemoryContextAlloc(state->key_context,
+												  sizeof(bool) * f->lag_offset);
+			}
+			if (!argnull)
+				arg = datumCopy(arg,
+								state->out->columns[f->outcol].typbyval,
+								state->out->columns[f->outcol].typlen);
+			f->lag_vals[f->lag_head] = arg;
+			f->lag_nulls[f->lag_head] = argnull;
+			f->lag_head = (f->lag_head + 1) % f->lag_offset;
+			if (f->lag_count < f->lag_offset)
+				f->lag_count++;
+			MemoryContextSwitchTo(state->context);
+			break;
+		default:
+			*value = (Datum) 0;
+			*isnull = true;
+			break;
+	}
+}
+
+/* ---------------------------------------------------------------------
+ * The lead delay queue
+ * ---------------------------------------------------------------------
+ */
+
+/*
+ * Grow the per-column queue arrays to hold at least nrows rows.  The
+ * arrays are linear and append-only within one partition; both die with
+ * q_context at the partition boundary.
+ */
+static void
+vwin_q_grow(VectorWindowAggState *state, int64 nrows)
+{
+	int			col;
+	int64		newcap = state->q_capacity ? state->q_capacity : 1024;
+	MemoryContext oldcontext;
+
+	while (newcap < nrows)
+		newcap *= 2;
+	if (newcap == state->q_capacity)
+		return;
+	oldcontext = MemoryContextSwitchTo(state->q_context);
+	for (col = 0; col < state->ncols; col++)
+	{
+		int64		c;
+
+		if (state->q_vals[col] == NULL)
+		{
+			state->q_vals[col] = palloc0(sizeof(Datum) * newcap);
+			state->q_nulls[col] = palloc0(sizeof(bool) * newcap);
+		}
+		else
+		{
+			state->q_vals[col] = repalloc(state->q_vals[col],
+										  sizeof(Datum) * newcap);
+			state->q_nulls[col] = repalloc(state->q_nulls[col],
+										   sizeof(bool) * newcap);
+			for (c = state->q_capacity; c < newcap; c++)
+			{
+				state->q_vals[col][c] = (Datum) 0;
+				state->q_nulls[col][c] = true;
+			}
+		}
+	}
+	state->q_capacity = newcap;
+	MemoryContextSwitchTo(oldcontext);
+}
+
+/*
+ * Append the staged row to the queue.  Lead columns are not stored:
+ * their values materialize at release, from the per-lead capture.
+ */
+static void
+vwin_q_append_stage(VectorWindowAggState *state)
+{
+	int			col;
+	int64		i = state->q_nrows;
+
+	vwin_q_grow(state, i + 1);
+	MemoryContextSwitchTo(state->q_context);
+	for (col = 0; col < state->ncols; col++)
+	{
+		VectorWindowFuncState *f = state->col_func[col] >= 0 ?
+			&state->funcs[state->col_func[col]] : NULL;
+
+		if (f != NULL && f->kind == VW_LEAD)
+			continue;
+		/*
+		 * Copy by-reference values into q_context: the stage's datums
+		 * point into the input batch's storage, which recycles at the
+		 * next fill while the queue row lives until the partition ends.
+		 */
+		state->q_vals[col][i] =
+			state->stage_nulls[col] ? (Datum) 0 :
+			datumCopy(state->stage_vals[col],
+					  state->out->columns[col].typbyval,
+					  state->out->columns[col].typlen);
+		state->q_nulls[col][i] = state->stage_nulls[col];
+	}
+	state->q_nrows++;
+	MemoryContextSwitchTo(state->context);
+}
+
+/*
+ * Capture the lead functions' arguments for the row being consumed.
+ * The captured values live in q_context for the rest of the partition.
+ */
+static void
+vwin_lead_capture(VectorWindowAggState *state, VectorBatch *input, int row)
+{
+	int			fi;
+	int			i = state->q_arrived;
+
+	MemoryContextSwitchTo(state->q_context);
+	for (fi = 0; fi < state->nfuncs; fi++)
+	{
+		VectorWindowFuncState *f = &state->funcs[fi];
+		Datum		arg;
+		bool		argnull;
+
+		if (f->kind != VW_LEAD)
+			continue;
+		if (f->lead_args == NULL)
+		{
+			f->lead_args = MemoryContextAlloc(state->q_context,
+											  sizeof(Datum) * 1024);
+			f->lead_argnulls = MemoryContextAlloc(state->q_context,
+												  sizeof(bool) * 1024);
+			f->lead_cap = 1024;
+		}
+		else if (i >= f->lead_cap)
+		{
+			while (i >= f->lead_cap)
+				f->lead_cap *= 2;
+			f->lead_args = repalloc(f->lead_args,
+									sizeof(Datum) * f->lead_cap);
+			f->lead_argnulls = repalloc(f->lead_argnulls,
+										sizeof(bool) * f->lead_cap);
+		}
+		arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+		if (!argnull)
+			arg = datumCopy(arg,
+							state->out->columns[f->outcol].typbyval,
+							state->out->columns[f->outcol].typlen);
+		f->lead_args[i] = arg;
+		f->lead_argnulls[i] = argnull;
+	}
+	state->q_arrived++;
+	MemoryContextSwitchTo(state->context);
+}
+
+/*
+ * Write one queued row into the output batch.  The row's absolute index
+ * is q_emitted; a lead column reads the capture at q_emitted + offset,
+ * or the default when that row has not arrived (partition tail).
+ */
+static void
+vwin_q_emit_row(VectorWindowAggState *state, int outr)
+{
+	VectorBatch *out = state->out;
+	int			i = state->q_emitted;
+	int			col;
+
+	MemoryContextSwitchTo(out->varlena_context);
+	for (col = 0; col < state->ncols; col++)
+	{
+		VectorColumn *column = &out->columns[col];
+		VectorWindowFuncState *f = state->col_func[col] >= 0 ?
+			&state->funcs[state->col_func[col]] : NULL;
+		Datum		value = (Datum) 0;
+		bool		isnull = true;
+
+		if (f != NULL && f->kind == VW_LEAD)
+		{
+			if (i + f->lag_offset < state->q_arrived)
+			{
+				value = f->lead_args[i + f->lag_offset];
+				isnull = f->lead_argnulls[i + f->lag_offset];
+			}
+			else
+			{
+				value = f->default_val;
+				isnull = f->default_null;
+			}
+		}
+		else
+		{
+			value = state->q_vals[col][i];
+			isnull = state->q_nulls[col][i];
+		}
+		if (!isnull)
+			value = VectorBatchCopyDatumInContext(out, col, value, false);
+		VectorColumnSetDatum(column, outr, value, isnull);
+	}
+	state->q_emitted++;
+	MemoryContextSwitchTo(state->context);
+}
+
+/*
+ * Release queued rows into the output batch while their lead lookahead
+ * has arrived.  Returns the new output row count.
+ */
+static int
+vwin_q_release(VectorWindowAggState *state, int out_nrows)
+{
+	VectorBatch *out = state->out;
+
+	while (state->q_emitted + state->lead_delay < state->q_arrived &&
+		   state->q_emitted < state->q_nrows &&
+		   out_nrows < out->capacity)
+	{
+		vwin_q_emit_row(state, out_nrows);
+		out_nrows++;
+	}
+	return out_nrows;
+}
+
+/*
+ * Partition close: release every queued row; the tail's lead columns
+ * take their defaults.  Returns the new output row count.
+ */
+static int
+vwin_q_flush_all(VectorWindowAggState *state, int out_nrows)
+{
+	VectorBatch *out = state->out;
+
+	while (state->q_emitted < state->q_nrows &&
+		   out_nrows < out->capacity)
+	{
+		vwin_q_emit_row(state, out_nrows);
+		out_nrows++;
+	}
+	return out_nrows;
+}
+
+static int
 vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 			 int outr)
 {
@@ -1039,7 +1619,8 @@ vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 
 	for (col = 0; col < state->ncols; col++)
 	{
-		VectorColumn *column = &out->columns[col];
+		VectorWindowFuncState *f = state->col_func[col] >= 0 ?
+			&state->funcs[state->col_func[col]] : NULL;
 		Datum		value = (Datum) 0;
 		bool		isnull = true;
 
@@ -1053,8 +1634,6 @@ vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 		}
 		else
 		{
-			VectorWindowFuncState *f = &state->funcs[state->col_func[col]];
-
 			switch (f->kind)
 			{
 				case VW_ROW_NUMBER:
@@ -1069,15 +1648,41 @@ vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 					value = Int64GetDatum(state->dense_count);
 					isnull = false;
 					break;
+				case VW_LAG:
+				case VW_FIRST_VALUE:
+				case VW_LAST_VALUE:
+					vwin_offset_value(state, f, input, row, &value,
+									  &isnull);
+					break;
 				default:
 					value = vwin_finalize(state, f, &isnull);
 					break;
 			}
 		}
-		if (!isnull)
-			value = VectorBatchCopyDatumInContext(out, col, value, false);
-		VectorColumnSetDatum(column, outr, value, isnull);
+		state->stage_vals[col] = value;
+		state->stage_nulls[col] = isnull;
 	}
+	if (state->lead_delay > 0)
+	{
+		/* the row waits in the queue for its lead lookahead */
+		vwin_q_append_stage(state);
+		return vwin_q_release(state, outr);
+	}
+	MemoryContextSwitchTo(out->varlena_context);
+	for (col = 0; col < state->ncols; col++)
+	{
+		VectorColumn *column = &out->columns[col];
+
+		if (!state->stage_nulls[col])
+			state->stage_vals[col] =
+				VectorBatchCopyDatumInContext(out, col,
+											  state->stage_vals[col],
+											  false);
+		VectorColumnSetDatum(column, outr, state->stage_vals[col],
+							 state->stage_nulls[col]);
+	}
+	MemoryContextSwitchTo(state->context);
+	return outr + 1;
 }
 
 /*
@@ -1111,6 +1716,18 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 		}
 		if (state->pend_nrows > 0)
 			return false;
+		if (state->lead_delay > 0 &&
+			(state->q_emitted < state->q_nrows ||
+			 state->q_emitted < state->q_arrived))
+		{
+			/*
+			 * The partition's queued rows must release first, the tail
+			 * with its default lead values: begin_partition resets the
+			 * queue.
+			 */
+			state->drain_switch = true;
+			return false;
+		}
 		vwin_begin_partition(state);
 		new_peer = true;
 	}
@@ -1146,20 +1763,47 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 
 		if (f->kind != VW_AGG)
 			continue;
+		if (f->sliding && state->rownum > state->frame_k)
+		{
+			/*
+			 * The row leaving the sliding frame: the delay line's oldest
+			 * entry, always present once the frame has been full.
+			 */
+			vwin_retreat(state, f,
+						 f->sl_vals[f->sl_head],
+						 f->sl_nulls[f->sl_head]);
+			f->sl_head = (f->sl_head + 1) % state->frame_k;
+		}
 		vwin_advance(state, f, row);
+		if (f->sliding)
+		{
+			Datum		arg;
+			bool		argnull;
+
+			if (f->sl_vals == NULL)
+			{
+				f->sl_vals = MemoryContextAlloc(state->key_context,
+												sizeof(Datum) * state->frame_k);
+				f->sl_nulls = MemoryContextAlloc(state->key_context,
+												 sizeof(bool) * state->frame_k);
+			}
+			arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+			f->sl_vals[f->sl_head] = arg;
+			f->sl_nulls[f->sl_head] = argnull;
+			f->sl_head = (f->sl_head + 1) % state->frame_k;
+			if (f->sl_count < state->frame_k)
+				f->sl_count++;
+		}
 	}
+
+	/* lead functions capture their argument before anything emits */
+	if (state->lead_delay > 0)
+		vwin_lead_capture(state, input, row);
 
 	if (state->pend_mode)
 		vwin_pend_append(state, input, row);
 	else
-	{
-		VectorBatch *out = state->out;
-
-		MemoryContextSwitchTo(out->varlena_context);
-		vwin_out_row(state, input, row, *out_nrows);
-		MemoryContextSwitchTo(state->context);
-		*out_nrows += 1;
-	}
+		*out_nrows = vwin_out_row(state, input, row, *out_nrows);
 	return true;
 }
 
@@ -1206,6 +1850,18 @@ VectorWindowAggNextBatch(VectorWindowAggState *state)
 
 	while (out_nrows < out->capacity)
 	{
+		if (state->drain_switch)
+		{
+			/*
+			 * A partition switch waits for the queue: release the tail
+			 * rows with their default lead values, then the blocked
+			 * boundary check re-runs and switches.
+			 */
+			out_nrows = vwin_q_flush_all(state, out_nrows);
+			if (state->q_emitted >= state->q_nrows)
+				state->drain_switch = false;
+			continue;
+		}
 		if (state->pend_nrows > 0 && state->group_closed)
 		{
 			out_nrows = vwin_pend_flush(state, out_nrows);
@@ -1241,8 +1897,11 @@ VectorWindowAggNextBatch(VectorWindowAggState *state)
 		while (state->pend_nrows > 0 && out_nrows < out->capacity)
 			out_nrows = vwin_pend_flush(state, out_nrows);
 	}
+	if (state->input_done && state->q_emitted < state->q_nrows)
+		out_nrows = vwin_q_flush_all(state, out_nrows);
 	state->done = state->input_done && state->eof_flushed &&
-		state->pend_nrows == 0;
+		state->pend_nrows == 0 &&
+		(state->lead_delay == 0 || state->q_emitted >= state->q_nrows);
 
 	VectorBatchSetRowCount(out, out_nrows);
 	if (instr)
@@ -1303,6 +1962,13 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 	}
 
 	state->col_input = palloc(sizeof(int) * state->ncols);
+	state->stage_vals = palloc(sizeof(Datum) * state->ncols);
+	state->stage_nulls = palloc(sizeof(bool) * state->ncols);
+	state->frame_k = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
+		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
+		node->startOffset != NULL && IsA(node->startOffset, Const) ?
+		DatumGetInt32(castNode(Const, node->startOffset)->constvalue) : 0;
+
 	state->col_func = palloc(sizeof(int) * state->ncols);
 	state->pend_store = palloc0(sizeof(bool) * state->ncols);
 	state->funcs = palloc0(sizeof(VectorWindowFuncState) * state->ncols);
@@ -1397,7 +2063,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 				VectorWindowFuncState *f = &state->funcs[fi];
 				ListCell   *arglc;
 
-				f->outcol = fi;
+				f->outcol = col;	/* the output column, not the func
+									 * index: the offset-family paths
+									 * copy through out->columns[outcol] */
 				state->col_func[col] = fi;
 				if (!wfunc->winagg)
 				{
@@ -1405,6 +2073,69 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 						VW_ROW_NUMBER :
 						(wfunc->winfnoid == VW_RANK_FUNCOID ? VW_RANK :
 						 VW_DENSE_RANK);
+					if (wfunc->winfnoid >= VW_LAG_FUNCOID_MIN &&
+						wfunc->winfnoid <= VW_LAG_FUNCOID_MAX)
+					{
+						Const	   *off = lsecond_node(Const, wfunc->args);
+
+						f->kind = VW_LAG;
+						f->lag_offset = DatumGetInt32(off->constvalue);
+						f->default_null = true;
+						if (list_length(wfunc->args) == 3)
+						{
+							Const	   *def = lthird_node(Const, wfunc->args);
+
+							f->default_val = def->constvalue;
+							f->default_null = def->constisnull;
+						}
+						f->lag_vals = NULL;
+						f->lag_nulls = NULL;
+						f->lag_head = 0;
+						f->lag_count = 0;
+					}
+					else if (wfunc->winfnoid == VW_FIRST_VALUE_FUNCOID)
+					{
+						f->kind = VW_FIRST_VALUE;
+						f->have_anchor = false;
+					}
+					else if (wfunc->winfnoid >= VW_LEAD_FUNCOID_MIN &&
+							 wfunc->winfnoid <= VW_LEAD_FUNCOID_MAX)
+					{
+						Const	   *off = lsecond_node(Const, wfunc->args);
+
+						f->kind = VW_LEAD;
+						f->lag_offset = DatumGetInt32(off->constvalue);
+						f->default_null = true;
+						if (list_length(wfunc->args) == 3)
+						{
+							Const	   *def = lthird_node(Const, wfunc->args);
+
+							f->default_val = def->constvalue;
+							f->default_null = def->constisnull;
+						}
+					}
+					else if (wfunc->winfnoid == VW_LAST_VALUE_FUNCOID)
+						f->kind = VW_LAST_VALUE;
+					if (f->kind == VW_LAG || f->kind == VW_FIRST_VALUE ||
+						f->kind == VW_LAST_VALUE || f->kind == VW_LEAD)
+					{
+						/*
+						 * The argument reads through the same compiled
+						 * path the aggregates use; a plain column compiles
+						 * to a batch column read (the gate checked it).
+						 */
+						f->numArguments = 1;
+						f->argexprs = palloc0(sizeof(VectorExprState *));
+						f->argexprs[0] = VectorExprCompile(parent,
+														   linitial(wfunc->args),
+														   input, &vars);
+						if (f->argexprs[0] == NULL)
+						{
+							VectorWindowAggDestroy(state);
+							MemoryContextSwitchTo(oldcontext);
+							return NULL;
+						}
+					}
 				}
 				else
 				{
@@ -1412,7 +2143,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 
 					f->kind = VW_AGG;
 					has_agg = true;
+					f->winfnoid = wfunc->winfnoid;
 					vwin_init_peragg(f, wfunc);
+					f->sliding = state->frame_k > 0;
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;
@@ -1482,8 +2215,24 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 		 */
 		state->pend_mode = state->range_mode && has_agg;
 		for (col = 0; col < state->ncols; col++)
-			state->pend_store[col] = state->pend_mode &&
-				state->col_input[col] >= 0;
+		{
+			VectorWindowFuncState *f = state->col_func[col] >= 0 ?
+				&state->funcs[state->col_func[col]] : NULL;
+			bool		at_arrival = state->col_input[col] >= 0 ||
+				(f != NULL && (f->kind == VW_LAG ||
+							   f->kind == VW_FIRST_VALUE ||
+							   f->kind == VW_LAST_VALUE));
+
+			state->pend_store[col] = state->pend_mode && at_arrival;
+			if (f != NULL && f->kind == VW_LEAD &&
+				f->lag_offset > state->lead_delay)
+				state->lead_delay = f->lag_offset;
+		}
+		if (state->lead_delay > 0)
+		{
+			state->q_vals = palloc0(sizeof(Datum *) * state->ncols);
+			state->q_nulls = palloc0(sizeof(bool *) * state->ncols);
+		}
 	}
 
 	state->key_context = AllocSetContextCreate(parent,
@@ -1492,6 +2241,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 	state->pend_context = AllocSetContextCreate(parent,
 												"Vector Window Pending",
 												ALLOCSET_DEFAULT_SIZES);
+	state->q_context = AllocSetContextCreate(parent,
+											 "Vector Window Lead Queue",
+											 ALLOCSET_DEFAULT_SIZES);
 	state->scratch = AllocSetContextCreate(parent,
 										   "Vector Window Scratch",
 										   ALLOCSET_DEFAULT_SIZES);
@@ -1531,6 +2283,8 @@ VectorWindowAggDestroy(VectorWindowAggState *state)
 	}
 	if (state->pend_context != NULL)
 		MemoryContextDelete(state->pend_context);
+	if (state->q_context != NULL)
+		MemoryContextDelete(state->q_context);
 	if (state->key_context != NULL)
 		MemoryContextDelete(state->key_context);
 	if (state->scratch != NULL)
@@ -1556,6 +2310,14 @@ VectorWindowAggReset(VectorWindowAggState *state)
 	state->pend_vals = NULL;
 	state->pend_nulls = NULL;
 	state->pend_capacity = 0;
+	if (state->q_context != NULL)
+		MemoryContextReset(state->q_context);
+	state->q_vals = NULL;
+	state->q_nulls = NULL;
+	state->q_capacity = 0;
+	state->q_nrows = 0;
+	state->q_emitted = 0;
+	state->q_arrived = 0;
 	if (state->scratch != NULL)
 		MemoryContextReset(state->scratch);
 	if (state->key_context != NULL)
