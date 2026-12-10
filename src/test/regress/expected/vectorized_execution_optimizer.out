@@ -6547,5 +6547,68 @@ RESET optimizer_cte_inlining;
 RESET gp_cte_sharing;
 DROP TABLE vector_chain_cte_l;
 DROP TABLE vector_chain_cte_r;
+-- a multi-phase sorted aggregate (non-prefix grouping sets over a join)
+-- spools its input per phase: once the region's sort hands out its last
+-- batch, the phase machinery must keep replaying its spool batches from
+-- the same region batch instead of losing the rows a pending phase has
+-- not read.  The tables are column-oriented: the packed batches feed the
+-- region's sort, and without the fix the second grouping set lost every
+-- group after the first one per segment
+SET default_table_access_method = ao_column;
+DROP TABLE IF EXISTS vector_gset_emp;
+CREATE TABLE vector_gset_emp (empno int, loc text, job text,
+  comm numeric(7,2), dept int) DISTRIBUTED BY (empno);
+INSERT INTO vector_gset_emp VALUES
+ (1, 'ST LOUIS', 'ADMIN', 10, 1),
+ (2, 'ATLANTA', 'MANAGER', 15, 3),
+ (3, 'ATLANTA', 'SALES I', 20, 3),
+ (4, 'ATLANTA', 'SALES I', 15, 3),
+ (5, 'SEATTLE', 'TECH', 15, 4),
+ (6, 'SEATTLE', 'MANAGER', 20, 4),
+ (7, 'SEATTLE', 'TECH', 15, 4),
+ (8, 'NEW YORK', 'ENGINEER', 20, 2),
+ (9, 'SEATTLE', 'CEO', 30, 4),
+ (10, 'NEW YORK', 'MANAGER', 20, 2),
+ (11, 'NEW YORK', 'ENGINEER', 20, 2),
+ (12, 'SEATTLE', 'ADMIN', 15, 4),
+ (13, 'NEW YORK', 'ENGINEER', 20, 2),
+ (14, 'ST LOUIS', 'CPA', 30, 1),
+ (15, 'NEW YORK', 'ENGINEER', 20, 2),
+ (16, 'ATLANTA', 'SALES I', 15, 3),
+ (17, 'ST LOUIS', 'CPA', 30, 1);
+DROP TABLE IF EXISTS vector_gset_dept;
+CREATE TABLE vector_gset_dept (dept int, loc text) DISTRIBUTED BY (dept);
+INSERT INTO vector_gset_dept VALUES
+ (1, 'ST LOUIS'), (2, 'NEW YORK'), (3, 'ATLANTA'), (4, 'SEATTLE');
+SELECT e.loc, e.job, e.comm, sum(e.comm) AS comm_sum
+FROM vector_gset_emp e, vector_gset_dept d
+WHERE e.dept = d.dept
+GROUP BY GROUPING SETS ((e.loc, e.job), (e.loc, e.comm))
+ORDER BY 1, 2, 3;
+   loc    |   job    | comm  | comm_sum 
+----------+----------+-------+----------
+ ATLANTA  | MANAGER  |       |    15.00
+ ATLANTA  | SALES I  |       |    50.00
+ ATLANTA  |          | 15.00 |    45.00
+ ATLANTA  |          | 20.00 |    20.00
+ NEW YORK | ENGINEER |       |    80.00
+ NEW YORK | MANAGER  |       |    20.00
+ NEW YORK |          | 20.00 |   100.00
+ SEATTLE  | ADMIN    |       |    15.00
+ SEATTLE  | CEO      |       |    30.00
+ SEATTLE  | MANAGER  |       |    20.00
+ SEATTLE  | TECH     |       |    30.00
+ SEATTLE  |          | 15.00 |    45.00
+ SEATTLE  |          | 20.00 |    20.00
+ SEATTLE  |          | 30.00 |    30.00
+ ST LOUIS | ADMIN    |       |    10.00
+ ST LOUIS | CPA      |       |    60.00
+ ST LOUIS |          | 10.00 |    10.00
+ ST LOUIS |          | 30.00 |    60.00
+(18 rows)
+
+DROP TABLE vector_gset_emp;
+DROP TABLE vector_gset_dept;
+RESET default_table_access_method;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;

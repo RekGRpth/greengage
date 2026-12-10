@@ -129,6 +129,15 @@ typedef struct VectorRegionState
 	WindowAggState *wagg;
 	VectorWindowAggState *vwin;
 	bool		vwin_started;
+	/*
+	 * The aggregate driver drained the chain into the region's sort and
+	 * the sort handed out its last batch: from here on every consumer
+	 * pull goes straight to VectorAggNext, whose multi-phase machinery
+	 * resumes its spool batches in this region's batch.  Re-running the
+	 * drain or the sort read would reset that batch under the resume
+	 * cursor and drop the rows a pending spool phase has not replayed.
+	 */
+	bool		sort_emptied;
 	VectorHashJoinState *vhj;
 	VectorHashJoinState *build_vhj;
 	VectorBuildScanState *build_scan;
@@ -2490,7 +2499,7 @@ VectorRegionExec(CustomScanState *node)
 		if (instr)
 			InstrStartNode(instr);
 
-		if (state->sort != NULL)
+		if (state->sort != NULL && !state->sort_emptied)
 		{
 			/*
 			 * A native sort sits between the join chain and the aggregate:
@@ -2515,7 +2524,10 @@ VectorRegionExec(CustomScanState *node)
 				{
 					if (!VectorSortNextBatch(state->sort, input,
 											 state->sort_attnos))
+					{
+						state->sort_emptied = true;
 						break;
+					}
 					*cursor = 0;
 				}
 				if (agg->aggstrategy == AGG_SORTED)
@@ -2874,6 +2886,7 @@ VectorRegionRescan(CustomScanState *node)
 			state->sort->tuplesortstate = NULL;
 		}
 		ExecClearTuple(state->sort->ss.ps.ps_ResultTupleSlot);
+		state->sort_emptied = false;
 	}
 	if (state->vwin != NULL)
 	{
