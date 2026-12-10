@@ -84,6 +84,7 @@ typedef struct VectorWindowFuncState
 {
 	VectorWindowFuncKind kind;
 	int			outcol;			/* output batch column of the result */
+	Oid			winfnoid;		/* the window function's OID */
 	/* offset-family (lag/first_value/last_value) machinery */
 	Datum	   *lag_vals;		/* the delay line, in key_context */
 	bool	   *lag_nulls;
@@ -95,6 +96,12 @@ typedef struct VectorWindowFuncState
 	bool		have_anchor;	/* first_value: the partition's first arg */
 	Datum		anchor_val;
 	bool		anchor_null;
+	/* sliding ROWS-frame aggregate: exact int delay line (key_context) */
+	bool		sliding;
+	Datum	   *sl_vals;
+	bool	   *sl_nulls;
+	int			sl_head;
+	int			sl_count;
 	bool	   *lead_captured;	/* lead: per arrived row, the arg was
 									 * captured (bitmap, q_context) */
 	Datum	   *lead_args;		/* lead: captured args, one per arrived
@@ -202,6 +209,7 @@ typedef struct VectorWindowAggState
 	int64		q_emitted;		/* rows already released to the output */
 	int64		q_arrived;		/* rows consumed this partition */
 	int			lead_delay;		/* max lead offset; 0 = no lead function */
+	int			frame_k;		/* sliding ROWS frame depth, 0 = not sliding */
 	int64		pend_first_rownum;	/* group context frozen at close */
 	int64		pend_rowbase;		/* pend_first_rownum advanced past the
 								 * rows a partial flush already emitted,
@@ -222,6 +230,9 @@ typedef struct VectorWindowAggState
 
 static Datum vwin_finalize(VectorWindowAggState *state,
 						   VectorWindowFuncState *f, bool *isnull);
+static void vwin_retreat(VectorWindowAggState *state,
+						  VectorWindowFuncState *f, Datum value,
+						  bool isnull);
 static void vwin_offset_value(VectorWindowAggState *state,
 							  VectorWindowFuncState *f, VectorBatch *input,
 							  int row, Datum *value, bool *isnull);
@@ -311,13 +322,35 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 	HeapTuple	aggTuple;
 	ListCell   *lc;
 	bool		have_func = false;
+	/*
+	 * A sliding ROWS frame (k PRECEDING .. CURRENT ROW, constant k): the
+	 * sum aggregates run exact int64 add/retreat over a delay line.
+	 */
+	bool		sliding_rows = false;
+	Const	   *frame_start;
+
+	if ((mode_bits == FRAMEOPTION_ROWS) &&
+		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
+		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 &&
+		(node->frameOptions & FRAMEOPTION_EXCLUSION) == 0 &&
+		(node->frameOptions & FRAMEOPTION_END_UNBOUNDED_FOLLOWING) == 0 &&
+		(node->frameOptions & FRAMEOPTION_END_OFFSET) == 0 &&
+		node->startOffset != NULL && IsA(node->startOffset, Const))
+	{
+		frame_start = castNode(Const, node->startOffset);
+		sliding_rows = frame_start->consttype == INT4OID &&
+			!frame_start->constisnull &&
+			DatumGetInt32(frame_start->constvalue) >= 1 &&
+			DatumGetInt32(frame_start->constvalue) <= VW_LAG_MAX_OFFSET;
+	}
 
 	if (node->plan.qual != NIL)
 		return "the window aggregate carries a qual";
-	if ((node->frameOptions & bad_bits) != 0 ||
-		(mode_bits != FRAMEOPTION_RANGE && mode_bits != FRAMEOPTION_ROWS) ||
-		(node->frameOptions & FRAMEOPTION_START_UNBOUNDED_PRECEDING) == 0 ||
-		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) == 0)
+	if (!sliding_rows &&
+		((node->frameOptions & bad_bits) != 0 ||
+		 (mode_bits != FRAMEOPTION_RANGE && mode_bits != FRAMEOPTION_ROWS) ||
+		 (node->frameOptions & FRAMEOPTION_START_UNBOUNDED_PRECEDING) == 0 ||
+		 (node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) == 0))
 		return "the window frame is not cumulative UNBOUNDED PRECEDING .. "
 			"CURRENT ROW";
 	if (node->ordNumCols < 1)
@@ -453,6 +486,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			return "the window function is neither rank-family nor a "
 				"plain aggregate";
 		}
+		if (sliding_rows &&
+			(wfunc->winfnoid < 2107 || wfunc->winfnoid > 2109))
+			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
 			elog(ERROR, "cache lookup failed for aggregate %u",
@@ -941,6 +977,33 @@ vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
 }
 
 /*
+ * Remove the row leaving a sliding ROWS frame from an exact int sum:
+ * int8 transValue, straight subtraction.  NULL rows never advanced the
+ * state, so a NULL exit is a no-op.
+ */
+static void
+vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
+			 Datum value, bool isnull)
+{
+	int64		v;
+
+	if (isnull || f->transValueIsNull)
+		return;
+	v = DatumGetInt64(f->transValue);
+	switch (f->winfnoid)
+	{
+		case 2107:
+		case 2108:
+		case 2109:
+			f->transValue = Int64GetDatum(v - DatumGetInt64(value));
+			break;
+		default:
+			/* unreachable: the plan gate whitelists sum(int) only */
+			break;
+	}
+}
+
+/*
  * Fold one row's argument values into the transition state; the
  * strictness handling follows call_transfunc in nodeWindowAgg.c.
  */
@@ -1174,6 +1237,10 @@ vwin_begin_partition(VectorWindowAggState *state)
 			f->lag_head = 0;
 			f->lag_count = 0;
 			f->have_anchor = false;
+			f->sl_vals = NULL;
+			f->sl_nulls = NULL;
+			f->sl_head = 0;
+			f->sl_count = 0;
 			f->lead_args = NULL;
 			f->lead_argnulls = NULL;
 			f->lead_cap = 0;
@@ -1696,7 +1763,37 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 
 		if (f->kind != VW_AGG)
 			continue;
+		if (f->sliding && state->rownum > state->frame_k)
+		{
+			/*
+			 * The row leaving the sliding frame: the delay line's oldest
+			 * entry, always present once the frame has been full.
+			 */
+			vwin_retreat(state, f,
+						 f->sl_vals[f->sl_head],
+						 f->sl_nulls[f->sl_head]);
+			f->sl_head = (f->sl_head + 1) % state->frame_k;
+		}
 		vwin_advance(state, f, row);
+		if (f->sliding)
+		{
+			Datum		arg;
+			bool		argnull;
+
+			if (f->sl_vals == NULL)
+			{
+				f->sl_vals = MemoryContextAlloc(state->key_context,
+												sizeof(Datum) * state->frame_k);
+				f->sl_nulls = MemoryContextAlloc(state->key_context,
+												 sizeof(bool) * state->frame_k);
+			}
+			arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+			f->sl_vals[f->sl_head] = arg;
+			f->sl_nulls[f->sl_head] = argnull;
+			f->sl_head = (f->sl_head + 1) % state->frame_k;
+			if (f->sl_count < state->frame_k)
+				f->sl_count++;
+		}
 	}
 
 	/* lead functions capture their argument before anything emits */
@@ -1867,6 +1964,11 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 	state->col_input = palloc(sizeof(int) * state->ncols);
 	state->stage_vals = palloc(sizeof(Datum) * state->ncols);
 	state->stage_nulls = palloc(sizeof(bool) * state->ncols);
+	state->frame_k = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
+		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
+		node->startOffset != NULL && IsA(node->startOffset, Const) ?
+		DatumGetInt32(castNode(Const, node->startOffset)->constvalue) : 0;
+
 	state->col_func = palloc(sizeof(int) * state->ncols);
 	state->pend_store = palloc0(sizeof(bool) * state->ncols);
 	state->funcs = palloc0(sizeof(VectorWindowFuncState) * state->ncols);
@@ -2041,7 +2143,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 
 					f->kind = VW_AGG;
 					has_agg = true;
+					f->winfnoid = wfunc->winfnoid;
 					vwin_init_peragg(f, wfunc);
+					f->sliding = state->frame_k > 0;
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;

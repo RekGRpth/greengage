@@ -6651,6 +6651,44 @@ ORDER BY g, o;
  3 | 2 |   7 |      |           7 |  15
 (9 rows)
 
+-- a sliding ROWS frame (k PRECEDING .. CURRENT ROW) runs an exact int
+-- delay line: the sum adds the arriving row and retreats the one
+-- leaving the frame
+SELECT g, o, x,
+       sum(x) over w2, sum(x) over wf
+FROM vector_window_off window w2 as (partition by g order by o),
+     wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+ g | o |  x  | sum | sum 
+---+---+-----+-----+-----
+ 1 | 1 |  10 |  10 |  10
+ 1 | 2 |  20 |  30 |  30
+ 1 | 3 |  30 |  60 |  50
+ 1 | 4 |  40 | 100 |  70
+ 2 | 1 | 100 | 100 | 100
+ 2 | 2 |     | 100 | 100
+ 2 | 3 | 300 | 400 | 300
+ 3 | 1 |   7 |   7 |   7
+ 3 | 2 |   8 |  15 |  15
+(9 rows)
+
+SELECT g, o, x,
+       sum(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+ g | o |  x  | sum 
+---+---+-----+-----
+ 1 | 1 |  10 |  10
+ 1 | 2 |  20 |  30
+ 1 | 3 |  30 |  60
+ 1 | 4 |  40 |  90
+ 2 | 1 | 100 | 100
+ 2 | 2 |     | 100
+ 2 | 3 | 300 | 400
+ 3 | 1 |   7 |   7
+ 3 | 2 |   8 |  15
+(9 rows)
+
 DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns

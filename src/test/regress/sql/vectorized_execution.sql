@@ -2624,6 +2624,18 @@ SELECT g, o, lag(x, 1) over w, lead(x, 1) over w,
 FROM vector_window_off window w as (partition by g order by o),
      w2 as (partition by g order by o)
 ORDER BY g, o;
+-- a sliding ROWS frame (k PRECEDING .. CURRENT ROW) runs an exact int
+-- delay line: the sum adds the arriving row and retreats the one
+-- leaving the frame
+SELECT g, o, x,
+       sum(x) over w2, sum(x) over wf
+FROM vector_window_off window w2 as (partition by g order by o),
+     wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x,
+       sum(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
 DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns
