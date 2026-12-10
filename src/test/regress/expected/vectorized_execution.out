@@ -7418,5 +7418,42 @@ SELECT count(distinct c) AS pass_ind FROM (
         1
 (1 row)
 
+-- a window aggregate whose argument reaches the generic fmgr path over a
+-- packed int column (floor(int4) casts through int4_numeric): the arg
+-- step aliases the batch's packed i32 store and carries a NULL values
+-- array, so the direct array read faulted the segment before the fix
+DROP TABLE IF EXISTS vector_window_ord;
+CREATE TABLE vector_window_ord
+(ord int, cn int, vn int, pn int, dt date, qty int, prc float,
+ PRIMARY KEY (cn, vn, pn)) DISTRIBUTED BY (cn, vn, pn);
+INSERT INTO vector_window_ord VALUES
+ (1,2,40,100,'1401-1-1',1100,2400),(2,1,10,200,'1401-3-1',1,0),
+ (3,3,40,200,'1401-4-1',1,0),(4,1,20,100,'1401-5-1',1,0),
+ (5,1,30,300,'1401-5-2',1,0),(6,1,50,400,'1401-6-1',1,0),
+ (7,2,50,400,'1401-6-1',1,0),(8,1,30,500,'1401-6-1',12,5),
+ (9,3,30,500,'1401-6-1',12,5),(10,3,30,600,'1401-6-1',12,5),
+ (11,4,40,700,'1401-6-1',1,1),(12,4,40,800,'1401-6-1',1,1);
+SELECT ord,
+       count(floor(ow_sale.cn)) OVER (partition by ow_sale.dt, ow_sale.qty,
+                                      ow_sale.pn, ow_sale.vn, ow_sale.cn
+                                      order by ow_sale.cn asc)
+FROM vector_window_ord ow_sale ORDER BY ord;
+ ord | count 
+-----+-------
+   1 |     1
+   2 |     1
+   3 |     1
+   4 |     1
+   5 |     1
+   6 |     1
+   7 |     1
+   8 |     1
+   9 |     1
+  10 |     1
+  11 |     1
+  12 |     1
+(12 rows)
+
+DROP TABLE vector_window_ord;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;

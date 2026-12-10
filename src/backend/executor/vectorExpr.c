@@ -4005,7 +4005,12 @@ eval_func(VectorExprStep *step, VectorBatch *batch, int32 *selection, int nselec
 			VectorValue *arg = &step->args[argno]->value;
 			bool		isnull = value_is_null(arg, row);
 
-			step->u.func.fcinfo->args[argno].value = arg->values[row];
+			/*
+			 * value_get, not arg->values[row]: an argument over a packed
+			 * int column aliases the batch's i32 store and carries a NULL
+			 * values array, so the direct read faults.
+			 */
+			step->u.func.fcinfo->args[argno].value = value_get(arg, row);
 			step->u.func.fcinfo->args[argno].isnull = isnull;
 			hasnull |= isnull;
 		}
