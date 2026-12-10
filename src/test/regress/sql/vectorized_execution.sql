@@ -2637,6 +2637,32 @@ SELECT g, o, x,
 FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_off;
+-- lag/lead/first_value over a computed argument expression: the driver
+-- evaluates every window-function argument batch-wide, so an expression
+-- argument reads the same values as a plain column.  Without the
+-- batch-wide evaluation the expression reads an empty root value array
+-- and every real row prints zero
+DROP TABLE IF EXISTS vector_window_off;
+CREATE TABLE vector_window_off (g int, o int, x int, s text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_off VALUES
+ (1, 1, 10, 'a'), (1, 2, 20, 'b'), (1, 3, 30, 'c'), (1, 4, 40, 'd'),
+ (2, 1, 100, 'e'), (2, 2, NULL, 'f'), (2, 3, 300, 'g'),
+ (3, 1, 7, 'h'), (3, 2, 8, 'i');
+SELECT g, o, x, lag(x * 2, 1) over w, lag(x * 2, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, x, lead(x * 2, 1) over w, lead(x + 0, 2, -1) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, x, first_value(x * 2) over w, last_value(x * 2) over w
+FROM vector_window_off window w as (partition by g order by o)
+ORDER BY g, o;
+SELECT g, o, lag(x * 2, 1) over w, lead(x * 2, 1) over w,
+       sum(x * 2) over w2
+FROM vector_window_off window w as (partition by g order by o),
+     w2 as (partition by g order by o)
+ORDER BY g, o;
+DROP TABLE vector_window_off;
 -- a probe chain whose join targetlist carries a flattened subquery
 -- expression (a constant output column) cannot map its probe columns
 -- through batches: the capture declines the outer join to the row
