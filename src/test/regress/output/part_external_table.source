@@ -37,8 +37,8 @@ set optimizer_trace_fallback=on;
 create schema part_external_table;
 set search_path=part_external_table;
 create table part (a int, b int) partition by range (b);
-create external table p1_e (a int, b int) location ('file://@hostname@@abs_srcdir@/data/part1.csv') format 'csv';
-create external table p2_e (a int, b int) location ('file://@hostname@@abs_srcdir@/data/part2.csv') format 'csv';
+create external table p1_e (a int, b int) location ('file://cdw@abs_srcdir@/data/part1.csv') format 'csv';
+create external table p2_e (a int, b int) location ('file://cdw@abs_srcdir@/data/part2.csv') format 'csv';
 alter table part attach partition p1_e for values from (0) to (10);
 NOTICE:  partition constraints are not validated when attaching a readable external table
 alter table part attach partition p2_e for values from (10) to (19);
@@ -95,13 +95,13 @@ explain (analyze, timing off, costs off, summary off) select * from part, non_pa
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Hash Join (actual rows=1 loops=1)
          Hash Cond: (p1_e.b = vector_region.c2)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 1048576 buckets.
+         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
          ->  Append (actual rows=4 loops=1)
                Partition Selectors: $0
                ->  Foreign Scan on p1_e (never executed)
                ->  Foreign Scan on p2_e (actual rows=4 loops=1)
          ->  Hash (actual rows=1 loops=1)
-               Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
+               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
                            ->  Custom Scan (VectorRegion) (never executed)
@@ -122,13 +122,13 @@ explain (analyze, timing off, costs off, summary off) select * from part, non_pa
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
    ->  Hash Join (actual rows=2 loops=1)
          Hash Cond: (p1_e.b = vector_region.c2)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 2 of 1048576 buckets.
+         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
          ->  Append (actual rows=8 loops=1)
                Partition Selectors: $0
                ->  Foreign Scan on p1_e (actual rows=4 loops=1)
                ->  Foreign Scan on p2_e (actual rows=4 loops=1)
          ->  Hash (actual rows=2 loops=1)
-               Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
+               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Custom Scan (VectorRegion) (never executed)
@@ -168,6 +168,14 @@ explain (costs off) select * from part;
 select * from part;
  a  | b  
 ----+----
+ 26 | 26
+ 30 | 30
+ 31 | 31
+ 35 | 35
+ 25 | 25
+ 28 | 28
+ 32 | 32
+ 33 | 33
   1 |  2
   3 |  4
   5 |  5
@@ -179,14 +187,6 @@ select * from part;
  27 | 27
  29 | 29
  34 | 34
- 25 | 25
- 28 | 28
- 32 | 32
- 33 | 33
- 26 | 26
- 30 | 30
- 31 | 31
- 35 | 35
 (19 rows)
 
 --mixed partitions with SPE
@@ -231,12 +231,12 @@ select * from part where b>25;
  30 | 30
  31 | 31
  35 | 35
- 28 | 28
- 32 | 32
- 33 | 33
  27 | 27
  29 | 29
  34 | 34
+ 28 | 28
+ 32 | 32
+ 33 | 33
 (10 rows)
 
 --mixed partitions with SPE, only do foreign scans
@@ -266,17 +266,21 @@ select a from part where b<18;
 truncate non_part;
 -- mixed partitions with DPE with multiple dynamic scans, select no partitions
 explain (analyze, timing off, costs off, summary off) select * from part, non_part where part.b=non_part.b;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    ->  Custom Scan (VectorRegion) (never executed)
          ->  Hash Join (actual rows=0 loops=1)
                Hash Cond: (vector_region.c2 = p1_e.b)
+               Extra Text: (seg0)   Initial batch 0:
+ (seg0)     Wrote 1K bytes to inner workfile.
+ (seg0)   Work file set: 0 files (0 compressed), avg file size 0, compression buffer size 0 bytes
+ (seg0)   Hash chain length 1.0 avg, 1 max, using 4 of 524288 buckets.  Skipped 1 empty batches.
                ->  Broadcast Motion 3:3  (slice2; segments: 3) (never executed)
                      ->  Custom Scan (VectorRegion) (never executed)
                            ->  Seq Scan on non_part (never executed)
                ->  Hash (actual rows=11 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     Buckets: 524288  Batches: 2  Memory Usage: 4097kB
                      ->  Append (actual rows=11 loops=1)
                            ->  Foreign Scan on p1_e (actual rows=4 loops=1)
                            ->  Foreign Scan on p2_e (actual rows=4 loops=1)
@@ -284,7 +288,7 @@ explain (analyze, timing off, costs off, summary off) select * from part, non_pa
                                  ->  Seq Scan on p3 (never executed)
                            ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
                                  ->  Seq Scan on p4 (never executed)
-(17 rows)
+(21 rows)
 
 select * from part, non_part where part.b=non_part.b;
  a | b | a | b 
@@ -298,14 +302,21 @@ explain (analyze, timing off, costs off, summary off) select * from part, non_pa
 --------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
    ->  Custom Scan (VectorRegion) (never executed)
-         ->  Hash Join (actual rows=1 loops=1)
+         ->  Hash Join (actual rows=0 loops=1)
                Hash Cond: (vector_region.c2 = p1_e.b)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 11 of 524288 buckets.
+               Extra Text: (seg0)   Initial batch 0:
+ (seg0)     Wrote 1K bytes to inner workfile.
+ (seg0)     Wrote 1K bytes to outer workfile.
+ (seg0)   Initial batch 1:
+ (seg0)     Read 1K bytes from inner workfile.
+ (seg0)     Read 1K bytes from outer workfile.
+ (seg0)   Work file set: 0 files (0 compressed), avg file size 0, compression buffer size 0 bytes
+ (seg0)   Hash chain length 1.0 avg, 1 max, using 11 of 1048576 buckets.
                ->  Broadcast Motion 3:3  (slice2; segments: 3) (never executed)
                      ->  Custom Scan (VectorRegion) (never executed)
                            ->  Seq Scan on non_part (never executed)
                ->  Hash (actual rows=11 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     Buckets: 524288  Batches: 2  Memory Usage: 4097kB
                      ->  Append (actual rows=11 loops=1)
                            ->  Foreign Scan on p1_e (actual rows=4 loops=1)
                            ->  Foreign Scan on p2_e (actual rows=4 loops=1)
@@ -313,7 +324,7 @@ explain (analyze, timing off, costs off, summary off) select * from part, non_pa
                                  ->  Seq Scan on p3 (never executed)
                            ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
                                  ->  Seq Scan on p4 (never executed)
-(18 rows)
+(25 rows)
 
 select * from part, non_part where part.b=non_part.b;
  a  | b  | a  | b  
@@ -436,7 +447,7 @@ alter table part attach partition ft4 for values from (100) to (110);
 -- Tests a dynamic foreign scan with a partition selector
 -- Find a value in the first non-external partition
 CREATE TABLE part_mixed (a int, b int) PARTITION BY RANGE (b);
-CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://@hostname@@abs_srcdir@/data/part1.csv') FORMAT 'csv';
+CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://cdw@abs_srcdir@/data/part1.csv') FORMAT 'csv';
 ALTER TABLE part_mixed ATTACH PARTITION p_e1 FOR VALUES FROM (0) TO (10);
 NOTICE:  partition constraints are not validated when attaching a readable external table
 CREATE TABLE p_1 (a int, b int) DISTRIBUTED BY (a);
@@ -506,7 +517,7 @@ CREATE TABLE p_1 (a int, b int) DISTRIBUTED BY (a);
 ALTER TABLE part_mixed ATTACH PARTITION p_1 FOR VALUES FROM (0) TO (5);
 CREATE TABLE p_2 (a int, b int) DISTRIBUTED BY (a);
 ALTER TABLE part_mixed ATTACH PARTITION p_2 FOR VALUES FROM (5) TO (10);
-CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://@hostname@@abs_srcdir@/data/part2.csv') FORMAT 'csv';
+CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://cdw@abs_srcdir@/data/part2.csv') FORMAT 'csv';
 ALTER TABLE part_mixed ATTACH PARTITION p_e1 FOR VALUES FROM (10) TO (20);
 NOTICE:  partition constraints are not validated when attaching a readable external table
 analyse part_mixed;
@@ -523,10 +534,10 @@ CREATE TABLE part_mixed (a int, b int) PARTITION BY RANGE (b);
 CREATE TABLE p_0 (a int, b int) DISTRIBUTED BY (a);
 insert into p_0 values (-5, -5);
 ALTER TABLE part_mixed ATTACH PARTITION p_0 FOR VALUES FROM (-10) TO (0);
-CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://@hostname@@abs_srcdir@/data/part1.csv') FORMAT 'csv';
+CREATE EXTERNAL TABLE p_e1 (a int, b int) LOCATION ('file://cdw@abs_srcdir@/data/part1.csv') FORMAT 'csv';
 ALTER TABLE part_mixed ATTACH PARTITION p_e1 FOR VALUES FROM (0) TO (10);
 NOTICE:  partition constraints are not validated when attaching a readable external table
-CREATE EXTERNAL TABLE p_e2 (a int, b int) LOCATION ('file://@hostname@@abs_srcdir@/data/part2.csv') FORMAT 'csv';
+CREATE EXTERNAL TABLE p_e2 (a int, b int) LOCATION ('file://cdw@abs_srcdir@/data/part2.csv') FORMAT 'csv';
 ALTER TABLE part_mixed ATTACH PARTITION p_e2 FOR VALUES FROM (10) TO (20);
 NOTICE:  partition constraints are not validated when attaching a readable external table
 CREATE TABLE p_3 (a int, b int) DISTRIBUTED BY (a);
@@ -573,8 +584,8 @@ insert into part_stats select i, i % 20 from generate_series(1, 10000) i;
 alter table part_stats exchange partition for (25) with table ft5;
 analyze part_stats;
 explain select * from part_stats where a in (5,10,15,20,25);
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Append  (cost=0.00..70.00 rows=15 width=8)
    ->  Gather Motion 2:1  (slice1; segments: 2)  (cost=0.00..29.15 rows=5 width=8)
          ->  Custom Scan (VectorRegion)  (cost=0.00..29.08 rows=2 width=8)
@@ -665,7 +676,7 @@ create table remap_pt (a int, b int) distributed by (a)
     partition by range (b) (start (0) end (20) every (10));
 insert into remap_pt select i, i % 20 from generate_series(1, 100000) i;
 create external table remap_ext (a int, b int)
-    location ('file://@hostname@@abs_srcdir@/data/part3.csv') format 'csv';
+    location ('file://cdw@abs_srcdir@/data/part3.csv') format 'csv';
 alter table remap_pt attach partition remap_ext for values from (20) to (30);
 NOTICE:  partition constraints are not validated when attaching a readable external table
 analyze remap_pt_1_prt_1;
