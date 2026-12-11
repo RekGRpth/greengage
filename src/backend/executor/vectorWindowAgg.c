@@ -81,6 +81,8 @@
 #define VW_MAX_INT8_FUNCOID		2115
 #define VW_MAX_INT4_FUNCOID		2116
 #define VW_MAX_INT2_FUNCOID		2117
+#define VW_MIN_DATE_FUNCOID		2138
+#define VW_MAX_DATE_FUNCOID		2122
 
 /* the widest lag distance the delay line accepts at plan time */
 #define VW_LAG_MAX_OFFSET		1000000
@@ -525,7 +527,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			wfunc->winfnoid != VW_MIN_INT2_FUNCOID &&
 			wfunc->winfnoid != VW_MAX_INT8_FUNCOID &&
 			wfunc->winfnoid != VW_MAX_INT4_FUNCOID &&
-			wfunc->winfnoid != VW_MAX_INT2_FUNCOID)
+			wfunc->winfnoid != VW_MAX_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_DATE_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_DATE_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -2395,7 +2399,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 						 wfunc->winfnoid == VW_MIN_INT2_FUNCOID ||
 						 wfunc->winfnoid == VW_MAX_INT8_FUNCOID ||
 						 wfunc->winfnoid == VW_MAX_INT4_FUNCOID ||
-						 wfunc->winfnoid == VW_MAX_INT2_FUNCOID);
+						 wfunc->winfnoid == VW_MAX_INT2_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_DATE_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_DATE_FUNCOID);
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;

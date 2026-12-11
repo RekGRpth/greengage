@@ -2684,6 +2684,21 @@ SELECT g, o, x2, min(x2) over wf, max(x2) over wf
 FROM vector_window_mm window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_mm;
+-- date aggregates through the same wedge: the key is the signed int32
+-- day count, so dates before 2000 compare below later ones
+DROP TABLE IF EXISTS vector_window_dt;
+CREATE TABLE vector_window_dt (g int, o int, d date) DISTRIBUTED BY (g);
+INSERT INTO vector_window_dt VALUES
+ (1, 1, '2026-01-05'), (1, 2, '2025-06-30'), (1, 3, NULL),
+ (1, 4, '2027-12-31'), (1, 5, '2020-02-29'),
+ (2, 1, '1999-01-01'), (2, 2, '2100-06-15');
+SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+DROP TABLE vector_window_dt;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the
