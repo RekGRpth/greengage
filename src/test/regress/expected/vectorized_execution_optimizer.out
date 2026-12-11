@@ -6905,6 +6905,52 @@ ORDER BY g, o;
 (9 rows)
 
 DROP TABLE vector_window_f;
+-- a following offset completes a frame k2 rows ahead of its last row:
+-- the answer captures at that arrival, and the tail rows clamp at the
+-- partition end.  numeric has no exact inverse, so its rebuild runs
+-- per frame move
+DROP TABLE IF EXISTS vector_window_kf;
+CREATE TABLE vector_window_kf (g int, o int, x int, v numeric(14,2)) DISTRIBUTED BY (g);
+INSERT INTO vector_window_kf VALUES
+ (1, 1, 10, 10.55), (1, 2, 20, NULL), (1, 3, 30, 30.30),
+ (1, 4, -5, -5.55), (2, 1, 100, 100.01), (2, 2, NULL, 200.02),
+ (2, 3, 75, NULL), (2, 4, 50, 50.50);
+SELECT g, o, x, v,
+       sum(x) over wf, count(x) over wf, count(*) over wf,
+       avg(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following)
+ORDER BY g, o;
+ g | o |  x  |   v    | sum | count | count |         avg         | min | max 
+---+---+-----+--------+-----+-------+-------+---------------------+-----+-----
+ 1 | 1 |  10 |  10.55 |  60 |     3 |     3 | 20.0000000000000000 |  10 |  30
+ 1 | 2 |  20 |        |  55 |     4 |     4 | 13.7500000000000000 |  -5 |  30
+ 1 | 3 |  30 |  30.30 |  45 |     3 |     3 | 15.0000000000000000 |  -5 |  30
+ 1 | 4 |  -5 |  -5.55 |  25 |     2 |     2 | 12.5000000000000000 |  -5 |  30
+ 2 | 1 | 100 | 100.01 | 175 |     2 |     3 | 87.5000000000000000 |  75 | 100
+ 2 | 2 |     | 200.02 | 225 |     3 |     4 | 75.0000000000000000 |  50 | 100
+ 2 | 3 |  75 |        | 125 |     2 |     3 | 62.5000000000000000 |  50 |  75
+ 2 | 4 |  50 |  50.50 | 125 |     2 |     2 | 62.5000000000000000 |  50 |  75
+(8 rows)
+
+SELECT g, o, x, v,
+       sum(x) over wf, count(*) over wf, avg(x) over wf,
+       min(x) over wf, max(x) over wf,
+       sum(v) over wf, avg(v) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 2 preceding and 1 following)
+ORDER BY g, o;
+ g | o |  x  |   v    | sum | count |         avg          | min | max |  sum   |         avg          
+---+---+-----+--------+-----+-------+----------------------+-----+-----+--------+----------------------
+ 1 | 1 |  10 |  10.55 |  30 |     2 |  15.0000000000000000 |  10 |  20 |  10.55 |  10.5500000000000000
+ 1 | 2 |  20 |        |  60 |     3 |  20.0000000000000000 |  10 |  30 |  40.85 |  20.4250000000000000
+ 1 | 3 |  30 |  30.30 |  55 |     4 |  13.7500000000000000 |  -5 |  30 |  35.30 |  11.7666666666666667
+ 1 | 4 |  -5 |  -5.55 |  45 |     3 |  15.0000000000000000 |  -5 |  30 |  24.75 |  12.3750000000000000
+ 2 | 1 | 100 | 100.01 | 100 |     2 | 100.0000000000000000 | 100 | 100 | 300.03 | 150.0150000000000000
+ 2 | 2 |     | 200.02 | 175 |     3 |  87.5000000000000000 |  75 | 100 | 300.03 | 150.0150000000000000
+ 2 | 3 |  75 |        | 225 |     4 |  75.0000000000000000 |  50 | 100 | 350.53 | 116.8433333333333333
+ 2 | 4 |  50 |  50.50 | 125 |     3 |  62.5000000000000000 |  50 |  75 | 250.52 | 125.2600000000000000
+(8 rows)
+
+DROP TABLE vector_window_kf;
 -- text min/max compare through varstr_cmp under the query collation,
 -- and each wedge entry holds a copy in key_context: the input batch
 -- recycles while the entry lives until the partition ends
@@ -6912,22 +6958,39 @@ DROP TABLE IF EXISTS vector_window_tx;
 CREATE TABLE vector_window_tx (g int, o int, t text) DISTRIBUTED BY (g);
 INSERT INTO vector_window_tx VALUES
  (1, 1, 'apple'), (1, 2, 'Banana'), (1, 3, NULL), (1, 4, 'cherry'),
- (1, 5, '�pfel'),
+ (1, 5, 'Äpfel'),
  (2, 1, 'zeta'), (2, 2, 'alpha'), (2, 3, 'zeta'), (2, 4, 'AA');
-ERROR:  invalid byte sequence for encoding "UTF8": 0xc4 0x70
 SELECT g, o, t, min(t) over wf, max(t) over wf
 FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
- g | o | t | min | max 
----+---+---+-----+-----
-(0 rows)
+ g | o |   t    |  min   |  max   
+---+---+--------+--------+--------
+ 1 | 1 | apple  | apple  | apple
+ 1 | 2 | Banana | apple  | Banana
+ 1 | 3 |        | apple  | Banana
+ 1 | 4 | cherry | Banana | cherry
+ 1 | 5 | Äpfel  | Äpfel  | cherry
+ 2 | 1 | zeta   | zeta   | zeta
+ 2 | 2 | alpha  | alpha  | zeta
+ 2 | 3 | zeta   | alpha  | zeta
+ 2 | 4 | AA     | AA     | zeta
+(9 rows)
 
 SELECT g, o, t, min(t) over wf, max(t) over wf
 FROM vector_window_tx window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
- g | o | t | min | max 
----+---+---+-----+-----
-(0 rows)
+ g | o |   t    |  min  |  max   
+---+---+--------+-------+--------
+ 1 | 1 | apple  | apple | apple
+ 1 | 2 | Banana | apple | Banana
+ 1 | 3 |        | apple | Banana
+ 1 | 4 | cherry | apple | cherry
+ 1 | 5 | Äpfel  | Äpfel | cherry
+ 2 | 1 | zeta   | zeta  | zeta
+ 2 | 2 | alpha  | alpha | zeta
+ 2 | 3 | zeta   | alpha | zeta
+ 2 | 4 | AA     | AA    | zeta
+(9 rows)
 
 DROP TABLE vector_window_tx;
 -- lag/lead/first_value over a computed argument expression: the driver
