@@ -165,7 +165,7 @@ VectorHashJoinPlanDeclineReason(HashJoin *join)
 			   "params are not region-friendly";
 
 	/*
-	 * The executor maps the probe side through its targetlist columns
+	 * The executor maps a SeqScan probe through its targetlist columns
 	 * (VectorHashJoinCreate): every entry must be a plain column
 	 * reference.  A flattened subquery projection - a constant output
 	 * column such as "666 as bug_field", or a NULL::int placeholder a
@@ -176,13 +176,30 @@ VectorHashJoinPlanDeclineReason(HashJoin *join)
 	 * the same gap for the join levels of a probe chain, so the join
 	 * keeps the row executor while the capture still descends and may
 	 * wrap the probe chain itself.
+	 *
+	 * A motion or a child region probe feeds positionally, and a region
+	 * evaluates computed columns inside its own batch, so its output
+	 * tlist only needs to be resjunk-free.
 	 */
-	foreach (lc, outerPlan(join)->targetlist)
+	if (IsA(outerPlan(join), SeqScan))
 	{
-		TargetEntry *te = (TargetEntry *) lfirst(lc);
+		foreach (lc, outerPlan(join)->targetlist)
+		{
+			TargetEntry *te = (TargetEntry *) lfirst(lc);
 
-		if (te->resjunk || !IsA(te->expr, Var))
-			return "the probe targetlist is not a plain column reference";
+			if (te->resjunk || !IsA(te->expr, Var))
+				return "the probe targetlist is not a plain column reference";
+		}
+	}
+	else
+	{
+		foreach (lc, outerPlan(join)->targetlist)
+		{
+			TargetEntry *te = (TargetEntry *) lfirst(lc);
+
+			if (te->resjunk)
+				return "the probe targetlist carries resjunk columns";
+		}
 	}
 
 	switch (join->join.jointype)
@@ -263,13 +280,19 @@ VectorHashJoinCreate(MemoryContext parent, HashJoinState *hj)
 		TargetEntry *te = (TargetEntry *) lfirst(lc);
 		Var		   *var;
 
-		if (te->resjunk || !IsA(te->expr, Var))
+		if (te->resjunk)
 		{
 			VectorHashJoinDestroy(state);
 			return NULL;
 		}
 		if (!IsA(outer, SeqScan))
 		{
+			/*
+			 * A motion or a child region feeds positionally: computed
+			 * columns arrive already materialized in the probe's own
+			 * output (a region evaluates them in its batch), so only
+			 * resjunk matters here.
+			 */
 			state->outer_attnos[col] = col + 1;
 			col++;
 			continue;
