@@ -387,7 +387,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			"CURRENT ROW";
 	if (node->ordNumCols < 1)
 		return "the window has no ORDER BY";
-	if (node->startOffset != NULL || node->endOffset != NULL)
+	/* the accepted sliding frame carries its offsets by design */
+	if (!sliding_rows &&
+		(node->startOffset != NULL || node->endOffset != NULL))
 		return "the window frame carries offset bounds";
 	/*
 	 * The streaming driver reads its leaf through the sort two levels
