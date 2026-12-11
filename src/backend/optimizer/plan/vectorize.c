@@ -69,6 +69,13 @@ typedef struct VectorizeContext
 	 * 1.2-2x losses to the repeated round trips.
 	 */
 	int			wide_motion_aggs;
+	/*
+	 * Set while descending the producer arm of a same-slice share: the
+	 * share's tuplestore feeds its consumers row-wise, so regions in the
+	 * arm pay the batch-to-row conversion at every pull.  TPC-DS q47
+	 * measured a 2x loss from exactly this tax; the arm stays row-wise.
+	 */
+	bool		suppress_capture;
 } VectorizeContext;
 
 static Node *vectorize_mutator(Node *node, VectorizeContext *ctx);
@@ -1165,6 +1172,31 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 	 */
 	if (IsA(node, CustomScan))
 		return node;
+
+	/*
+	 * Inside a share producer arm nothing captures (see the
+	 * ShareInputScan case below).
+	 */
+	if (ctx->suppress_capture && is_plan_node(node))
+		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
+
+	if (IsA(node, ShareInputScan))
+	{
+		bool		saved = ctx->suppress_capture;
+
+		/*
+		 * The producer arm fills the share's tuplestore and consumers
+		 * drain it row-wise: a region under the arm pays the
+		 * batch-to-row conversion per pull, whatever the share's slice
+		 * scope.  Cross-slice shares carry the stronger deadlock guard
+		 * above; this closes the producer arm for every share.
+		 */
+		if (outerPlan(node) != NULL)
+			ctx->suppress_capture = true;
+		node = plan_tree_mutator(node, vectorize_mutator, ctx, false);
+		ctx->suppress_capture = saved;
+		return node;
+	}
 
 	if (IsA(node, Motion))
 	{
