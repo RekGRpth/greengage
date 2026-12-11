@@ -67,6 +67,7 @@
 
 
 extern int		gp_aocs_dec_cache_size_kb;
+extern bool		aocs_dec_cache_active(void);
 
 static void AppendOnlyExecutionReadBlock_SetSegmentFileNum(
 											   AppendOnlyExecutorReadBlock *executorReadBlock,
@@ -570,7 +571,7 @@ AppendOnlyExecutorReadBlock_GetContents(AppendOnlyExecutorReadBlock *executorRea
 		{
 			void	   *hit = NULL;
 
-			if (gp_aocs_dec_cache_size_kb > 0)
+			if (aocs_dec_cache_active())
 				hit = aocs_dec_fetch_pin(executorReadBlock->rnode,
 										 executorReadBlock->segmentFileNum,
 										 executorReadBlock->headerOffsetInFile);
@@ -592,7 +593,7 @@ AppendOnlyExecutorReadBlock_GetContents(AppendOnlyExecutorReadBlock *executorRea
 											  fresh,
 											  executorReadBlock->dataLen);
 
-				stored = gp_aocs_dec_cache_size_kb > 0 ?
+				stored = aocs_dec_cache_active() ?
 					aocs_dec_store_take(executorReadBlock->rnode,
 										executorReadBlock->segmentFileNum,
 										executorReadBlock->headerOffsetInFile,

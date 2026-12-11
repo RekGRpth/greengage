@@ -78,6 +78,20 @@ static bool		aocs_dec_xact_cb_set = false;
 
 /* decoded AOCS block cache size in kB; 0 disables the cache */
 int			gp_aocs_dec_cache_size_kb = 0;
+extern int	gp_vectorized_execution;
+
+/*
+ * The cache pays off only for batched (vectorized) scans: the row
+ * executor is bound by per-row work, so decoding is not its bottleneck.
+ * The cache stays inert unless the vectorized execution is enabled,
+ * whatever the cache size says.
+ */
+bool
+aocs_dec_cache_active(void)
+{
+	return gp_aocs_dec_cache_size_kb > 0 &&
+		gp_vectorized_execution != GP_VECTORIZED_EXECUTION_OFF;
+}
 
 extern int		gp_aocs_dec_cache_size_kb;
 
@@ -131,12 +145,15 @@ static void	aocs_dec_release(AocsDecCacheEntry *e);
 static uint8 *aocs_dec_store(const AocsDecCacheKey *key, uint8 *buf,
 							 int32 len);
 
+static AocsDecCacheEntry *aocs_dec_fetch(const AocsDecCacheKey *key);
+static void	aocs_dec_release(AocsDecCacheEntry *e);
+
 void *
 aocs_dec_fetch_pin(RelFileNode rnode, int32 segno, int64 offset)
 {
 	AocsDecCacheKey key;
 
-	if (!gp_aocs_dec_cache_size_kb)
+	if (!aocs_dec_cache_active())
 		return NULL;
 	aocs_dec_ensure();
 	key.rnode = rnode;

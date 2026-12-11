@@ -200,6 +200,11 @@ extern uint8 *
 aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
 					uint8 *buf, int32 len, void **entry_out);
 
+/* true when the cache is usable: sized AND the vectorized execution
+ * is enabled -- the cache pays off only for batched scans */
+extern bool
+aocs_dec_cache_active(void);
+
 /*
  * A structure contains the state when fetching rows
  * through datum stream.
