@@ -505,7 +505,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			wfunc->winfnoid != VW_AVG_INT4_FUNCOID &&
 			wfunc->winfnoid != VW_AVG_INT2_FUNCOID &&
 			wfunc->winfnoid != VW_COUNT_ANY_FUNCOID &&
-			wfunc->winfnoid != VW_COUNT_STAR_FUNCOID)
+			wfunc->winfnoid != VW_COUNT_STAR_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_NUMERIC_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_NUMERIC_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -995,12 +997,68 @@ vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
 }
 
 /*
+ * numeric sum/avg carry no exact inverse: the fast int128 window folds
+ * by scale, and a folded value cannot be un-subtracted (the maxScale
+ * bookkeeping makes the output dscale ambiguous).  Rebuild the
+ * transition state from the delay line instead -- the row executor
+ * recalculates these frames the same way, because numeric carries no
+ * inverse transition function.
+ */
+static void
+vwin_numeric_rebuild(VectorWindowAggState *state, VectorWindowFuncState *f)
+{
+	NumericAggState *old = (NumericAggState *) DatumGetPointer(f->transValue);
+	NumericAggState *aggstate;
+	MemoryContext agg_context = old->agg_context;
+	MemoryContext old_context;
+	int			i;
+
+	old_context = MemoryContextSwitchTo(agg_context);
+
+	aggstate = makeNumericAggStateCurrentContext(false);
+	for (i = 0; i < f->sl_count - 1; i++)
+	{
+		int			slot = (f->sl_head + 1 + i) % state->frame_k;
+		int64		mant;
+		int			scale;
+		int			dscale;
+		Datum		value = f->sl_vals[slot];
+
+		if (f->sl_nulls[slot])
+			continue;
+		if (numeric_decode_fast_datum(value, &mant, &scale, &dscale))
+		{
+			if (!numeric_agg_fast_window_add(aggstate, mant, scale, dscale))
+				do_numeric_accum_fast(aggstate, mant, scale, dscale);
+		}
+		else
+			do_numeric_accum_datum(aggstate, value);
+	}
+
+	if (old->sumX.pos_digits)
+		pfree(old->sumX.pos_digits);
+	if (old->sumX.neg_digits)
+		pfree(old->sumX.neg_digits);
+	if (old->sumX2.pos_digits)
+		pfree(old->sumX2.pos_digits);
+	if (old->sumX2.neg_digits)
+		pfree(old->sumX2.neg_digits);
+	pfree(old);
+
+	f->transValue = PointerGetDatum(aggstate);
+	f->transValueIsNull = false;
+	MemoryContextSwitchTo(old_context);
+}
+
+/*
  * Remove the row leaving a sliding ROWS frame from an aggregate whose
  * transition has an exact inverse: sum(int2/4/8) subtracts the value
  * from the int64 state, count(*) drops one per row (NULL rows count),
  * count(any) drops one per non-NULL row, and avg(int2/4/8) walks the
- * Int8TransTypeData {count, sum} state backwards.  NULL rows never
- * advanced a strict transition, so a NULL exit is otherwise a no-op.
+ * Int8TransTypeData {count, sum} state backwards.  numeric sum/avg has
+ * no inverse and rebuilds from the delay line instead.  NULL rows
+ * never advanced a strict transition, so a NULL exit is otherwise a
+ * no-op.
  */
 static void
 vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
@@ -1043,6 +1101,10 @@ vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
 				trans->sum -= (int64) DatumGetInt32(value);
 			else
 				trans->sum -= (int64) DatumGetInt16(value);
+			break;
+		case VW_AVG_NUMERIC_FUNCOID:
+		case VW_SUM_NUMERIC_FUNCOID:
+			vwin_numeric_rebuild(state, f);
 			break;
 		default:
 			/* unreachable: the plan gate whitelists these only */

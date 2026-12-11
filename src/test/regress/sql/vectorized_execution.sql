@@ -2648,6 +2648,22 @@ SELECT g, o, x,
 FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_off;
+-- numeric sum/avg have no exact inverse: the fast int128 window folds
+-- by scale and a folded value cannot be un-subtracted, so the frame
+-- move rebuilds the transition state from the delay line (the row
+-- executor recalculates these frames the same way)
+DROP TABLE IF EXISTS vector_window_num;
+CREATE TABLE vector_window_num (g int, o int, v numeric(14,2)) DISTRIBUTED BY (g);
+INSERT INTO vector_window_num VALUES
+ (1, 1, 10.55), (1, 2, 20.10), (1, 3, NULL), (1, 4, 40.99),
+ (2, 1, 0.01), (2, 2, 999999999999.99), (2, 3, -0.03), (2, 4, 'NaN');
+SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+DROP TABLE vector_window_num;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the
