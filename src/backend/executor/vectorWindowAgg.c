@@ -81,6 +81,10 @@
 #define VW_MAX_INT8_FUNCOID		2115
 #define VW_MAX_INT4_FUNCOID		2116
 #define VW_MAX_INT2_FUNCOID		2117
+#define VW_MIN_FLOAT4_FUNCOID	2135
+#define VW_MIN_FLOAT8_FUNCOID	2136
+#define VW_MAX_FLOAT4_FUNCOID	2119
+#define VW_MAX_FLOAT8_FUNCOID	2120
 #define VW_MIN_DATE_FUNCOID		2138
 #define VW_MAX_DATE_FUNCOID		2122
 
@@ -529,7 +533,11 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			wfunc->winfnoid != VW_MAX_INT4_FUNCOID &&
 			wfunc->winfnoid != VW_MAX_INT2_FUNCOID &&
 			wfunc->winfnoid != VW_MIN_DATE_FUNCOID &&
-			wfunc->winfnoid != VW_MAX_DATE_FUNCOID)
+			wfunc->winfnoid != VW_MAX_DATE_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_FLOAT4_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_FLOAT8_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_FLOAT4_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_FLOAT8_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -1846,9 +1854,52 @@ vwin_wedge_key(VectorWindowFuncState *f, Datum d)
 			return DatumGetInt64(d);
 		case VW_MIN_INT4_FUNCOID:
 		case VW_MAX_INT4_FUNCOID:
+		case VW_MIN_DATE_FUNCOID:
+		case VW_MAX_DATE_FUNCOID:
+			/* date is a by-value int32 day count: signed compare */
 			return DatumGetInt32(d);
 		default:
 			return DatumGetInt16(d);
+	}
+}
+
+/*
+ * Three-way compare of two wedge entries following the type's ordering.
+ * Floats follow float8_cmp_internal: NaN sorts greatest and minus zero
+ * equals plus zero, matching the float smaller/larger transition
+ * functions; the caller pops the back on a tie, so the newest of two
+ * equal values survives exactly as the row executor's chain does.
+ */
+static inline int
+vwin_wedge_cmp(VectorWindowFuncState *f, Datum a, Datum b)
+{
+	switch (f->winfnoid)
+	{
+		case VW_MIN_FLOAT4_FUNCOID:
+		case VW_MAX_FLOAT4_FUNCOID:
+		case VW_MIN_FLOAT8_FUNCOID:
+		case VW_MAX_FLOAT8_FUNCOID:
+			{
+				float8		fa = (f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+								  f->winfnoid == VW_MAX_FLOAT4_FUNCOID) ?
+					(float8) DatumGetFloat4(a) : DatumGetFloat8(a);
+				float8		fb = (f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+								  f->winfnoid == VW_MAX_FLOAT4_FUNCOID) ?
+					(float8) DatumGetFloat4(b) : DatumGetFloat8(b);
+
+				if (isnan(fa))
+					return isnan(fb) ? 0 : 1;
+				if (isnan(fb))
+					return -1;
+				return (fa > fb) - (fa < fb);
+			}
+		default:
+		{
+			int64		ka = vwin_wedge_key(f, a);
+			int64		kb = vwin_wedge_key(f, b);
+
+			return (ka > kb) - (ka < kb);
+		}
 	}
 }
 
@@ -1865,13 +1916,12 @@ vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
 {
 	bool		is_min = f->winfnoid == VW_MIN_INT8_FUNCOID ||
 		f->winfnoid == VW_MIN_INT4_FUNCOID ||
-		f->winfnoid == VW_MIN_INT2_FUNCOID;
+		f->winfnoid == VW_MIN_INT2_FUNCOID ||
+		f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+		f->winfnoid == VW_MIN_FLOAT8_FUNCOID;
 	bool		isnull;
 	Datum		value;
-	int64		new_key;
-
 	value = VectorExprGetValue(f->argexprs[0], row, &isnull);
-	new_key = isnull ? (Datum) 0 : vwin_wedge_key(f, value);
 
 	if (f->w_vals == NULL)
 	{
@@ -1895,9 +1945,9 @@ vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
 		while (f->w_count > 0)
 		{
 			int			back = (f->w_head + f->w_count - 1) % state->frame_k;
-			int64		back_key = vwin_wedge_key(f, f->w_vals[back]);
+			int			cmp = vwin_wedge_cmp(f, f->w_vals[back], value);
 
-			if (is_min ? back_key >= new_key : back_key <= new_key)
+			if (is_min ? cmp >= 0 : cmp <= 0)
 				f->w_count--;
 			else
 				break;
@@ -2401,7 +2451,11 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 						 wfunc->winfnoid == VW_MAX_INT4_FUNCOID ||
 						 wfunc->winfnoid == VW_MAX_INT2_FUNCOID ||
 						 wfunc->winfnoid == VW_MIN_DATE_FUNCOID ||
-						 wfunc->winfnoid == VW_MAX_DATE_FUNCOID);
+						 wfunc->winfnoid == VW_MAX_DATE_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_FLOAT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_FLOAT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_FLOAT8_FUNCOID);
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;

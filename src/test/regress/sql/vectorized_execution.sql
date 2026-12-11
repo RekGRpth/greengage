@@ -2699,6 +2699,22 @@ SELECT g, o, d, min(d) over wf, max(d) over wf
 FROM vector_window_dt window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_dt;
+-- float min/max compare per float8_cmp_internal: NaN sorts greatest,
+-- minus zero equals plus zero, and a tie pops the back so the newest
+-- value survives exactly as the row executor's chain does
+DROP TABLE IF EXISTS vector_window_f;
+CREATE TABLE vector_window_f (g int, o int, v float8) DISTRIBUTED BY (g);
+INSERT INTO vector_window_f VALUES
+ (1, 1, 5.5), (1, 2, -3.25), (1, 3, NULL), (1, 4, 'NaN'),
+ (1, 5, -8.75), (1, 6, 0.0),
+ (2, 1, 0.0), (2, 2, -0.0), (2, 3, -9.5);
+SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+DROP TABLE vector_window_f;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the
