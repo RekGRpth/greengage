@@ -46,8 +46,9 @@
  * AOCS blocks are immutable once written: a decoded block can be reused
  * by every scan of the same relation within one transaction.  Segment
  * compaction rewrites files under an exclusive lock and never runs
- * concurrently with scans, so transaction scope is safe.  An xact
- * callback drops the cache wholesale, which bounds its memory.
+ * concurrently with scans.  The cache is dropped at the end of the
+ * query (a resource-owner release), which bounds its memory and keeps
+ * it consistent with the per-query resource limits.
  *
  * Eviction is LRU over unpinned entries.  A datum stream pins the block
  * it currently reads, so a buffer referenced by the in-progress batch
@@ -74,7 +75,7 @@ static MemoryContext aocs_dec_ccxt = NULL;
 static HTAB	   *aocs_dec_htab = NULL;
 static dlist_head aocs_dec_lru = DLIST_STATIC_INIT(aocs_dec_lru);
 static int64	aocs_dec_bytes = 0;
-static bool		aocs_dec_xact_cb_set = false;
+static bool		aocs_dec_resowner_cb_set = false;
 
 /* decoded AOCS block cache size in kB; 0 disables the cache */
 int			gp_aocs_dec_cache_size_kb = 0;
@@ -84,7 +85,8 @@ extern int	gp_vectorized_execution;
  * The cache pays off only for batched (vectorized) scans: the row
  * executor is bound by per-row work, so decoding is not its bottleneck.
  * The cache stays inert unless the vectorized execution is enabled,
- * whatever the cache size says.
+ * whatever the cache size says -- and it is dropped at the query end,
+ * so it never shadows the per-query resource limits.
  */
 bool
 aocs_dec_cache_active(void)
@@ -117,8 +119,16 @@ aocs_dec_reset(void)
 }
 
 static void
-aocs_dec_xact_cb(XactEvent event, void *arg)
+aocs_dec_resowner_cb(ResourceReleasePhase phase, bool isCommit,
+					 bool isTopLevel, void *arg)
 {
+	/*
+	 * Reset on any release: the transaction end, a subtransaction end,
+	 * or a portal close.  The reset is correctness-neutral (the blocks
+	 * are immutable); it bounds the cache to the query that paid for
+	 * the decoding, keeping the memory honest with the per-query
+	 * resource limits.
+	 */
 	aocs_dec_reset();
 }
 
@@ -137,10 +147,10 @@ aocs_dec_ensure(void)
 	info.entrysize = sizeof(AocsDecCacheEntry);
 	aocs_dec_htab = hash_create("aocs decoded blocks", 256, &info,
 								HASH_ELEM | HASH_BLOBS);
-	if (!aocs_dec_xact_cb_set)
+	if (!aocs_dec_resowner_cb_set)
 	{
-		RegisterXactCallback(aocs_dec_xact_cb, NULL);
-		aocs_dec_xact_cb_set = true;
+		RegisterResourceReleaseCallback(aocs_dec_resowner_cb, NULL);
+		aocs_dec_resowner_cb_set = true;
 	}
 }
 

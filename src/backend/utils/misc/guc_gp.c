@@ -3258,7 +3258,7 @@ struct config_int ConfigureNamesInt_gp[] =
 	{
 		{"gp_aocs_dec_cache_size", PGC_USERSET, RESOURCES_MEM,
 			gettext_noop("Sets the decoded AOCS block cache size."),
-			gettext_noop("Decoded column blocks are cached for the lifetime of the transaction and reused by repeated scans of the same relation.  Zero disables the cache."),
+			gettext_noop("Decoded column blocks are cached until the end of the query and reused by repeated scans of the same relation within it.  Zero disables the cache."),
 			GUC_UNIT_KB | GUC_NOT_IN_SAMPLE
 		},
 		&gp_aocs_dec_cache_size_kb,
