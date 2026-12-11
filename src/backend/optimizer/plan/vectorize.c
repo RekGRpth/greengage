@@ -1233,9 +1233,38 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 					why = "the chain join multiplies the batched rows beyond "
 						  "gp_vectorized_chain_max_growth";
 			}
+			else if (IsA(probe, CustomScan))
+			{
+				/*
+				 * A region captured on this walk below the chain: the
+				 * executor consumes it as a batch handout when it can
+				 * hand out batches, or as a row leaf otherwise.
+				 */
+			}
 			else
-				why = psprintf("the probe side is a %s, not a simple scan or a motion",
-							   plan_node_name(probe));
+			{
+				/*
+				 * Capture the probe subtree first: it may wrap its own
+				 * regions (an aggregate over a motion, a join chain of
+				 * its own), and a join over such a region runs batched
+				 * through the handout feed.  Re-walk the chain after;
+				 * what still does not bottom at a leaf keeps the row
+				 * executor, with whatever the capture wrapped below.
+				 */
+				outerPlan(node) = (Plan *)
+					vectorize_mutator((Node *) outerPlan(node), ctx);
+				probe = outerPlan(node);
+				while (why == NULL && IsA(probe, HashJoin))
+				{
+					why = VectorHashJoinPlanDeclineReason((HashJoin *) probe);
+					probe = outerPlan(probe);
+				}
+				if (why == NULL && !IsA(probe, SeqScan) &&
+					!IsA(probe, Motion) && !IsA(probe, CustomScan))
+					why = psprintf("the probe side is a %s, not a simple scan, a "
+								   "motion or a region",
+								   plan_node_name(probe));
+			}
 		}
 		if (why != NULL)
 		{
