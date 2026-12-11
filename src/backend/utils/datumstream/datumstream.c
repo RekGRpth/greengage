@@ -126,6 +126,37 @@ aocs_dec_ensure(void)
  * Fetch and pin the decoded block, or NULL on a miss.  The pin is held
  * until aocs_dec_release is called for the same entry.
  */
+static AocsDecCacheEntry *aocs_dec_fetch(const AocsDecCacheKey *key);
+static void	aocs_dec_release(AocsDecCacheEntry *e);
+static uint8 *aocs_dec_store(const AocsDecCacheKey *key, uint8 *buf,
+							 int32 len);
+
+void *
+aocs_dec_fetch_pin(RelFileNode rnode, int32 segno, int64 offset)
+{
+	AocsDecCacheKey key;
+
+	if (!gp_aocs_dec_cache_size_kb)
+		return NULL;
+	aocs_dec_ensure();
+	key.rnode = rnode;
+	key.segno = segno;
+	key.offset = offset;
+	return aocs_dec_fetch(&key);
+}
+
+uint8 *
+aocs_dec_entry_buf(void *entry)
+{
+	return ((AocsDecCacheEntry *) entry)->buf;
+}
+
+void
+aocs_dec_unpin(void *entry)
+{
+	aocs_dec_release((AocsDecCacheEntry *) entry);
+}
+
 static AocsDecCacheEntry *
 aocs_dec_fetch(const AocsDecCacheKey *key)
 {
@@ -154,6 +185,25 @@ aocs_dec_release(AocsDecCacheEntry *e)
  * when cached, or the caller's buffer unchanged when the capacity is
  * exhausted (the caller keeps the ownership in that case).
  */
+uint8 *
+aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
+					uint8 *buf, int32 len, void **entry_out)
+{
+	AocsDecCacheKey key;
+
+	key.rnode = rnode;
+	key.segno = segno;
+	key.offset = offset;
+	if (entry_out)
+	{
+		AocsDecCacheEntry *e = (AocsDecCacheEntry *)
+			hash_search(aocs_dec_htab, &key, HASH_FIND, NULL);
+
+		*entry_out = e;
+	}
+	return aocs_dec_store(&key, buf, len);
+}
+
 static uint8 *
 aocs_dec_store(const AocsDecCacheKey *key, uint8 *buf, int32 len)
 {

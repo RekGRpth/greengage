@@ -186,6 +186,20 @@ typedef struct DatumStreamRead
 
 }	DatumStreamRead;
 
+/* Decoded-block cache API (AOCS and row-oriented AO compressed scans). */
+extern void *
+aocs_dec_fetch_pin(RelFileNode rnode, int32 segno, int64 offset);
+
+extern uint8 *
+aocs_dec_entry_buf(void *entry);
+
+extern void
+aocs_dec_unpin(void *entry);
+
+extern uint8 *
+aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
+					uint8 *buf, int32 len, void **entry_out);
+
 /*
  * A structure contains the state when fetching rows
  * through datum stream.
