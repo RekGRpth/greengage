@@ -16,6 +16,7 @@
 #define DATUMSTREAM_H
 
 #include "catalog/pg_attribute.h"
+#include "storage/relfilenode.h"
 #include "utils/datumstreamblock.h"
 
 /*
@@ -166,6 +167,22 @@ typedef struct DatumStreamRead
 
 	/* AO Storage */
 	bool		need_close_file;
+
+	/*
+	 * Identity of the open segment file, for the decoded-block cache.
+	 * New fields are appended at the tail to keep the struct layout
+	 * backward-compatible.
+	 */
+	RelFileNode rnode;
+	int32		segno;
+
+	/*
+	 * When the current decoded block came from the decoded-block cache,
+	 * dec_cache_entry pins that cache entry (refcounted) and
+	 * dec_buf_cached is true; the entry lives until the partition ends.
+	 */
+	void	   *dec_cache_entry;
+	bool		dec_buf_cached;
 
 }	DatumStreamRead;
 
