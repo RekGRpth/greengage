@@ -30,6 +30,238 @@
 #include "cdb/cdbappendonlystorageread.h"
 #include "cdb/cdbappendonlystoragewrite.h"
 #include "utils/datumstream.h"
+#include "utils/memutils.h"
+#include "utils/hsearch.h"
+#include "access/xact.h"
+#include "miscadmin.h"
+#include "lib/ilist.h"
+#include "catalog/pg_am.h"
+#include "common/hashfn.h"
+#include "common/int.h"
+
+
+/* ----------
+ * Decoded-block cache for compressed AOCS datum streams.
+ *
+ * AOCS blocks are immutable once written: a decoded block can be reused
+ * by every scan of the same relation within one transaction.  Segment
+ * compaction rewrites files under an exclusive lock and never runs
+ * concurrently with scans, so transaction scope is safe.  An xact
+ * callback drops the cache wholesale, which bounds its memory.
+ *
+ * Eviction is LRU over unpinned entries.  A datum stream pins the block
+ * it currently reads, so a buffer referenced by the in-progress batch
+ * is never evicted.
+ * ----------
+ */
+typedef struct AocsDecCacheKey
+{
+	RelFileNode rnode;
+	int32		segno;
+	int64		offset;
+} AocsDecCacheKey;
+
+typedef struct AocsDecCacheEntry
+{
+	AocsDecCacheKey key;
+	uint8	   *buf;
+	int32		len;
+	int			refcount;
+	dlist_node	lru;
+} AocsDecCacheEntry;
+
+static MemoryContext aocs_dec_ccxt = NULL;
+static HTAB	   *aocs_dec_htab = NULL;
+static dlist_head aocs_dec_lru = DLIST_STATIC_INIT(aocs_dec_lru);
+static int64	aocs_dec_bytes = 0;
+static bool		aocs_dec_xact_cb_set = false;
+
+/* decoded AOCS block cache size in kB; 0 disables the cache */
+int			gp_aocs_dec_cache_size_kb = 0;
+extern int	gp_vectorized_execution;
+
+/*
+ * The cache pays off only for batched (vectorized) scans: the row
+ * executor is bound by per-row work, so decoding is not its bottleneck.
+ * The cache stays inert unless the vectorized execution is enabled,
+ * whatever the cache size says.
+ */
+bool
+aocs_dec_cache_active(void)
+{
+	return gp_aocs_dec_cache_size_kb > 0 &&
+		gp_vectorized_execution != GP_VECTORIZED_EXECUTION_OFF;
+}
+
+extern int		gp_aocs_dec_cache_size_kb;
+
+static void
+aocs_dec_reset(void)
+{
+	if (aocs_dec_ccxt)
+	{
+		MemoryContextDelete(aocs_dec_ccxt);
+		aocs_dec_ccxt = NULL;
+		aocs_dec_htab = NULL;
+		aocs_dec_bytes = 0;
+	}
+}
+
+static void
+aocs_dec_xact_cb(XactEvent event, void *arg)
+{
+	aocs_dec_reset();
+}
+
+static void
+aocs_dec_ensure(void)
+{
+	static HASHCTL info;
+
+	if (aocs_dec_ccxt)
+		return;
+	aocs_dec_ccxt = AllocSetContextCreate(TopTransactionContext,
+										  "aocs decoded block cache",
+										  ALLOCSET_DEFAULT_SIZES);
+	memset(&info, 0, sizeof(info));
+	info.keysize = sizeof(AocsDecCacheKey);
+	info.entrysize = sizeof(AocsDecCacheEntry);
+	aocs_dec_htab = hash_create("aocs decoded blocks", 256, &info,
+								HASH_ELEM | HASH_BLOBS);
+	if (!aocs_dec_xact_cb_set)
+	{
+		RegisterXactCallback(aocs_dec_xact_cb, NULL);
+		aocs_dec_xact_cb_set = true;
+	}
+}
+
+
+/*
+ * Fetch and pin the decoded block, or NULL on a miss.  The pin is held
+ * until aocs_dec_release is called for the same entry.
+ */
+static AocsDecCacheEntry *aocs_dec_fetch(const AocsDecCacheKey *key);
+static void	aocs_dec_release(AocsDecCacheEntry *e);
+static uint8 *aocs_dec_store(const AocsDecCacheKey *key, uint8 *buf,
+							 int32 len);
+
+static AocsDecCacheEntry *aocs_dec_fetch(const AocsDecCacheKey *key);
+static void	aocs_dec_release(AocsDecCacheEntry *e);
+
+void *
+aocs_dec_fetch_pin(RelFileNode rnode, int32 segno, int64 offset)
+{
+	AocsDecCacheKey key;
+
+	if (!aocs_dec_cache_active())
+		return NULL;
+	aocs_dec_ensure();
+	key.rnode = rnode;
+	key.segno = segno;
+	key.offset = offset;
+	return aocs_dec_fetch(&key);
+}
+
+uint8 *
+aocs_dec_entry_buf(void *entry)
+{
+	return ((AocsDecCacheEntry *) entry)->buf;
+}
+
+void
+aocs_dec_unpin(void *entry)
+{
+	aocs_dec_release((AocsDecCacheEntry *) entry);
+}
+
+static AocsDecCacheEntry *
+aocs_dec_fetch(const AocsDecCacheKey *key)
+{
+	AocsDecCacheEntry *e;
+
+	if (!aocs_dec_htab)
+		return NULL;
+	e = (AocsDecCacheEntry *) hash_search(aocs_dec_htab, key, HASH_FIND, NULL);
+	if (e)
+	{
+		e->refcount++;
+		dlist_move_head(&aocs_dec_lru, &e->lru);
+	}
+	return e;
+}
+
+static void
+aocs_dec_release(AocsDecCacheEntry *e)
+{
+	Assert(e != NULL && e->refcount > 0);
+	e->refcount--;
+}
+
+/*
+ * Store a decoded block.  Returns the stored copy (in the cache context)
+ * when cached, or the caller's buffer unchanged when the capacity is
+ * exhausted (the caller keeps the ownership in that case).
+ */
+uint8 *
+aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
+					uint8 *buf, int32 len, void **entry_out)
+{
+	AocsDecCacheKey key;
+
+	key.rnode = rnode;
+	key.segno = segno;
+	key.offset = offset;
+	if (entry_out)
+	{
+		AocsDecCacheEntry *e = (AocsDecCacheEntry *)
+			hash_search(aocs_dec_htab, &key, HASH_FIND, NULL);
+
+		*entry_out = e;
+	}
+	return aocs_dec_store(&key, buf, len);
+}
+
+static uint8 *
+aocs_dec_store(const AocsDecCacheKey *key, uint8 *buf, int32 len)
+{
+	AocsDecCacheEntry *e;
+	bool		found;
+
+	if (!gp_aocs_dec_cache_size_kb)
+		return buf;
+	aocs_dec_ensure();
+
+	/* evict LRU unpinned entries until the new block fits */
+	while (aocs_dec_bytes + len > (int64) gp_aocs_dec_cache_size_kb * 1024L)
+	{
+		dlist_node *lnode;
+		AocsDecCacheEntry *victim;
+
+		if (dlist_is_empty(&aocs_dec_lru))
+			return buf;			/* nothing evictable: do not cache */
+		lnode = dlist_tail_node(&aocs_dec_lru);
+		victim = dlist_container(AocsDecCacheEntry, lru, lnode);
+		if (victim->refcount > 0)
+			return buf;			/* everything pinned: do not cache */
+		dlist_delete(lnode);
+		aocs_dec_bytes -= victim->len;
+		hash_search(aocs_dec_htab, &victim->key, HASH_REMOVE, NULL);
+		pfree(victim->buf);
+		pfree(victim);
+	}
+
+	e = (AocsDecCacheEntry *) hash_search(aocs_dec_htab, key, HASH_ENTER,
+										  &found);
+	Assert(!found);
+	e->buf = MemoryContextAlloc(aocs_dec_ccxt, len);
+	memcpy(e->buf, buf, len);
+	e->len = len;
+	e->refcount = 1;
+	dlist_push_head(&aocs_dec_lru, &e->lru);
+	aocs_dec_bytes += len;
+	return e->buf;
+}
+extern int		gp_aocs_dec_cache_size_kb;
 #include "utils/guc.h"
 #include "catalog/pg_compression.h"
 #include "utils/faultinjector.h"
@@ -780,6 +1012,13 @@ destroy_datumstreamread(DatumStreamRead * ds)
 {
 	DatumStreamBlockRead_Finish(&ds->blockRead);
 
+	if (ds->dec_cache_entry)
+	{
+		aocs_dec_release((AocsDecCacheEntry *) ds->dec_cache_entry);
+		ds->dec_cache_entry = NULL;
+		ds->dec_buf_cached = false;
+	}
+
 	if (ds->large_object_buffer)
 	{
 		pfree(ds->large_object_buffer);
@@ -840,6 +1079,8 @@ datumstreamwrite_open_file(DatumStreamWrite *ds, char *fn, int64 eof, int64 eofU
 void
 datumstreamread_open_file(DatumStreamRead * ds, char *fn, int64 eof, int64 eofUncompressed, RelFileNode relFileNode, int32 segmentFileNum, int version)
 {
+	ds->rnode = relFileNode;
+	ds->segno = segmentFileNum;
 	ds->eof = eof;
 	ds->eofUncompress = eofUncompressed;
 
@@ -1191,32 +1432,59 @@ datumstreamread_block_content(DatumStreamRead * acc)
 
 		if (acc->getBlockInfo.isCompressed)
 		{
-			/* Compressed, need to decompress to our own buffer.  */
-			if (acc->large_object_buffer_size < acc->getBlockInfo.contentLen)
+			AocsDecCacheKey key;
+			AocsDecCacheEntry *hit = NULL;
+			uint8	   *stored;
+			uint8	   *fresh;
+
+			/* release the pin on the previous block first */
+			if (acc->dec_cache_entry)
 			{
-				MemoryContext oldCtxt;
-
-				oldCtxt = MemoryContextSwitchTo(acc->memctxt);
-
-				if (acc->large_object_buffer)
-				{
-					pfree(acc->large_object_buffer);
-					acc->large_object_buffer = NULL;
-
-					SIMPLE_FAULT_INJECTOR("malloc_failure");
-				}
-
-				acc->large_object_buffer_size = acc->getBlockInfo.contentLen;
-				acc->large_object_buffer = palloc(acc->getBlockInfo.contentLen);
-				MemoryContextSwitchTo(oldCtxt);
+				aocs_dec_release((AocsDecCacheEntry *) acc->dec_cache_entry);
+				acc->dec_cache_entry = NULL;
+				acc->dec_buf_cached = false;
 			}
+
+			key.rnode = acc->rnode;
+			key.segno = acc->segno;
+			key.offset = acc->blockFileOffset;
+
+			if (gp_aocs_dec_cache_size_kb > 0)
+				hit = aocs_dec_fetch(&key);
+
+			if (hit)
+			{
+				/* cache hit: skip the block read and the decompression */
+				acc->buffer_beginp = hit->buf;
+				acc->dec_cache_entry = hit;
+				acc->dec_buf_cached = true;
+				return;
+			}
+
+			fresh = palloc(acc->getBlockInfo.contentLen);
 
 			AppendOnlyStorageRead_Content(
 										  &acc->ao_read,
-										  (uint8 *) acc->large_object_buffer,
+										  fresh,
 										  acc->getBlockInfo.contentLen);
 
-			acc->buffer_beginp = acc->large_object_buffer;
+			stored = gp_aocs_dec_cache_size_kb > 0 ?
+				aocs_dec_store(&key, fresh, acc->getBlockInfo.contentLen) :
+				fresh;
+
+			acc->buffer_beginp = stored;
+			if (stored != fresh)
+			{
+				/* the cache owns the stored copy: pin it */
+				AocsDecCacheEntry *e = (AocsDecCacheEntry *)
+					hash_search(aocs_dec_htab, &key, HASH_FIND, NULL);
+
+				acc->dec_cache_entry = e;
+				acc->dec_buf_cached = true;
+				pfree(fresh);
+			}
+			else
+				acc->dec_buf_cached = false;
 		}
 		else
 		{

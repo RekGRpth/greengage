@@ -100,6 +100,7 @@ static int guc_array_compare(const void *a, const void *b);
 extern struct config_generic *find_option(const char *name, bool create_placeholders, int elevel);
 
 extern int listenerBacklog;
+extern int		gp_aocs_dec_cache_size_kb;
 
 /* GUC lists for gp_guc_list_init().  (List of struct config_generic) */
 List	   *gp_guc_list_for_explain;
@@ -560,6 +561,25 @@ static const struct config_enum_entry gp_postmaster_address_family_options[] = {
 };
 
 IndexCheckType gp_indexcheck_insert = INDEX_CHECK_NONE;
+
+static bool
+check_gp_aocs_dec_cache_size(int *newval, void **extra, GucSource source)
+{
+	/*
+	 * The cache pays off only under the vectorized execution; silently
+	 * clamp the size to zero while the vectorized execution is off (the
+	 * datum stream layer keeps the cache inert in that state anyway).
+	 */
+	if (*newval > 0 && gp_vectorized_execution == GP_VECTORIZED_EXECUTION_OFF)
+	{
+		ereport(NOTICE,
+				(errmsg("the decoded AOCS block cache requires the "
+						"vectorized execution: gp_aocs_dec_cache_size is "
+						"clamped to zero")));
+		*newval = 0;
+	}
+	return true;
+}
 
 struct config_bool ConfigureNamesBool_gp[] =
 {
@@ -3233,6 +3253,17 @@ struct config_int ConfigureNamesInt_gp[] =
 		128000, 1000, INT_MAX,
 #endif
 		gpvars_check_statement_mem, NULL, NULL
+	},
+
+	{
+		{"gp_aocs_dec_cache_size", PGC_USERSET, RESOURCES_MEM,
+			gettext_noop("Sets the decoded AOCS block cache size."),
+			gettext_noop("Decoded column blocks are cached for the lifetime of the transaction and reused by repeated scans of the same relation.  Zero disables the cache."),
+			GUC_UNIT_KB | GUC_NOT_IN_SAMPLE
+		},
+		&gp_aocs_dec_cache_size_kb,
+		0, 0, 2 * 1024 * 1024,
+		check_gp_aocs_dec_cache_size, NULL, NULL
 	},
 
 	{
