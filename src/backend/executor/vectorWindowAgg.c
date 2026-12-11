@@ -41,6 +41,7 @@
 #include "parser/parsetree.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/varlena.h"
 #include "utils/datum.h"
 #include "utils/expandeddatum.h"
 #include "utils/fmgroids.h"
@@ -85,6 +86,8 @@
 #define VW_MIN_FLOAT8_FUNCOID	2136
 #define VW_MAX_FLOAT4_FUNCOID	2119
 #define VW_MAX_FLOAT8_FUNCOID	2120
+#define VW_MIN_TEXT_FUNCOID		2145
+#define VW_MAX_TEXT_FUNCOID		2129
 #define VW_MIN_DATE_FUNCOID		2138
 #define VW_MAX_DATE_FUNCOID		2122
 
@@ -537,7 +540,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			wfunc->winfnoid != VW_MIN_FLOAT4_FUNCOID &&
 			wfunc->winfnoid != VW_MIN_FLOAT8_FUNCOID &&
 			wfunc->winfnoid != VW_MAX_FLOAT4_FUNCOID &&
-			wfunc->winfnoid != VW_MAX_FLOAT8_FUNCOID)
+			wfunc->winfnoid != VW_MAX_FLOAT8_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_TEXT_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_TEXT_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -1893,6 +1898,17 @@ vwin_wedge_cmp(VectorWindowFuncState *f, Datum a, Datum b)
 					return -1;
 				return (fa > fb) - (fa < fb);
 			}
+		case VW_MIN_TEXT_FUNCOID:
+		case VW_MAX_TEXT_FUNCOID:
+			{
+				int			c = varstr_cmp(VARDATA_ANY(DatumGetPointer(a)),
+										   VARSIZE_ANY_EXHDR(DatumGetPointer(a)),
+										   VARDATA_ANY(DatumGetPointer(b)),
+										   VARSIZE_ANY_EXHDR(DatumGetPointer(b)),
+										   f->inputcollation);
+
+				return (c > 0) - (c < 0);
+			}
 		default:
 		{
 			int64		ka = vwin_wedge_key(f, a);
@@ -1922,6 +1938,17 @@ vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
 	bool		isnull;
 	Datum		value;
 	value = VectorExprGetValue(f->argexprs[0], row, &isnull);
+	/* a by-reference argument is copied into key_context: the input
+	 * batch recycles while the wedge holds the entry until the
+	 * partition ends */
+	if (!isnull && (f->winfnoid == VW_MIN_TEXT_FUNCOID ||
+					f->winfnoid == VW_MAX_TEXT_FUNCOID))
+	{
+		MemoryContext ccxt = MemoryContextSwitchTo(state->key_context);
+
+		value = datumCopy(value, false, -1);
+		MemoryContextSwitchTo(ccxt);
+	}
 
 	if (f->w_vals == NULL)
 	{
@@ -2455,7 +2482,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 						 wfunc->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
 						 wfunc->winfnoid == VW_MIN_FLOAT8_FUNCOID ||
 						 wfunc->winfnoid == VW_MAX_FLOAT4_FUNCOID ||
-						 wfunc->winfnoid == VW_MAX_FLOAT8_FUNCOID);
+						 wfunc->winfnoid == VW_MAX_FLOAT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_TEXT_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_TEXT_FUNCOID);
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;

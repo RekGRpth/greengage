@@ -2715,6 +2715,22 @@ SELECT g, o, v, min(v) over wf, max(v) over wf
 FROM vector_window_f window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_f;
+-- text min/max compare through varstr_cmp under the query collation,
+-- and each wedge entry holds a copy in key_context: the input batch
+-- recycles while the entry lives until the partition ends
+DROP TABLE IF EXISTS vector_window_tx;
+CREATE TABLE vector_window_tx (g int, o int, t text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_tx VALUES
+ (1, 1, 'apple'), (1, 2, 'Banana'), (1, 3, NULL), (1, 4, 'cherry'),
+ (1, 5, 'Äpfel'),
+ (2, 1, 'zeta'), (2, 2, 'alpha'), (2, 3, 'zeta'), (2, 4, 'AA');
+SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+DROP TABLE vector_window_tx;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the
