@@ -2625,6 +2625,8 @@ FROM vector_window_off window w as (partition by g order by o),
      w2 as (partition by g order by o)
 ORDER BY g, o;
 -- a sliding ROWS frame (k PRECEDING .. CURRENT ROW) runs an exact int
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
 -- delay line: the sum adds the arriving row and retreats the one
 -- leaving the frame
 SELECT g, o, x,
@@ -2636,7 +2638,151 @@ SELECT g, o, x,
        sum(x) over wf
 FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
+-- count(*) counts every frame row including NULL arguments, count(x)
+-- and avg(x) skip them: the retreat mirrors each strict transition
+-- (the int average walks its {count, sum} state backwards)
+SELECT g, o, x,
+       count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x,
+       count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x, count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, x, count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_off;
+-- numeric sum/avg have no exact inverse: the fast int128 window folds
+-- by scale and a folded value cannot be un-subtracted, so the frame
+-- move rebuilds the transition state from the delay line (the row
+-- executor recalculates these frames the same way)
+DROP TABLE IF EXISTS vector_window_num;
+CREATE TABLE vector_window_num (g int, o int, v numeric(14,2)) DISTRIBUTED BY (g);
+INSERT INTO vector_window_num VALUES
+ (1, 1, 10.55), (1, 2, 20.10), (1, 3, NULL), (1, 4, 40.99),
+ (2, 1, 0.01), (2, 2, 999999999999.99), (2, 3, -0.03), (2, 4, 'NaN');
+SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row);
+DROP TABLE vector_window_num;
+-- min/max run a monotonic wedge of (value, rownum): the front answers
+-- the frame, the back pops while it would bury the arriving value, and
+-- a NULL row reads the front unchanged
+DROP TABLE IF EXISTS vector_window_mm;
+CREATE TABLE vector_window_mm (g int, o int, x4 int, x8 bigint, x2 smallint) DISTRIBUTED BY (g);
+INSERT INTO vector_window_mm VALUES
+ (1, 1, 5, 500000000000, 5), (1, 2, -3, -300000000000, -3),
+ (1, 3, NULL, NULL, NULL), (1, 4, 9, 900000000000, 9),
+ (1, 5, -8, -800000000000, -8), (1, 6, 7, 700000000000, 7),
+ (2, 1, 100, 100, 100), (2, 2, 50, 50, 50), (2, 3, 75, 75, 75);
+SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x8, min(x8) over wf, max(x8) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x2, min(x2) over wf, max(x2) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row);
+DROP TABLE vector_window_mm;
+-- date aggregates through the same wedge: the key is the signed int32
+-- day count, so dates before 2000 compare below later ones
+DROP TABLE IF EXISTS vector_window_dt;
+CREATE TABLE vector_window_dt (g int, o int, d date) DISTRIBUTED BY (g);
+INSERT INTO vector_window_dt VALUES
+ (1, 1, '2026-01-05'), (1, 2, '2025-06-30'), (1, 3, NULL),
+ (1, 4, '2027-12-31'), (1, 5, '2020-02-29'),
+ (2, 1, '1999-01-01'), (2, 2, '2100-06-15');
+SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row);
+DROP TABLE vector_window_dt;
+-- float min/max compare per float8_cmp_internal: NaN sorts greatest,
+-- minus zero equals plus zero, and a tie pops the back so the newest
+-- value survives exactly as the row executor's chain does
+DROP TABLE IF EXISTS vector_window_f;
+CREATE TABLE vector_window_f (g int, o int, v float8) DISTRIBUTED BY (g);
+INSERT INTO vector_window_f VALUES
+ (1, 1, 5.5), (1, 2, -3.25), (1, 3, NULL), (1, 4, 'NaN'),
+ (1, 5, -8.75), (1, 6, 0.0),
+ (2, 1, 0.0), (2, 2, -0.0), (2, 3, -9.5);
+SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row);
+DROP TABLE vector_window_f;
+-- a following offset completes a frame k2 rows ahead of its last row:
+-- the answer captures at that arrival, and the tail rows clamp at the
+-- partition end.  numeric has no exact inverse, so its rebuild runs
+-- per frame move
+DROP TABLE IF EXISTS vector_window_kf;
+CREATE TABLE vector_window_kf (g int, o int, x int, v numeric(14,2)) DISTRIBUTED BY (g);
+INSERT INTO vector_window_kf VALUES
+ (1, 1, 10, 10.55), (1, 2, 20, NULL), (1, 3, 30, 30.30),
+ (1, 4, -5, -5.55), (2, 1, 100, 100.01), (2, 2, NULL, 200.02),
+ (2, 3, 75, NULL), (2, 4, 50, 50.50);
+SELECT g, o, x, v,
+       sum(x) over wf, count(x) over wf, count(*) over wf,
+       avg(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following)
+ORDER BY g, o;
+SELECT g, o, x, v,
+       sum(x) over wf, count(*) over wf, avg(x) over wf,
+       min(x) over wf, max(x) over wf,
+       sum(v) over wf, avg(v) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 2 preceding and 1 following)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following);
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following);
+DROP TABLE vector_window_kf;
+-- text min/max compare through varstr_cmp under the query collation,
+-- and each wedge entry holds a copy in key_context: the input batch
+-- recycles while the entry lives until the partition ends
+DROP TABLE IF EXISTS vector_window_tx;
+CREATE TABLE vector_window_tx (g int, o int, t text) DISTRIBUTED BY (g);
+INSERT INTO vector_window_tx VALUES
+ (1, 1, 'apple'), (1, 2, 'Banana'), (1, 3, NULL), (1, 4, 'cherry'),
+ (1, 5, 'Äpfel'),
+ (2, 1, 'zeta'), (2, 2, 'alpha'), (2, 3, 'zeta'), (2, 4, 'AA');
+SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row);
+DROP TABLE vector_window_tx;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the

@@ -41,6 +41,7 @@
 #include "parser/parsetree.h"
 #include "utils/acl.h"
 #include "utils/builtins.h"
+#include "utils/varlena.h"
 #include "utils/datum.h"
 #include "utils/expandeddatum.h"
 #include "utils/fmgroids.h"
@@ -64,6 +65,31 @@
 #define VW_LEAD_FUNCOID_MAX		3111
 #define VW_FIRST_VALUE_FUNCOID	3112
 #define VW_LAST_VALUE_FUNCOID	3113
+/* exact-inverse sliding-frame aggregates */
+#define VW_SUM_INT2_FUNCOID		2107
+#define VW_SUM_INT4_FUNCOID		2108
+#define VW_SUM_INT8_FUNCOID		2109
+#define VW_AVG_INT8_FUNCOID		2100
+#define VW_AVG_INT4_FUNCOID		2101
+#define VW_AVG_INT2_FUNCOID		2102
+#define VW_COUNT_ANY_FUNCOID	2147
+#define VW_COUNT_STAR_FUNCOID	2803
+#define VW_AVG_NUMERIC_FUNCOID	2103
+#define VW_SUM_NUMERIC_FUNCOID	2114
+#define VW_MIN_INT8_FUNCOID		2131
+#define VW_MIN_INT4_FUNCOID		2132
+#define VW_MIN_INT2_FUNCOID		2133
+#define VW_MAX_INT8_FUNCOID		2115
+#define VW_MAX_INT4_FUNCOID		2116
+#define VW_MAX_INT2_FUNCOID		2117
+#define VW_MIN_FLOAT4_FUNCOID	2135
+#define VW_MIN_FLOAT8_FUNCOID	2136
+#define VW_MAX_FLOAT4_FUNCOID	2119
+#define VW_MAX_FLOAT8_FUNCOID	2120
+#define VW_MIN_TEXT_FUNCOID		2145
+#define VW_MAX_TEXT_FUNCOID		2129
+#define VW_MIN_DATE_FUNCOID		2138
+#define VW_MAX_DATE_FUNCOID		2122
 
 /* the widest lag distance the delay line accepts at plan time */
 #define VW_LAG_MAX_OFFSET		1000000
@@ -102,6 +128,16 @@ typedef struct VectorWindowFuncState
 	bool	   *sl_nulls;
 	int			sl_head;
 	int			sl_count;
+	/* sliding ROWS-frame min/max: monotonic wedge of (value, seq) */
+	bool		wedge;
+	Datum	   *w_vals;
+	int64	   *w_seqs;
+	int			w_head;
+	int			w_count;
+	/* sliding frame with a following offset: per-row answer captures */
+	Datum	   *cap_vals;
+	bool	   *cap_nulls;
+	int			cap_cap;
 	bool	   *lead_captured;	/* lead: per arrived row, the arg was
 									 * captured (bitmap, q_context) */
 	Datum	   *lead_args;		/* lead: captured args, one per arrived
@@ -210,6 +246,7 @@ typedef struct VectorWindowAggState
 	int64		q_arrived;		/* rows consumed this partition */
 	int			lead_delay;		/* max lead offset; 0 = no lead function */
 	int			frame_k;		/* sliding ROWS frame depth, 0 = not sliding */
+	int			frame_delay;	/* following offset: rows a frame waits for */
 	int64		pend_first_rownum;	/* group context frozen at close */
 	int64		pend_rowbase;		/* pend_first_rownum advanced past the
 								 * rows a partial flush already emitted,
@@ -331,10 +368,12 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 
 	if ((mode_bits == FRAMEOPTION_ROWS) &&
 		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
-		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 &&
+		((node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 ?
+		 node->endOffset == NULL :
+		 ((node->frameOptions & FRAMEOPTION_END_OFFSET) != 0 &&
+		  node->endOffset != NULL && IsA(node->endOffset, Const))) &&
 		(node->frameOptions & FRAMEOPTION_EXCLUSION) == 0 &&
 		(node->frameOptions & FRAMEOPTION_END_UNBOUNDED_FOLLOWING) == 0 &&
-		(node->frameOptions & FRAMEOPTION_END_OFFSET) == 0 &&
 		node->startOffset != NULL && IsA(node->startOffset, Const))
 	{
 		frame_start = castNode(Const, node->startOffset);
@@ -342,6 +381,16 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			!frame_start->constisnull &&
 			DatumGetInt32(frame_start->constvalue) >= 1 &&
 			DatumGetInt32(frame_start->constvalue) <= VW_LAG_MAX_OFFSET;
+		if (sliding_rows &&
+			(node->frameOptions & FRAMEOPTION_END_OFFSET) != 0)
+		{
+			Const	   *frame_end = castNode(Const, node->endOffset);
+
+			if (frame_end->consttype != INT4OID || frame_end->constisnull ||
+				DatumGetInt32(frame_end->constvalue) < 1 ||
+				DatumGetInt32(frame_end->constvalue) > VW_LAG_MAX_OFFSET)
+				sliding_rows = false;
+		}
 	}
 
 	if (node->plan.qual != NIL)
@@ -355,7 +404,9 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			"CURRENT ROW";
 	if (node->ordNumCols < 1)
 		return "the window has no ORDER BY";
-	if (node->startOffset != NULL || node->endOffset != NULL)
+	/* the accepted sliding frame carries its offsets by design */
+	if (!sliding_rows &&
+		(node->startOffset != NULL || node->endOffset != NULL))
 		return "the window frame carries offset bounds";
 	/*
 	 * The streaming driver reads its leaf through the sort two levels
@@ -487,7 +538,30 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 				"plain aggregate";
 		}
 		if (sliding_rows &&
-			(wfunc->winfnoid < 2107 || wfunc->winfnoid > 2109))
+			wfunc->winfnoid != VW_SUM_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_COUNT_ANY_FUNCOID &&
+			wfunc->winfnoid != VW_COUNT_STAR_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_NUMERIC_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_NUMERIC_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_DATE_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_DATE_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_FLOAT4_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_FLOAT8_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_FLOAT4_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_FLOAT8_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_TEXT_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_TEXT_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -977,28 +1051,117 @@ vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
 }
 
 /*
- * Remove the row leaving a sliding ROWS frame from an exact int sum:
- * int8 transValue, straight subtraction.  NULL rows never advanced the
- * state, so a NULL exit is a no-op.
+ * numeric sum/avg carry no exact inverse: the fast int128 window folds
+ * by scale, and a folded value cannot be un-subtracted (the maxScale
+ * bookkeeping makes the output dscale ambiguous).  Rebuild the
+ * transition state from the delay line instead -- the row executor
+ * recalculates these frames the same way, because numeric carries no
+ * inverse transition function.
+ */
+static void
+vwin_numeric_rebuild(VectorWindowAggState *state, VectorWindowFuncState *f)
+{
+	NumericAggState *old = (NumericAggState *) DatumGetPointer(f->transValue);
+	NumericAggState *aggstate;
+	MemoryContext agg_context = old->agg_context;
+	MemoryContext old_context;
+	int			i;
+
+	old_context = MemoryContextSwitchTo(agg_context);
+
+	aggstate = makeNumericAggStateCurrentContext(false);
+	for (i = 0; i < f->sl_count - 1; i++)
+	{
+		int			slot = (f->sl_head + 1 + i) % state->frame_k;
+		int64		mant;
+		int			scale;
+		int			dscale;
+		Datum		value = f->sl_vals[slot];
+
+		if (f->sl_nulls[slot])
+			continue;
+		if (numeric_decode_fast_datum(value, &mant, &scale, &dscale))
+		{
+			if (!numeric_agg_fast_window_add(aggstate, mant, scale, dscale))
+				do_numeric_accum_fast(aggstate, mant, scale, dscale);
+		}
+		else
+			do_numeric_accum_datum(aggstate, value);
+	}
+
+	if (old->sumX.pos_digits)
+		pfree(old->sumX.pos_digits);
+	if (old->sumX.neg_digits)
+		pfree(old->sumX.neg_digits);
+	if (old->sumX2.pos_digits)
+		pfree(old->sumX2.pos_digits);
+	if (old->sumX2.neg_digits)
+		pfree(old->sumX2.neg_digits);
+	pfree(old);
+
+	f->transValue = PointerGetDatum(aggstate);
+	f->transValueIsNull = false;
+	MemoryContextSwitchTo(old_context);
+}
+
+/*
+ * Remove the row leaving a sliding ROWS frame from an aggregate whose
+ * transition has an exact inverse: sum(int2/4/8) subtracts the value
+ * from the int64 state, count(*) drops one per row (NULL rows count),
+ * count(any) drops one per non-NULL row, and avg(int2/4/8) walks the
+ * Int8TransTypeData {count, sum} state backwards.  numeric sum/avg has
+ * no inverse and rebuilds from the delay line instead.  NULL rows
+ * never advanced a strict transition, so a NULL exit is otherwise a
+ * no-op.
  */
 static void
 vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
 			 Datum value, bool isnull)
 {
+	Int8TransTypeData *trans;
 	int64		v;
+
+	/* count(*) carries no argument and counts every row */
+	if (f->winfnoid == VW_COUNT_STAR_FUNCOID)
+	{
+		v = DatumGetInt64(f->transValue);
+		f->transValue = Int64GetDatum(v - 1);
+		return;
+	}
 
 	if (isnull || f->transValueIsNull)
 		return;
-	v = DatumGetInt64(f->transValue);
+
 	switch (f->winfnoid)
 	{
-		case 2107:
-		case 2108:
-		case 2109:
+		case VW_SUM_INT2_FUNCOID:
+		case VW_SUM_INT4_FUNCOID:
+		case VW_SUM_INT8_FUNCOID:
+			v = DatumGetInt64(f->transValue);
 			f->transValue = Int64GetDatum(v - DatumGetInt64(value));
 			break;
+		case VW_COUNT_ANY_FUNCOID:
+			v = DatumGetInt64(f->transValue);
+			f->transValue = Int64GetDatum(v - 1);
+			break;
+		case VW_AVG_INT8_FUNCOID:
+		case VW_AVG_INT4_FUNCOID:
+		case VW_AVG_INT2_FUNCOID:
+			trans = (Int8TransTypeData *) DatumGetPointer(f->transValue);
+			trans->count--;
+			if (f->winfnoid == VW_AVG_INT8_FUNCOID)
+				trans->sum -= DatumGetInt64(value);
+			else if (f->winfnoid == VW_AVG_INT4_FUNCOID)
+				trans->sum -= (int64) DatumGetInt32(value);
+			else
+				trans->sum -= (int64) DatumGetInt16(value);
+			break;
+		case VW_AVG_NUMERIC_FUNCOID:
+		case VW_SUM_NUMERIC_FUNCOID:
+			vwin_numeric_rebuild(state, f);
+			break;
 		default:
-			/* unreachable: the plan gate whitelists sum(int) only */
+			/* unreachable: the plan gate whitelists these only */
 			break;
 	}
 }
@@ -1241,6 +1404,10 @@ vwin_begin_partition(VectorWindowAggState *state)
 			f->sl_nulls = NULL;
 			f->sl_head = 0;
 			f->sl_count = 0;
+			f->w_vals = NULL;
+			f->w_seqs = NULL;
+			f->w_head = 0;
+			f->w_count = 0;
 			f->lead_args = NULL;
 			f->lead_argnulls = NULL;
 			f->lead_cap = 0;
@@ -1258,6 +1425,25 @@ vwin_begin_partition(VectorWindowAggState *state)
 		f->transValueIsNull = f->initValueIsNull;
 		f->transValueCount = 0;
 		f->result_isnull = true;
+		if (f->sliding)
+		{
+			/*
+			 * The delay line and the wedge live in key_context, reset
+			 * below: drop the stale pointers so the lazy allocators
+			 * rebuild them for the new partition.
+			 */
+			f->sl_vals = NULL;
+			f->sl_nulls = NULL;
+			f->sl_head = 0;
+			f->sl_count = 0;
+			f->w_vals = NULL;
+			f->w_seqs = NULL;
+			f->w_head = 0;
+			f->w_count = 0;
+			f->cap_vals = NULL;
+			f->cap_nulls = NULL;
+			f->cap_cap = 0;
+		}
 	}
 	state->rownum = 0;
 	state->peer_first_rownum = 0;
@@ -1460,7 +1646,9 @@ vwin_q_append_stage(VectorWindowAggState *state)
 		VectorWindowFuncState *f = state->col_func[col] >= 0 ?
 			&state->funcs[state->col_func[col]] : NULL;
 
-		if (f != NULL && f->kind == VW_LEAD)
+		if (f != NULL && (f->kind == VW_LEAD ||
+						  (f->kind == VW_AGG && f->sliding &&
+						   state->frame_delay > 0)))
 			continue;
 		/*
 		 * Copy by-reference values into q_context: the stage's datums
@@ -1495,6 +1683,55 @@ vwin_lead_capture(VectorWindowAggState *state, VectorBatch *input, int row)
 		Datum		arg;
 		bool		argnull;
 
+		if (f->kind == VW_AGG)
+		{
+			/*
+			 * A sliding aggregate with a following offset captures its
+			 * finalized answer at each arrival: the transition state
+			 * covers exactly this row's frame once the row advanced.
+			 */
+			if (!(f->sliding && state->frame_delay > 0))
+				continue;
+			if (f->cap_vals == NULL)
+			{
+				f->cap_vals = MemoryContextAlloc(state->q_context,
+												 sizeof(Datum) * 1024);
+				f->cap_nulls = MemoryContextAlloc(state->q_context,
+												  sizeof(bool) * 1024);
+				f->cap_cap = 1024;
+			}
+			else if (i >= f->cap_cap)
+			{
+				while (i >= f->cap_cap)
+					f->cap_cap *= 2;
+				f->cap_vals = repalloc(f->cap_vals,
+									   sizeof(Datum) * f->cap_cap);
+				f->cap_nulls = repalloc(f->cap_nulls,
+										sizeof(bool) * f->cap_cap);
+			}
+			if (OidIsValid(f->finalfn.fn_oid))
+			{
+				LOCAL_FCINFO(ffinfo, 1);
+				Datum		res;
+
+				InitFunctionCallInfoData(*ffinfo, &f->finalfn, 1,
+										 f->inputcollation,
+										 (void *) state->wstate, NULL);
+				ffinfo->args[0].value = f->transValue;
+				ffinfo->args[0].isnull = f->transValueIsNull;
+				res = FunctionCallInvoke(ffinfo);
+				f->cap_nulls[i] = ffinfo->isnull;
+				f->cap_vals[i] = !ffinfo->isnull ?
+					datumCopy(res, f->resulttypeByVal,
+							  f->resulttypeLen) : (Datum) 0;
+			}
+			else
+			{
+				f->cap_vals[i] = f->transValue;
+				f->cap_nulls[i] = f->transValueIsNull;
+			}
+			continue;
+		}
 		if (f->kind != VW_LEAD)
 			continue;
 		if (f->lead_args == NULL)
@@ -1559,6 +1796,20 @@ vwin_q_emit_row(VectorWindowAggState *state, int outr)
 				value = f->default_val;
 				isnull = f->default_null;
 			}
+		}
+		else if (f != NULL && f->kind == VW_AGG && f->sliding &&
+				 state->frame_delay > 0)
+		{
+			/*
+			 * The frame of a tail row clamps at the partition end: its
+			 * answer is the last capture.
+			 */
+			int64		idx = i + state->frame_delay;
+
+			if (idx > state->q_arrived - 1)
+				idx = state->q_arrived - 1;
+			value = f->cap_vals[idx];
+			isnull = f->cap_nulls[idx];
 		}
 		else
 		{
@@ -1686,6 +1937,155 @@ vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 }
 
 /*
+ * The sliding-frame min/max wedge keys on the plain int64 image of the
+ * argument, whatever the argument's width.
+ */
+static inline int64
+vwin_wedge_key(VectorWindowFuncState *f, Datum d)
+{
+	switch (f->winfnoid)
+	{
+		case VW_MIN_INT8_FUNCOID:
+		case VW_MAX_INT8_FUNCOID:
+			return DatumGetInt64(d);
+		case VW_MIN_INT4_FUNCOID:
+		case VW_MAX_INT4_FUNCOID:
+		case VW_MIN_DATE_FUNCOID:
+		case VW_MAX_DATE_FUNCOID:
+			/* date is a by-value int32 day count: signed compare */
+			return DatumGetInt32(d);
+		default:
+			return DatumGetInt16(d);
+	}
+}
+
+/*
+ * Three-way compare of two wedge entries following the type's ordering.
+ * Floats follow float8_cmp_internal: NaN sorts greatest and minus zero
+ * equals plus zero, matching the float smaller/larger transition
+ * functions; the caller pops the back on a tie, so the newest of two
+ * equal values survives exactly as the row executor's chain does.
+ */
+static inline int
+vwin_wedge_cmp(VectorWindowFuncState *f, Datum a, Datum b)
+{
+	switch (f->winfnoid)
+	{
+		case VW_MIN_FLOAT4_FUNCOID:
+		case VW_MAX_FLOAT4_FUNCOID:
+		case VW_MIN_FLOAT8_FUNCOID:
+		case VW_MAX_FLOAT8_FUNCOID:
+			{
+				float8		fa = (f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+								  f->winfnoid == VW_MAX_FLOAT4_FUNCOID) ?
+					(float8) DatumGetFloat4(a) : DatumGetFloat8(a);
+				float8		fb = (f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+								  f->winfnoid == VW_MAX_FLOAT4_FUNCOID) ?
+					(float8) DatumGetFloat4(b) : DatumGetFloat8(b);
+
+				if (isnan(fa))
+					return isnan(fb) ? 0 : 1;
+				if (isnan(fb))
+					return -1;
+				return (fa > fb) - (fa < fb);
+			}
+		case VW_MIN_TEXT_FUNCOID:
+		case VW_MAX_TEXT_FUNCOID:
+			{
+				int			c = varstr_cmp(VARDATA_ANY(DatumGetPointer(a)),
+										   VARSIZE_ANY_EXHDR(DatumGetPointer(a)),
+										   VARDATA_ANY(DatumGetPointer(b)),
+										   VARSIZE_ANY_EXHDR(DatumGetPointer(b)),
+										   f->inputcollation);
+
+				return (c > 0) - (c < 0);
+			}
+		default:
+		{
+			int64		ka = vwin_wedge_key(f, a);
+			int64		kb = vwin_wedge_key(f, b);
+
+			return (ka > kb) - (ka < kb);
+		}
+	}
+}
+
+/*
+ * Advance a sliding ROWS-frame min/max one row.  The wedge is a
+ * monotonic deque of (value, rownum): the front holds the frame's
+ * answer, the back pops while it would bury the arriving value, and
+ * the front pops when its row leaves the frame.  NULL rows skip both
+ * ends and read the current front unchanged.
+ */
+static void
+vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
+				VectorBatch *input, int row)
+{
+	bool		is_min = f->winfnoid == VW_MIN_INT8_FUNCOID ||
+		f->winfnoid == VW_MIN_INT4_FUNCOID ||
+		f->winfnoid == VW_MIN_INT2_FUNCOID ||
+		f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+		f->winfnoid == VW_MIN_FLOAT8_FUNCOID;
+	bool		isnull;
+	Datum		value;
+	value = VectorExprGetValue(f->argexprs[0], row, &isnull);
+	/* a by-reference argument is copied into key_context: the input
+	 * batch recycles while the wedge holds the entry until the
+	 * partition ends */
+	if (!isnull && (f->winfnoid == VW_MIN_TEXT_FUNCOID ||
+					f->winfnoid == VW_MAX_TEXT_FUNCOID))
+	{
+		MemoryContext ccxt = MemoryContextSwitchTo(state->key_context);
+
+		value = datumCopy(value, false, -1);
+		MemoryContextSwitchTo(ccxt);
+	}
+
+	if (f->w_vals == NULL)
+	{
+		f->w_vals = MemoryContextAlloc(state->key_context,
+									   sizeof(Datum) * state->frame_k);
+		f->w_seqs = MemoryContextAlloc(state->key_context,
+									   sizeof(int64) * state->frame_k);
+	}
+
+	/* the row leaving the frame drops the front when it is that row */
+	if (state->rownum > state->frame_k && f->w_count > 0 &&
+		f->w_seqs[f->w_head] == state->rownum - state->frame_k)
+	{
+		f->w_head = (f->w_head + 1) % state->frame_k;
+		f->w_count--;
+	}
+
+	if (!isnull)
+	{
+		/* pop the buried backs: a worse-or-equal tail can never win */
+		while (f->w_count > 0)
+		{
+			int			back = (f->w_head + f->w_count - 1) % state->frame_k;
+			int			cmp = vwin_wedge_cmp(f, f->w_vals[back], value);
+
+			if (is_min ? cmp >= 0 : cmp <= 0)
+				f->w_count--;
+			else
+				break;
+		}
+
+		f->w_vals[(f->w_head + f->w_count) % state->frame_k] = value;
+		f->w_seqs[(f->w_head + f->w_count) % state->frame_k] = state->rownum;
+		f->w_count++;
+	}
+
+	if (f->w_count > 0)
+	{
+		f->transValue = f->w_vals[f->w_head];
+		f->transValueIsNull = false;
+	}
+	else
+		f->transValueIsNull = true;
+}
+
+/*
  * Consume the next selected row of the input batch.  Returns false
  * without consuming when the row opens a new peer group while the
  * closed group's rows still wait in pending: the caller drains pending
@@ -1763,6 +2163,12 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 
 		if (f->kind != VW_AGG)
 			continue;
+		if (f->wedge)
+		{
+			/* the wedge drives the whole frame: no transfn call */
+			vwin_wedge_step(state, f, input, row);
+			continue;
+		}
 		if (f->sliding && state->rownum > state->frame_k)
 		{
 			/*
@@ -1777,8 +2183,8 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 		vwin_advance(state, f, row);
 		if (f->sliding)
 		{
-			Datum		arg;
-			bool		argnull;
+			Datum		arg = (Datum) 0;
+			bool		argnull = false;
 
 			if (f->sl_vals == NULL)
 			{
@@ -1787,7 +2193,10 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 				f->sl_nulls = MemoryContextAlloc(state->key_context,
 												 sizeof(bool) * state->frame_k);
 			}
-			arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+			/* count(*) carries no argument; its retreat ignores the
+			 * value and counts the row anyway */
+			if (f->numArguments > 0)
+				arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
 			f->sl_vals[f->sl_head] = arg;
 			f->sl_nulls[f->sl_head] = argnull;
 			f->sl_head = (f->sl_head + 1) % state->frame_k;
@@ -1974,6 +2383,18 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
 		node->startOffset != NULL && IsA(node->startOffset, Const) ?
 		DatumGetInt32(castNode(Const, node->startOffset)->constvalue) : 0;
+	state->frame_delay = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
+		(node->frameOptions & FRAMEOPTION_END_OFFSET) != 0 &&
+		node->endOffset != NULL && IsA(node->endOffset, Const) ?
+		DatumGetInt32(castNode(Const, node->endOffset)->constvalue) : 0;
+	if (state->frame_k > 0)
+	{
+		/*
+		 * The delay line spans the whole frame: k1 preceding through k2
+		 * following holds k1 + k2 + 1 rows.
+		 */
+		state->frame_k += state->frame_delay + 1;
+	}
 
 	state->col_func = palloc(sizeof(int) * state->ncols);
 	state->pend_store = palloc0(sizeof(bool) * state->ncols);
@@ -2152,6 +2573,21 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 					f->winfnoid = wfunc->winfnoid;
 					vwin_init_peragg(f, wfunc);
 					f->sliding = state->frame_k > 0;
+					f->wedge = f->sliding &&
+						(wfunc->winfnoid == VW_MIN_INT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_INT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_INT2_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT2_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_DATE_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_DATE_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_FLOAT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_FLOAT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_FLOAT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_TEXT_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_TEXT_FUNCOID);
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;
@@ -2174,8 +2610,8 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 					 * digit-array fmgr transfn with the int128 window.
 					 */
 					f->numeric_fast =
-						(wfunc->winfnoid == 2103 ||	/* numeric_avg */
-						 wfunc->winfnoid == 2114) &&	/* numeric_sum */
+						(wfunc->winfnoid == VW_AVG_NUMERIC_FUNCOID ||
+						 wfunc->winfnoid == VW_SUM_NUMERIC_FUNCOID) &&
 						f->numArguments == 1;
 				}
 				fi++;
@@ -2234,6 +2670,9 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 				f->lag_offset > state->lead_delay)
 				state->lead_delay = f->lag_offset;
 		}
+		/* a following-offset frame completes k2 rows after its last row */
+		if (state->frame_delay > state->lead_delay)
+			state->lead_delay = state->frame_delay;
 		if (state->lead_delay > 0)
 		{
 			state->q_vals = palloc0(sizeof(Datum *) * state->ncols);
