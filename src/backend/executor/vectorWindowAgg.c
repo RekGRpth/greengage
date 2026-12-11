@@ -155,6 +155,8 @@ typedef struct VectorWindowFuncState
 	bool		transtypeByVal;
 	int16		resulttypeLen;
 	bool		resulttypeByVal;
+	int16		argtypeLen;
+	bool		argtypeByVal;
 	Oid			inputcollation;
 	Datum		initValue;
 	bool		initValueIsNull;
@@ -333,6 +335,25 @@ vwin_plan_varmap(Plan *leaf, VectorExprVarMap *vars)
 }
 
 /*
+ * A frame offset Const.  The parser coerces ROWS frame offsets to int8
+ * (parse_clause.c, like LIMIT), so a plan-time offset is normally int8;
+ * hand-built trees can still carry int4.  False for anything else.
+ */
+static bool
+vwin_frame_offset(Const *c, int64 *value)
+{
+	if (c == NULL || c->constisnull)
+		return false;
+	if (c->consttype == INT4OID)
+		*value = DatumGetInt32(c->constvalue);
+	else if (c->consttype == INT8OID)
+		*value = DatumGetInt64(c->constvalue);
+	else
+		return false;
+	return true;
+}
+
+/*
  * Reasons the WindowAgg root must stay row-wise, or NULL when the
  * streaming driver covers the shape.
  */
@@ -364,7 +385,6 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 	 * sum aggregates run exact int64 add/retreat over a delay line.
 	 */
 	bool		sliding_rows = false;
-	Const	   *frame_start;
 
 	if ((mode_bits == FRAMEOPTION_ROWS) &&
 		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
@@ -376,20 +396,22 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 		(node->frameOptions & FRAMEOPTION_END_UNBOUNDED_FOLLOWING) == 0 &&
 		node->startOffset != NULL && IsA(node->startOffset, Const))
 	{
-		frame_start = castNode(Const, node->startOffset);
-		sliding_rows = frame_start->consttype == INT4OID &&
-			!frame_start->constisnull &&
-			DatumGetInt32(frame_start->constvalue) >= 1 &&
-			DatumGetInt32(frame_start->constvalue) <= VW_LAG_MAX_OFFSET;
-		if (sliding_rows &&
-			(node->frameOptions & FRAMEOPTION_END_OFFSET) != 0)
-		{
-			Const	   *frame_end = castNode(Const, node->endOffset);
+		int64		start_off;
 
-			if (frame_end->consttype != INT4OID || frame_end->constisnull ||
-				DatumGetInt32(frame_end->constvalue) < 1 ||
-				DatumGetInt32(frame_end->constvalue) > VW_LAG_MAX_OFFSET)
-				sliding_rows = false;
+		if (vwin_frame_offset(castNode(Const, node->startOffset),
+							  &start_off) &&
+			start_off >= 1 && start_off <= VW_LAG_MAX_OFFSET)
+		{
+			sliding_rows = true;
+			if ((node->frameOptions & FRAMEOPTION_END_OFFSET) != 0)
+			{
+				int64		end_off;
+
+				if (!vwin_frame_offset(castNode(Const, node->endOffset),
+									   &end_off) ||
+					end_off < 1 || end_off > VW_LAG_MAX_OFFSET)
+					sliding_rows = false;
+			}
 		}
 	}
 
@@ -703,6 +725,14 @@ vwin_init_peragg(VectorWindowFuncState *f, WindowFunc *wfunc)
 
 	get_typlenbyval(aggtranstype, &f->transtypeLen, &f->transtypeByVal);
 	get_typlenbyval(wfunc->wintype, &f->resulttypeLen, &f->resulttypeByVal);
+	if (wfunc->args != NIL)
+		get_typlenbyval(exprType(linitial(wfunc->args)),
+						&f->argtypeLen, &f->argtypeByVal);
+	else
+	{
+		f->argtypeLen = 0;
+		f->argtypeByVal = true;
+	}
 
 	textInitVal = SysCacheGetAttr(AGGFNOID, aggTuple,
 								  Anum_pg_aggregate_agginitval,
@@ -1147,7 +1177,16 @@ vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
 		case VW_AVG_INT8_FUNCOID:
 		case VW_AVG_INT4_FUNCOID:
 		case VW_AVG_INT2_FUNCOID:
-			trans = (Int8TransTypeData *) DatumGetPointer(f->transValue);
+			/*
+			 * The avg(intN) transition state is a 2-element int8 array
+			 * (int8_avg_accum); its payload starts behind the array
+			 * header, so walk through ARR_DATA_PTR -- casting the datum
+			 * pointer directly writes into the header and the final
+			 * function then fails its "expected 2-element int8 array"
+			 * check.
+			 */
+			trans = (Int8TransTypeData *)
+				ARR_DATA_PTR(DatumGetArrayTypeP(f->transValue));
 			trans->count--;
 			if (f->winfnoid == VW_AVG_INT8_FUNCOID)
 				trans->sum -= DatumGetInt64(value);
@@ -1667,6 +1706,55 @@ vwin_q_append_stage(VectorWindowAggState *state)
 }
 
 /*
+ * A sliding aggregate with a following offset captures its finalized
+ * answer at each arrival: the transition state covers exactly the
+ * completing row's frame once the row advanced.  idx numbers the
+ * capture slot; tail rows of a partition capture after extra retreats
+ * through the same path.
+ */
+static void
+vwin_cap_sliding(VectorWindowAggState *state, VectorWindowFuncState *f,
+				 int64 idx)
+{
+	if (f->cap_vals == NULL)
+	{
+		f->cap_vals = MemoryContextAlloc(state->q_context,
+										 sizeof(Datum) * 1024);
+		f->cap_nulls = MemoryContextAlloc(state->q_context,
+										  sizeof(bool) * 1024);
+		f->cap_cap = 1024;
+	}
+	else if (idx >= f->cap_cap)
+	{
+		while (idx >= f->cap_cap)
+			f->cap_cap *= 2;
+		f->cap_vals = repalloc(f->cap_vals, sizeof(Datum) * f->cap_cap);
+		f->cap_nulls = repalloc(f->cap_nulls, sizeof(bool) * f->cap_cap);
+	}
+	if (OidIsValid(f->finalfn.fn_oid))
+	{
+		LOCAL_FCINFO(ffinfo, 1);
+		Datum		res;
+
+		InitFunctionCallInfoData(*ffinfo, &f->finalfn, 1,
+								 f->inputcollation,
+								 (void *) state->wstate, NULL);
+		ffinfo->args[0].value = f->transValue;
+		ffinfo->args[0].isnull = f->transValueIsNull;
+		res = FunctionCallInvoke(ffinfo);
+		f->cap_nulls[idx] = ffinfo->isnull;
+		f->cap_vals[idx] = !ffinfo->isnull ?
+			datumCopy(res, f->resulttypeByVal, f->resulttypeLen) :
+			(Datum) 0;
+	}
+	else
+	{
+		f->cap_vals[idx] = f->transValue;
+		f->cap_nulls[idx] = f->transValueIsNull;
+	}
+}
+
+/*
  * Capture the lead functions' arguments for the row being consumed.
  * The captured values live in q_context for the rest of the partition.
  */
@@ -1692,44 +1780,7 @@ vwin_lead_capture(VectorWindowAggState *state, VectorBatch *input, int row)
 			 */
 			if (!(f->sliding && state->frame_delay > 0))
 				continue;
-			if (f->cap_vals == NULL)
-			{
-				f->cap_vals = MemoryContextAlloc(state->q_context,
-												 sizeof(Datum) * 1024);
-				f->cap_nulls = MemoryContextAlloc(state->q_context,
-												  sizeof(bool) * 1024);
-				f->cap_cap = 1024;
-			}
-			else if (i >= f->cap_cap)
-			{
-				while (i >= f->cap_cap)
-					f->cap_cap *= 2;
-				f->cap_vals = repalloc(f->cap_vals,
-									   sizeof(Datum) * f->cap_cap);
-				f->cap_nulls = repalloc(f->cap_nulls,
-										sizeof(bool) * f->cap_cap);
-			}
-			if (OidIsValid(f->finalfn.fn_oid))
-			{
-				LOCAL_FCINFO(ffinfo, 1);
-				Datum		res;
-
-				InitFunctionCallInfoData(*ffinfo, &f->finalfn, 1,
-										 f->inputcollation,
-										 (void *) state->wstate, NULL);
-				ffinfo->args[0].value = f->transValue;
-				ffinfo->args[0].isnull = f->transValueIsNull;
-				res = FunctionCallInvoke(ffinfo);
-				f->cap_nulls[i] = ffinfo->isnull;
-				f->cap_vals[i] = !ffinfo->isnull ?
-					datumCopy(res, f->resulttypeByVal,
-							  f->resulttypeLen) : (Datum) 0;
-			}
-			else
-			{
-				f->cap_vals[i] = f->transValue;
-				f->cap_nulls[i] = f->transValueIsNull;
-			}
+			vwin_cap_sliding(state, f, i);
 			continue;
 		}
 		if (f->kind != VW_LEAD)
@@ -1800,16 +1851,60 @@ vwin_q_emit_row(VectorWindowAggState *state, int outr)
 		else if (f != NULL && f->kind == VW_AGG && f->sliding &&
 				 state->frame_delay > 0)
 		{
-			/*
-			 * The frame of a tail row clamps at the partition end: its
-			 * answer is the last capture.
-			 */
 			int64		idx = i + state->frame_delay;
 
-			if (idx > state->q_arrived - 1)
-				idx = state->q_arrived - 1;
-			value = f->cap_vals[idx];
-			isnull = f->cap_nulls[idx];
+			if (idx <= state->q_arrived - 1)
+			{
+				value = f->cap_vals[idx];
+				isnull = f->cap_nulls[idx];
+			}
+			else
+			{
+				/*
+				 * A tail row's frame clamps at the partition end.
+				 * Release the entries that left the frame's front --
+				 * the front row of output row i is i - k1, where
+				 * k1 is the preceding offset -- then capture fresh.
+				 */
+				int64		front = i - (state->frame_k -
+										 state->frame_delay - 1);
+
+				if (f->wedge)
+				{
+					/*
+					 * w_seqs holds 1-based row numbers; front is a
+					 * 0-based row index, so the leave test is <=.
+					 */
+					while (f->w_count > 0 &&
+						   f->w_seqs[f->w_head] <= front)
+					{
+						f->w_head = (f->w_head + 1) % state->frame_k;
+						f->w_count--;
+					}
+					if (f->w_count > 0)
+					{
+						f->transValue = f->w_vals[f->w_head];
+						f->transValueIsNull = false;
+					}
+					else
+						f->transValueIsNull = true;
+				}
+				else
+				{
+					while (f->sl_count > 0 &&
+						   state->q_arrived - f->sl_count < front)
+					{
+						vwin_retreat(state, f,
+									 f->sl_vals[f->sl_head],
+									 f->sl_nulls[f->sl_head]);
+						f->sl_head = (f->sl_head + 1) % state->frame_k;
+						f->sl_count--;
+					}
+				}
+				vwin_cap_sliding(state, f, idx);
+				value = f->cap_vals[idx];
+				isnull = f->cap_nulls[idx];
+			}
 		}
 		else
 		{
@@ -2025,7 +2120,8 @@ vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
 		f->winfnoid == VW_MIN_INT4_FUNCOID ||
 		f->winfnoid == VW_MIN_INT2_FUNCOID ||
 		f->winfnoid == VW_MIN_FLOAT4_FUNCOID ||
-		f->winfnoid == VW_MIN_FLOAT8_FUNCOID;
+		f->winfnoid == VW_MIN_FLOAT8_FUNCOID ||
+		f->winfnoid == VW_MIN_TEXT_FUNCOID;
 	bool		isnull;
 	Datum		value;
 	value = VectorExprGetValue(f->argexprs[0], row, &isnull);
@@ -2173,12 +2269,14 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 		{
 			/*
 			 * The row leaving the sliding frame: the delay line's oldest
-			 * entry, always present once the frame has been full.
+			 * entry, always present once the frame has been full.  The
+			 * head stays put here: the append below overwrites this slot
+			 * and advances the head by exactly one per arrival, so the
+			 * ring walks the frame rows one slot at a time.
 			 */
 			vwin_retreat(state, f,
 						 f->sl_vals[f->sl_head],
 						 f->sl_nulls[f->sl_head]);
-			f->sl_head = (f->sl_head + 1) % state->frame_k;
 		}
 		vwin_advance(state, f, row);
 		if (f->sliding)
@@ -2194,9 +2292,22 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 												 sizeof(bool) * state->frame_k);
 			}
 			/* count(*) carries no argument; its retreat ignores the
-			 * value and counts the row anyway */
+			 * value and counts the row anyway.  By-ref arguments
+			 * (numeric) are copied into key_context: the batch storage
+			 * recycles at the next fill while the ring holds the entry
+			 * until the partition ends. */
 			if (f->numArguments > 0)
+			{
 				arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+				if (!argnull && !f->argtypeByVal)
+				{
+					MemoryContext ccxt =
+						MemoryContextSwitchTo(state->key_context);
+
+					arg = datumCopy(arg, false, f->argtypeLen);
+					MemoryContextSwitchTo(ccxt);
+				}
+			}
 			f->sl_vals[f->sl_head] = arg;
 			f->sl_nulls[f->sl_head] = argnull;
 			f->sl_head = (f->sl_head + 1) % state->frame_k;
@@ -2379,14 +2490,24 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 	state->col_input = palloc(sizeof(int) * state->ncols);
 	state->stage_vals = palloc(sizeof(Datum) * state->ncols);
 	state->stage_nulls = palloc(sizeof(bool) * state->ncols);
-	state->frame_k = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
-		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
-		node->startOffset != NULL && IsA(node->startOffset, Const) ?
-		DatumGetInt32(castNode(Const, node->startOffset)->constvalue) : 0;
-	state->frame_delay = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
-		(node->frameOptions & FRAMEOPTION_END_OFFSET) != 0 &&
-		node->endOffset != NULL && IsA(node->endOffset, Const) ?
-		DatumGetInt32(castNode(Const, node->endOffset)->constvalue) : 0;
+	{
+		int64		off = 0;
+
+		state->frame_k = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
+			(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
+			node->startOffset != NULL && IsA(node->startOffset, Const) &&
+			vwin_frame_offset(castNode(Const, node->startOffset),
+							  &off) ? (int) off : 0;
+	}
+	{
+		int64		off = 0;
+
+		state->frame_delay = (node->frameOptions & FRAMEOPTION_ROWS) != 0 &&
+			(node->frameOptions & FRAMEOPTION_END_OFFSET) != 0 &&
+			node->endOffset != NULL && IsA(node->endOffset, Const) &&
+			vwin_frame_offset(castNode(Const, node->endOffset),
+							  &off) ? (int) off : 0;
+	}
 	if (state->frame_k > 0)
 	{
 		/*
