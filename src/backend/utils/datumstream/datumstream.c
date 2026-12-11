@@ -93,6 +93,15 @@ aocs_dec_cache_active(void)
 		gp_vectorized_execution != GP_VECTORIZED_EXECUTION_OFF;
 }
 
+static void	aocs_dec_ensure(void);
+
+MemoryContext
+aocs_dec_cache_context(void)
+{
+	aocs_dec_ensure();
+	return aocs_dec_ccxt;
+}
+
 extern int		gp_aocs_dec_cache_size_kb;
 
 static void

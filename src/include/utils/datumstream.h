@@ -205,6 +205,9 @@ aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
 extern bool
 aocs_dec_cache_active(void);
 
+extern MemoryContext
+aocs_dec_cache_context(void);
+
 /*
  * A structure contains the state when fetching rows
  * through datum stream.

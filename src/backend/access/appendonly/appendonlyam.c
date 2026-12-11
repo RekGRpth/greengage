@@ -583,7 +583,11 @@ AppendOnlyExecutorReadBlock_GetContents(AppendOnlyExecutorReadBlock *executorRea
 			}
 			else
 			{
-				uint8	   *fresh = palloc(executorReadBlock->dataLen);
+				/* the cache owns the decoded buffer: allocate it in the
+				 * cache context so the ownership transfer is a pointer
+				 * move and the entry survives the scan */
+				uint8	   *fresh = MemoryContextAlloc(aocs_dec_cache_context(),
+													   executorReadBlock->dataLen);
 				uint8	   *stored;
 				void	   *entry = NULL;
 
