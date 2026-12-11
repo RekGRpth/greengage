@@ -2664,6 +2664,26 @@ SELECT g, o, v, sum(v) over wf, avg(v) over wf
 FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
 DROP TABLE vector_window_num;
+-- min/max run a monotonic wedge of (value, rownum): the front answers
+-- the frame, the back pops while it would bury the arriving value, and
+-- a NULL row reads the front unchanged
+DROP TABLE IF EXISTS vector_window_mm;
+CREATE TABLE vector_window_mm (g int, o int, x4 int, x8 bigint, x2 smallint) DISTRIBUTED BY (g);
+INSERT INTO vector_window_mm VALUES
+ (1, 1, 5, 500000000000, 5), (1, 2, -3, -300000000000, -3),
+ (1, 3, NULL, NULL, NULL), (1, 4, 9, 900000000000, 9),
+ (1, 5, -8, -800000000000, -8), (1, 6, 7, 700000000000, 7),
+ (2, 1, 100, 100, 100), (2, 2, 50, 50, 50), (2, 3, 75, 75, 75);
+SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x8, min(x8) over wf, max(x8) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x2, min(x2) over wf, max(x2) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 3 preceding and current row)
+ORDER BY g, o;
+DROP TABLE vector_window_mm;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
 -- argument reads the same values as a plain column.  Without the

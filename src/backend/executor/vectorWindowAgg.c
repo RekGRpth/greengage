@@ -75,6 +75,12 @@
 #define VW_COUNT_STAR_FUNCOID	2803
 #define VW_AVG_NUMERIC_FUNCOID	2103
 #define VW_SUM_NUMERIC_FUNCOID	2114
+#define VW_MIN_INT8_FUNCOID		2131
+#define VW_MIN_INT4_FUNCOID		2132
+#define VW_MIN_INT2_FUNCOID		2133
+#define VW_MAX_INT8_FUNCOID		2115
+#define VW_MAX_INT4_FUNCOID		2116
+#define VW_MAX_INT2_FUNCOID		2117
 
 /* the widest lag distance the delay line accepts at plan time */
 #define VW_LAG_MAX_OFFSET		1000000
@@ -113,6 +119,12 @@ typedef struct VectorWindowFuncState
 	bool	   *sl_nulls;
 	int			sl_head;
 	int			sl_count;
+	/* sliding ROWS-frame min/max: monotonic wedge of (value, seq) */
+	bool		wedge;
+	Datum	   *w_vals;
+	int64	   *w_seqs;
+	int			w_head;
+	int			w_count;
 	bool	   *lead_captured;	/* lead: per arrived row, the arg was
 									 * captured (bitmap, q_context) */
 	Datum	   *lead_args;		/* lead: captured args, one per arrived
@@ -507,7 +519,13 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 			wfunc->winfnoid != VW_COUNT_ANY_FUNCOID &&
 			wfunc->winfnoid != VW_COUNT_STAR_FUNCOID &&
 			wfunc->winfnoid != VW_AVG_NUMERIC_FUNCOID &&
-			wfunc->winfnoid != VW_SUM_NUMERIC_FUNCOID)
+			wfunc->winfnoid != VW_SUM_NUMERIC_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_MIN_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_MAX_INT2_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -1367,6 +1385,22 @@ vwin_begin_partition(VectorWindowAggState *state)
 		f->transValueIsNull = f->initValueIsNull;
 		f->transValueCount = 0;
 		f->result_isnull = true;
+		if (f->sliding)
+		{
+			/*
+			 * The delay line and the wedge live in key_context, reset
+			 * below: drop the stale pointers so the lazy allocators
+			 * rebuild them for the new partition.
+			 */
+			f->sl_vals = NULL;
+			f->sl_nulls = NULL;
+			f->sl_head = 0;
+			f->sl_count = 0;
+			f->w_vals = NULL;
+			f->w_seqs = NULL;
+			f->w_head = 0;
+			f->w_count = 0;
+		}
 	}
 	state->rownum = 0;
 	state->peer_first_rownum = 0;
@@ -1795,6 +1829,91 @@ vwin_out_row(VectorWindowAggState *state, VectorBatch *input, int row,
 }
 
 /*
+ * The sliding-frame min/max wedge keys on the plain int64 image of the
+ * argument, whatever the argument's width.
+ */
+static inline int64
+vwin_wedge_key(VectorWindowFuncState *f, Datum d)
+{
+	switch (f->winfnoid)
+	{
+		case VW_MIN_INT8_FUNCOID:
+		case VW_MAX_INT8_FUNCOID:
+			return DatumGetInt64(d);
+		case VW_MIN_INT4_FUNCOID:
+		case VW_MAX_INT4_FUNCOID:
+			return DatumGetInt32(d);
+		default:
+			return DatumGetInt16(d);
+	}
+}
+
+/*
+ * Advance a sliding ROWS-frame min/max one row.  The wedge is a
+ * monotonic deque of (value, rownum): the front holds the frame's
+ * answer, the back pops while it would bury the arriving value, and
+ * the front pops when its row leaves the frame.  NULL rows skip both
+ * ends and read the current front unchanged.
+ */
+static void
+vwin_wedge_step(VectorWindowAggState *state, VectorWindowFuncState *f,
+				VectorBatch *input, int row)
+{
+	bool		is_min = f->winfnoid == VW_MIN_INT8_FUNCOID ||
+		f->winfnoid == VW_MIN_INT4_FUNCOID ||
+		f->winfnoid == VW_MIN_INT2_FUNCOID;
+	bool		isnull;
+	Datum		value;
+	int64		new_key;
+
+	value = VectorExprGetValue(f->argexprs[0], row, &isnull);
+	new_key = isnull ? (Datum) 0 : vwin_wedge_key(f, value);
+
+	if (f->w_vals == NULL)
+	{
+		f->w_vals = MemoryContextAlloc(state->key_context,
+									   sizeof(Datum) * state->frame_k);
+		f->w_seqs = MemoryContextAlloc(state->key_context,
+									   sizeof(int64) * state->frame_k);
+	}
+
+	/* the row leaving the frame drops the front when it is that row */
+	if (state->rownum > state->frame_k && f->w_count > 0 &&
+		f->w_seqs[f->w_head] == state->rownum - state->frame_k)
+	{
+		f->w_head = (f->w_head + 1) % state->frame_k;
+		f->w_count--;
+	}
+
+	if (!isnull)
+	{
+		/* pop the buried backs: a worse-or-equal tail can never win */
+		while (f->w_count > 0)
+		{
+			int			back = (f->w_head + f->w_count - 1) % state->frame_k;
+			int64		back_key = vwin_wedge_key(f, f->w_vals[back]);
+
+			if (is_min ? back_key >= new_key : back_key <= new_key)
+				f->w_count--;
+			else
+				break;
+		}
+
+		f->w_vals[(f->w_head + f->w_count) % state->frame_k] = value;
+		f->w_seqs[(f->w_head + f->w_count) % state->frame_k] = state->rownum;
+		f->w_count++;
+	}
+
+	if (f->w_count > 0)
+	{
+		f->transValue = f->w_vals[f->w_head];
+		f->transValueIsNull = false;
+	}
+	else
+		f->transValueIsNull = true;
+}
+
+/*
  * Consume the next selected row of the input batch.  Returns false
  * without consuming when the row opens a new peer group while the
  * closed group's rows still wait in pending: the caller drains pending
@@ -1872,6 +1991,12 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 
 		if (f->kind != VW_AGG)
 			continue;
+		if (f->wedge)
+		{
+			/* the wedge drives the whole frame: no transfn call */
+			vwin_wedge_step(state, f, input, row);
+			continue;
+		}
 		if (f->sliding && state->rownum > state->frame_k)
 		{
 			/*
@@ -2264,6 +2389,13 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 					f->winfnoid = wfunc->winfnoid;
 					vwin_init_peragg(f, wfunc);
 					f->sliding = state->frame_k > 0;
+					f->wedge = f->sliding &&
+						(wfunc->winfnoid == VW_MIN_INT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_INT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MIN_INT2_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT8_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT4_FUNCOID ||
+						 wfunc->winfnoid == VW_MAX_INT2_FUNCOID);
 					f->argexprs = wfunc->args != NIL ?
 						palloc0(sizeof(VectorExprState *) *
 								list_length(wfunc->args)) : NULL;
