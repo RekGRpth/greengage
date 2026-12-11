@@ -2636,6 +2636,17 @@ SELECT g, o, x,
        sum(x) over wf
 FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
+-- count(*) counts every frame row including NULL arguments, count(x)
+-- and avg(x) skip them: the retreat mirrors each strict transition
+-- (the int average walks its {count, sum} state backwards)
+SELECT g, o, x,
+       count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 1 preceding and current row)
+ORDER BY g, o;
+SELECT g, o, x,
+       count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
+ORDER BY g, o;
 DROP TABLE vector_window_off;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression

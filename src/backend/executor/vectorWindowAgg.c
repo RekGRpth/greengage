@@ -64,6 +64,17 @@
 #define VW_LEAD_FUNCOID_MAX		3111
 #define VW_FIRST_VALUE_FUNCOID	3112
 #define VW_LAST_VALUE_FUNCOID	3113
+/* exact-inverse sliding-frame aggregates */
+#define VW_SUM_INT2_FUNCOID		2107
+#define VW_SUM_INT4_FUNCOID		2108
+#define VW_SUM_INT8_FUNCOID		2109
+#define VW_AVG_INT8_FUNCOID		2100
+#define VW_AVG_INT4_FUNCOID		2101
+#define VW_AVG_INT2_FUNCOID		2102
+#define VW_COUNT_ANY_FUNCOID	2147
+#define VW_COUNT_STAR_FUNCOID	2803
+#define VW_AVG_NUMERIC_FUNCOID	2103
+#define VW_SUM_NUMERIC_FUNCOID	2114
 
 /* the widest lag distance the delay line accepts at plan time */
 #define VW_LAG_MAX_OFFSET		1000000
@@ -487,7 +498,14 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 				"plain aggregate";
 		}
 		if (sliding_rows &&
-			(wfunc->winfnoid < 2107 || wfunc->winfnoid > 2109))
+			wfunc->winfnoid != VW_SUM_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_SUM_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT8_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT4_FUNCOID &&
+			wfunc->winfnoid != VW_AVG_INT2_FUNCOID &&
+			wfunc->winfnoid != VW_COUNT_ANY_FUNCOID &&
+			wfunc->winfnoid != VW_COUNT_STAR_FUNCOID)
 			return "the sliding-frame aggregate has no exact inverse";
 		aggTuple = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(wfunc->winfnoid));
 		if (!HeapTupleIsValid(aggTuple))
@@ -977,28 +995,57 @@ vwin_finalize(VectorWindowAggState *state, VectorWindowFuncState *f,
 }
 
 /*
- * Remove the row leaving a sliding ROWS frame from an exact int sum:
- * int8 transValue, straight subtraction.  NULL rows never advanced the
- * state, so a NULL exit is a no-op.
+ * Remove the row leaving a sliding ROWS frame from an aggregate whose
+ * transition has an exact inverse: sum(int2/4/8) subtracts the value
+ * from the int64 state, count(*) drops one per row (NULL rows count),
+ * count(any) drops one per non-NULL row, and avg(int2/4/8) walks the
+ * Int8TransTypeData {count, sum} state backwards.  NULL rows never
+ * advanced a strict transition, so a NULL exit is otherwise a no-op.
  */
 static void
 vwin_retreat(VectorWindowAggState *state, VectorWindowFuncState *f,
 			 Datum value, bool isnull)
 {
+	Int8TransTypeData *trans;
 	int64		v;
+
+	/* count(*) carries no argument and counts every row */
+	if (f->winfnoid == VW_COUNT_STAR_FUNCOID)
+	{
+		v = DatumGetInt64(f->transValue);
+		f->transValue = Int64GetDatum(v - 1);
+		return;
+	}
 
 	if (isnull || f->transValueIsNull)
 		return;
-	v = DatumGetInt64(f->transValue);
+
 	switch (f->winfnoid)
 	{
-		case 2107:
-		case 2108:
-		case 2109:
+		case VW_SUM_INT2_FUNCOID:
+		case VW_SUM_INT4_FUNCOID:
+		case VW_SUM_INT8_FUNCOID:
+			v = DatumGetInt64(f->transValue);
 			f->transValue = Int64GetDatum(v - DatumGetInt64(value));
 			break;
+		case VW_COUNT_ANY_FUNCOID:
+			v = DatumGetInt64(f->transValue);
+			f->transValue = Int64GetDatum(v - 1);
+			break;
+		case VW_AVG_INT8_FUNCOID:
+		case VW_AVG_INT4_FUNCOID:
+		case VW_AVG_INT2_FUNCOID:
+			trans = (Int8TransTypeData *) DatumGetPointer(f->transValue);
+			trans->count--;
+			if (f->winfnoid == VW_AVG_INT8_FUNCOID)
+				trans->sum -= DatumGetInt64(value);
+			else if (f->winfnoid == VW_AVG_INT4_FUNCOID)
+				trans->sum -= (int64) DatumGetInt32(value);
+			else
+				trans->sum -= (int64) DatumGetInt16(value);
+			break;
 		default:
-			/* unreachable: the plan gate whitelists sum(int) only */
+			/* unreachable: the plan gate whitelists these only */
 			break;
 	}
 }
@@ -1777,8 +1824,8 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 		vwin_advance(state, f, row);
 		if (f->sliding)
 		{
-			Datum		arg;
-			bool		argnull;
+			Datum		arg = (Datum) 0;
+			bool		argnull = false;
 
 			if (f->sl_vals == NULL)
 			{
@@ -1787,7 +1834,10 @@ vwin_process_row(VectorWindowAggState *state, int *out_nrows)
 				f->sl_nulls = MemoryContextAlloc(state->key_context,
 												 sizeof(bool) * state->frame_k);
 			}
-			arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
+			/* count(*) carries no argument; its retreat ignores the
+			 * value and counts the row anyway */
+			if (f->numArguments > 0)
+				arg = VectorExprGetValue(f->argexprs[0], row, &argnull);
 			f->sl_vals[f->sl_head] = arg;
 			f->sl_nulls[f->sl_head] = argnull;
 			f->sl_head = (f->sl_head + 1) % state->frame_k;
@@ -2174,8 +2224,8 @@ VectorWindowAggCreate(MemoryContext parent, WindowAggState *wstate,
 					 * digit-array fmgr transfn with the int128 window.
 					 */
 					f->numeric_fast =
-						(wfunc->winfnoid == 2103 ||	/* numeric_avg */
-						 wfunc->winfnoid == 2114) &&	/* numeric_sum */
+						(wfunc->winfnoid == VW_AVG_NUMERIC_FUNCOID ||
+						 wfunc->winfnoid == VW_SUM_NUMERIC_FUNCOID) &&
 						f->numArguments == 1;
 				}
 				fi++;
