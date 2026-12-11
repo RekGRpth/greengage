@@ -1,0 +1,290 @@
+-- ---- Vector coverage: DISTINCT aggregates ----
+-- Pins DISTINCT aggregate forms without FILTER under force, and pins
+-- force == off on the same statements.  The vector executor feeds
+-- per-group tuplesorts (numSortCols > 0) and drains them through the
+-- row finalize path; the planner may also take the two-phase DQA plan,
+-- whose levels are supported region shapes.  FILTER forms stay out:
+-- the base planner misplaces the filter in the single-DQA rewrite
+-- (tracked separately).
+SET client_min_messages = warning;
+DROP TABLE IF EXISTS vector_distinct_col;
+DROP TABLE IF EXISTS vector_distinct_heap;
+CREATE TABLE vector_distinct_col (k int, g int, v int, t text,
+                                  n numeric(10,2), d date)
+WITH (appendonly = true, orientation = column)
+DISTRIBUTED BY (k);
+INSERT INTO vector_distinct_col
+SELECT i, i % 7,
+       CASE WHEN i % 97 = 0 THEN NULL ELSE i % 23 END,
+       CASE WHEN i % 89 = 0 THEN NULL ELSE 't' || (i % 11) END,
+       (i % 17)::numeric(10,2),
+       date '2020-01-01' + (i % 5)
+FROM generate_series(1, 3000) AS i;
+CREATE TABLE vector_distinct_heap (k int, g int, v int) DISTRIBUTED BY (k);
+INSERT INTO vector_distinct_heap
+SELECT i, i % 7, i % 23 FROM generate_series(1, 3000) AS i;
+ANALYZE vector_distinct_col;
+ANALYZE vector_distinct_heap;
+SET gp_vectorized_execution = force;
+-- plan canary: single DISTINCT aggregate, no GROUP BY
+EXPLAIN (COSTS OFF) SELECT count(DISTINCT v) FROM vector_distinct_col;
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: vector_region.c1
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming HashAggregate
+                                             Group Key: vector_distinct_col.v
+                                             ->  Seq Scan on vector_distinct_col
+(13 rows)
+
+-- plan canary: grouped DISTINCT aggregate
+EXPLAIN (COSTS OFF) SELECT g, count(DISTINCT v) FROM vector_distinct_col
+GROUP BY g;
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region_1.c1
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: vector_region.c1, vector_region.c2
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Streaming HashAggregate
+                                             Group Key: vector_distinct_col.g, vector_distinct_col.v
+                                             ->  Seq Scan on vector_distinct_col
+(14 rows)
+
+-- plan canary: several DISTINCT aggregates on different arguments
+EXPLAIN (COSTS OFF) SELECT count(DISTINCT v), count(DISTINCT t)
+FROM vector_distinct_col;
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c1, vector_region.c2, (AggExprId)
+                     ->  Streaming HashAggregate
+                           Group Key: AggExprId, vector_region.c1, vector_region.c2
+                           ->  TupleSplit
+                                 Split by Col: (vector_region.c1), (vector_region.c2)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on vector_distinct_col
+(12 rows)
+
+-- results under force
+SELECT count(DISTINCT v), count(v), count(*) FROM vector_distinct_col;
+ count | count | count 
+-------+-------+-------
+    23 |  2970 |  3000
+(1 row)
+
+SELECT sum(DISTINCT v), min(DISTINCT v), max(DISTINCT v)
+FROM vector_distinct_col;
+ sum | min | max 
+-----+-----+-----
+ 253 |   0 |  22
+(1 row)
+
+SELECT avg(DISTINCT v) FROM vector_distinct_col;
+         avg         
+---------------------
+ 11.0000000000000000
+(1 row)
+
+SELECT count(DISTINCT t), count(DISTINCT n), count(DISTINCT d)
+FROM vector_distinct_col;
+ count | count | count 
+-------+-------+-------
+    11 |    17 |     5
+(1 row)
+
+SELECT min(DISTINCT d), max(DISTINCT d), avg(DISTINCT n)
+FROM vector_distinct_col;
+    min     |    max     |        avg         
+------------+------------+--------------------
+ 01-01-2020 | 01-05-2020 | 8.0000000000000000
+(1 row)
+
+SELECT g, count(DISTINCT v) FROM vector_distinct_col GROUP BY g ORDER BY g;
+ g | count 
+---+-------
+ 0 |    23
+ 1 |    23
+ 2 |    23
+ 3 |    23
+ 4 |    23
+ 5 |    23
+ 6 |    23
+(7 rows)
+
+SELECT t, count(DISTINCT d) FROM vector_distinct_col GROUP BY t ORDER BY t;
+  t  | count 
+-----+-------
+ t0  |     5
+ t1  |     5
+ t10 |     5
+ t2  |     5
+ t3  |     5
+ t4  |     5
+ t5  |     5
+ t6  |     5
+ t7  |     5
+ t8  |     5
+ t9  |     5
+     |     5
+(12 rows)
+
+SELECT count(DISTINCT v), count(DISTINCT t), count(DISTINCT n),
+       sum(DISTINCT n) FROM vector_distinct_col;
+ count | count | count |  sum   
+-------+-------+-------+--------
+    23 |    11 |    17 | 136.00
+(1 row)
+
+SELECT g, count(DISTINCT v), count(DISTINCT t) FROM vector_distinct_col
+GROUP BY g ORDER BY g;
+ g | count | count 
+---+-------+-------
+ 0 |    23 |    11
+ 1 |    23 |    11
+ 2 |    23 |    11
+ 3 |    23 |    11
+ 4 |    23 |    11
+ 5 |    23 |    11
+ 6 |    23 |    11
+(7 rows)
+
+SELECT count(DISTINCT v) FROM vector_distinct_heap;
+ count 
+-------
+    23
+(1 row)
+
+SELECT g, count(DISTINCT v) FROM vector_distinct_heap GROUP BY g ORDER BY g;
+ g | count 
+---+-------
+ 0 |    23
+ 1 |    23
+ 2 |    23
+ 3 |    23
+ 4 |    23
+ 5 |    23
+ 6 |    23
+(7 rows)
+
+-- same statements, row executor: answers must match
+SET gp_vectorized_execution = off;
+SELECT count(DISTINCT v), count(v), count(*) FROM vector_distinct_col;
+ count | count | count 
+-------+-------+-------
+    23 |  2970 |  3000
+(1 row)
+
+SELECT sum(DISTINCT v), min(DISTINCT v), max(DISTINCT v)
+FROM vector_distinct_col;
+ sum | min | max 
+-----+-----+-----
+ 253 |   0 |  22
+(1 row)
+
+SELECT avg(DISTINCT v) FROM vector_distinct_col;
+         avg         
+---------------------
+ 11.0000000000000000
+(1 row)
+
+SELECT count(DISTINCT t), count(DISTINCT n), count(DISTINCT d)
+FROM vector_distinct_col;
+ count | count | count 
+-------+-------+-------
+    11 |    17 |     5
+(1 row)
+
+SELECT min(DISTINCT d), max(DISTINCT d), avg(DISTINCT n)
+FROM vector_distinct_col;
+    min     |    max     |        avg         
+------------+------------+--------------------
+ 01-01-2020 | 01-05-2020 | 8.0000000000000000
+(1 row)
+
+SELECT g, count(DISTINCT v) FROM vector_distinct_col GROUP BY g ORDER BY g;
+ g | count 
+---+-------
+ 0 |    23
+ 1 |    23
+ 2 |    23
+ 3 |    23
+ 4 |    23
+ 5 |    23
+ 6 |    23
+(7 rows)
+
+SELECT t, count(DISTINCT d) FROM vector_distinct_col GROUP BY t ORDER BY t;
+  t  | count 
+-----+-------
+ t0  |     5
+ t1  |     5
+ t10 |     5
+ t2  |     5
+ t3  |     5
+ t4  |     5
+ t5  |     5
+ t6  |     5
+ t7  |     5
+ t8  |     5
+ t9  |     5
+     |     5
+(12 rows)
+
+SELECT count(DISTINCT v), count(DISTINCT t), count(DISTINCT n),
+       sum(DISTINCT n) FROM vector_distinct_col;
+ count | count | count |  sum   
+-------+-------+-------+--------
+    23 |    11 |    17 | 136.00
+(1 row)
+
+SELECT g, count(DISTINCT v), count(DISTINCT t) FROM vector_distinct_col
+GROUP BY g ORDER BY g;
+ g | count | count 
+---+-------+-------
+ 0 |    23 |    11
+ 1 |    23 |    11
+ 2 |    23 |    11
+ 3 |    23 |    11
+ 4 |    23 |    11
+ 5 |    23 |    11
+ 6 |    23 |    11
+(7 rows)
+
+SELECT count(DISTINCT v) FROM vector_distinct_heap;
+ count 
+-------
+    23
+(1 row)
+
+SELECT g, count(DISTINCT v) FROM vector_distinct_heap GROUP BY g ORDER BY g;
+ g | count 
+---+-------
+ 0 |    23
+ 1 |    23
+ 2 |    23
+ 3 |    23
+ 4 |    23
+ 5 |    23
+ 6 |    23
+(7 rows)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_distinct_col;
+DROP TABLE vector_distinct_heap;
