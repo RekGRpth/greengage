@@ -2625,6 +2625,8 @@ FROM vector_window_off window w as (partition by g order by o),
      w2 as (partition by g order by o)
 ORDER BY g, o;
 -- a sliding ROWS frame (k PRECEDING .. CURRENT ROW) runs an exact int
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
 -- delay line: the sum adds the arriving row and retreats the one
 -- leaving the frame
 SELECT g, o, x,
@@ -2647,6 +2649,10 @@ SELECT g, o, x,
        count(*) over wf, count(x) over wf, avg(x) over wf
 FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x, count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, x, count(*) over wf, count(x) over wf, avg(x) over wf
+FROM vector_window_off window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_off;
 -- numeric sum/avg have no exact inverse: the fast int128 window folds
 -- by scale and a folded value cannot be un-subtracted, so the frame
@@ -2663,6 +2669,10 @@ ORDER BY g, o;
 SELECT g, o, v, sum(v) over wf, avg(v) over wf
 FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, v, sum(v) over wf, avg(v) over wf
+FROM vector_window_num window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_num;
 -- min/max run a monotonic wedge of (value, rownum): the front answers
 -- the frame, the back pops while it would bury the arriving value, and
@@ -2683,6 +2693,10 @@ ORDER BY g, o;
 SELECT g, o, x2, min(x2) over wf, max(x2) over wf
 FROM vector_window_mm window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, x4, min(x4) over wf, max(x4) over wf
+FROM vector_window_mm window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_mm;
 -- date aggregates through the same wedge: the key is the signed int32
 -- day count, so dates before 2000 compare below later ones
@@ -2698,6 +2712,10 @@ ORDER BY g, o;
 SELECT g, o, d, min(d) over wf, max(d) over wf
 FROM vector_window_dt window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, d, min(d) over wf, max(d) over wf
+FROM vector_window_dt window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_dt;
 -- float min/max compare per float8_cmp_internal: NaN sorts greatest,
 -- minus zero equals plus zero, and a tie pops the back so the newest
@@ -2714,6 +2732,10 @@ ORDER BY g, o;
 SELECT g, o, v, min(v) over wf, max(v) over wf
 FROM vector_window_f window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, v, min(v) over wf, max(v) over wf
+FROM vector_window_f window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_f;
 -- a following offset completes a frame k2 rows ahead of its last row:
 -- the answer captures at that arrival, and the tail rows clamp at the
@@ -2736,6 +2758,10 @@ SELECT g, o, x, v,
        sum(v) over wf, avg(v) over wf
 FROM vector_window_kf window wf as (partition by g order by o rows between 2 preceding and 1 following)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following);
+EXPLAIN (COSTS OFF) SELECT g, o, x, sum(x) over wf, min(x) over wf, max(x) over wf
+FROM vector_window_kf window wf as (partition by g order by o rows between 1 preceding and 2 following);
 DROP TABLE vector_window_kf;
 -- text min/max compare through varstr_cmp under the query collation,
 -- and each wedge entry holds a copy in key_context: the input batch
@@ -2752,6 +2778,10 @@ ORDER BY g, o;
 SELECT g, o, t, min(t) over wf, max(t) over wf
 FROM vector_window_tx window wf as (partition by g order by o rows between 3 preceding and current row)
 ORDER BY g, o;
+EXPLAIN (COSTS OFF) SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row);
+EXPLAIN (COSTS OFF) SELECT g, o, t, min(t) over wf, max(t) over wf
+FROM vector_window_tx window wf as (partition by g order by o rows between 2 preceding and current row);
 DROP TABLE vector_window_tx;
 -- lag/lead/first_value over a computed argument expression: the driver
 -- evaluates every window-function argument batch-wide, so an expression
