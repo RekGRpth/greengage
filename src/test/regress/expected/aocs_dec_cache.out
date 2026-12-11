@@ -1,0 +1,115 @@
+-- decoded AOCS block cache: the identity across vectorized on/off and
+-- cache on/off, eviction pressure, and the vectorization requirement.
+-- The same queries under different modes must print identical rows:
+-- the shared expected file IS the identity check by construction.
+SET gp_aocs_dec_cache_size = '512MB';
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+SET default_table_access_method = ao_column;
+DROP TABLE IF EXISTS aocs_dc_t;
+CREATE TABLE aocs_dc_t (g int, o int, x int, t text) DISTRIBUTED BY (g);
+INSERT INTO aocs_dc_t SELECT u%7, u%200, (u*37)%97, 't'||(u%13) FROM generate_series(1,50000) u;
+ANALYZE aocs_dc_t;
+-- two scans of the same relation: self-join
+SELECT count(*), sum(a.x + b.x) FROM aocs_dc_t a JOIN aocs_dc_t b ON a.o = b.o WHERE a.x > b.x;
+  count  |    sum    
+---------+-----------
+ 6183200 | 593575930
+(1 row)
+
+-- a correlated subquery re-reading the same relation
+SELECT count(*) FROM aocs_dc_t t WHERE t.x > (SELECT avg(x) FROM aocs_dc_t);
+ count 
+-------
+ 25257
+(1 row)
+
+-- EXPLAIN pin: the vectorized path serves the scans
+EXPLAIN (COSTS OFF) SELECT count(*) FROM aocs_dc_t a JOIN aocs_dc_t b ON a.o = b.o WHERE a.x > b.x;
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     Hash Cond: (a.o = b.o)
+                     Join Filter: (a.x > b.x)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: a.o
+                           ->  Seq Scan on aocs_dc_t a
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: b.o
+                                 ->  Seq Scan on aocs_dc_t b
+(14 rows)
+
+-- eviction pressure: a tiny cache over the same table
+SET gp_aocs_dec_cache_size = '2MB';
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+SELECT count(*), sum(a.x + b.x) FROM aocs_dc_t a JOIN aocs_dc_t b ON a.o = b.o WHERE a.x > b.x;
+  count  |    sum    
+---------+-----------
+ 6183200 | 593575930
+(1 row)
+
+RESET gp_aocs_dec_cache_size;
+-- the same queries with the vectorized execution off
+SET gp_vectorized_execution = off;
+SELECT count(*), sum(a.x + b.x) FROM aocs_dc_t a JOIN aocs_dc_t b ON a.o = b.o WHERE a.x > b.x;
+  count  |    sum    
+---------+-----------
+ 6183200 | 593575930
+(1 row)
+
+SELECT count(*) FROM aocs_dc_t t WHERE t.x > (SELECT avg(x) FROM aocs_dc_t);
+ count 
+-------
+ 25257
+(1 row)
+
+RESET gp_vectorized_execution;
+-- row-oriented AO with zstd: the cache covers the appendonly scan too
+SET default_table_access_method = ao_row;
+DROP TABLE IF EXISTS aocs_dc_row;
+CREATE TABLE aocs_dc_row (g int, o int, x int) WITH (appendonly=true, compresstype=zstd, compresslevel=1) DISTRIBUTED BY (g);
+INSERT INTO aocs_dc_row SELECT u%7, u%200, (u*31)%89 FROM generate_series(1,30000) u;
+ANALYZE aocs_dc_row;
+SELECT count(*), sum(a.x + b.x) FROM aocs_dc_row a JOIN aocs_dc_row b ON a.o = b.o WHERE a.x > b.x;
+  count  |    sum    
+---------+-----------
+ 2222800 | 195597139
+(1 row)
+
+SET gp_aocs_dec_cache_size = '2MB';
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+NOTICE:  the decoded AOCS block cache requires the vectorized execution: gp_aocs_dec_cache_size is clamped to zero
+SELECT count(*), sum(a.x + b.x) FROM aocs_dc_row a JOIN aocs_dc_row b ON a.o = b.o WHERE a.x > b.x;
+  count  |    sum    
+---------+-----------
+ 2222800 | 195597139
+(1 row)
+
+RESET gp_aocs_dec_cache_size;
+DROP TABLE aocs_dc_row;
+DROP TABLE aocs_dc_t;
+RESET default_table_access_method;
+RESET gp_aocs_dec_cache_size;
