@@ -129,6 +129,24 @@ typedef struct DatumStreamRead
 	uint8	   *large_object_buffer;
 	int32		large_object_buffer_size;
 
+
+	/*
+	 * Ring of stable decompressed-block buffers for compressed reads.
+	 * Compressed block N decompresses into slot N mod DS_BUF_RING, so
+	 * the last DS_BUF_RING block buffers stay valid simultaneously and
+	 * a batch may span several compressed blocks without copying its
+	 * pass-by-reference values.  ds_ring_blocks counts compressed
+	 * blocks decompressed into the ring since the stream (re)opened;
+	 * ds_ring_batch_base is the counter value when the current batch
+	 * started filling.
+	 */
+#define DS_BUF_RING 8
+	uint8	   *ds_ring[DS_BUF_RING];
+	int32		ds_ring_len[DS_BUF_RING];
+	int64		ds_ring_blocks;
+	int64		ds_ring_batch_base;
+
+
 	/*
 	 * Temporary space for storing a Datum that has to be upgraded from a prior
 	 * AO format version but can't be upgraded in place. Allocated only as

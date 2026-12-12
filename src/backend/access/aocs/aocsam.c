@@ -1611,17 +1611,6 @@ aocs_any_proj_att_missing(AOCSScanDesc scan)
 }
 
 /*
- * Whether the next advance on this column would have to read a new block.
- * Ending the batch there keeps every by-ref value in it pointing into a
- * live block buffer, so filling the batch needs no per-value copies.
- */
-static bool
-aocs_column_block_exhausted(DatumStreamRead *ds)
-{
-	return (int64) ds->blockRead.nth + 1 >= ds->blockRead.logical_row_count;
-}
-
-/*
  * Whether a by-ref value lives in the per-value upgrade buffer, which can be
  * reused before the batch is consumed.  large_object_buffer instead holds the
  * whole current compressed block (or one large-object block), so its values
@@ -2204,6 +2193,26 @@ aocs_getnext_batch(AOCSScanDesc scan, VectorBatch *batch)
 
 	Assert(batch->ncols == scan->columnScanInfo.relationTupleDesc->natts);
 
+	/*
+	 * Remember the first block the batch will reference: the counter
+	 * counts completed decompressions, so the block current at the
+	 * entry has index ring_blocks - 1 (zero when nothing is read yet).
+	 */
+	for (AttrNumber i = 0; i < scan->columnScanInfo.num_proj_atts; i++)
+	{
+		AttrNumber	attno = scan->columnScanInfo.proj_atts[i];
+
+		/*
+		 * Index by attribute: the ds array is attno-indexed (its slot 0
+		 * is never filled, GP attnos are 1-based), so looping over the
+		 * projection positions and indexing ds[i] directly would walk
+		 * NULL slots and crash.
+		 */
+		scan->columnScanInfo.ds[attno]->ds_ring_batch_base =
+			scan->columnScanInfo.ds[attno]->ds_ring_blocks > 0 ?
+			scan->columnScanInfo.ds[attno]->ds_ring_blocks - 1 : 0;
+	}
+
 	/* Fault injection point for the vectorized batch scan. */
 	SIMPLE_FAULT_INJECTOR("aocs_getnext_batch");
 
@@ -2245,21 +2254,37 @@ ReadNext:
 		 */
 		if (nrows > 0 && !scan->batch_copies_byref)
 		{
+			/*
+			 * End the batch when the next block for some pass-by-reference
+			 * column would decompress into a ring slot the batch already
+			 * references: the column has walked DS_BUF_RING blocks since
+			 * the batch started filling.  Until the wrap the ring keeps
+			 * every by-ref value in it pointing into a live block buffer,
+			 * so filling needs no per-value copies; the by-value columns
+			 * copy their datums into the batch arrays and reuse their
+			 * slots freely.
+			 */
 			bool		block_end = false;
 
 			for (AttrNumber i = 0; i < scan->columnScanInfo.num_proj_atts; i++)
 			{
 				AttrNumber	attno = scan->columnScanInfo.proj_atts[i];
+				DatumStreamRead *ds = scan->columnScanInfo.ds[attno];
 
 				if (!batch->columns[attno].typbyval &&
-					aocs_column_block_exhausted(scan->columnScanInfo.ds[attno]))
+					(ds->ds_ring_blocks - ds->ds_ring_batch_base) >= DS_BUF_RING)
 				{
 					block_end = true;
 					break;
 				}
 			}
 			if (block_end)
+			{
+					for (AttrNumber i = 0; i < scan->columnScanInfo.num_proj_atts; i++)
+					scan->columnScanInfo.ds[i]->ds_ring_batch_base =
+						scan->columnScanInfo.ds[i]->ds_ring_blocks;
 				break;
+			}
 		}
 
 		/*
