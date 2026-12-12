@@ -148,6 +148,16 @@ extern const ExtensibleNodeMethods *GetExtensibleNodeMethods(const char *name,
 	(CUSTOMPATH_GP_MEMORY_INTENSIVE | 0x00040000)
 
 /*
+ * Greengage: the custom scan is a blocking operator for the memory quota
+ * (IsBlockingOperator in memquota.c): it consumes its memory while the
+ * operators under it run, so the quota treats it as a Hash or a Sort does.
+ * Set together with CUSTOMPATH_GP_MEMORY_OVERLAPS_CHILDREN or
+ * CUSTOMPATH_GP_MEMORY_INTENSIVE by scans whose memory the quota accounts
+ * as a blocking operator's, as the vector region does.
+ */
+#define CUSTOMPATH_GP_BLOCKING				0x00080000
+
+/*
  * Custom path methods.  Mostly, we just need to know how to convert a
  * CustomPath to a plan.
  *

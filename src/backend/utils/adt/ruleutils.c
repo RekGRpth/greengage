@@ -4709,6 +4709,9 @@ set_deparse_planstate(deparse_namespace *dpns, PlanState *ps)
 		dpns->outer_planstate = ((MergeAppendState *) ps)->mergeplans[0];
 	else if (IsA(ps, ModifyTableState))
 		dpns->outer_planstate = ((ModifyTableState *) ps)->mt_plans[0];
+	else if (IsA(ps, CustomScanState) &&
+			 ((CustomScanState *) ps)->custom_ps != NIL)
+		dpns->outer_planstate = linitial(((CustomScanState *) ps)->custom_ps);
 	else
 		dpns->outer_planstate = outerPlanState(ps);
 
@@ -9894,7 +9897,16 @@ get_agg_combine_expr(Node *node, deparse_context *context, void *private)
 	Aggref	   *original_aggref = private;
 
 	if (!IsA(node, Aggref))
-		elog(ERROR, "combining Aggref does not point to an Aggref");
+	{
+		/*
+		 * A plan-shape transformation may interpose a node between the
+		 * partial and the combining aggregate whose targetlist entry is a
+		 * plain Var (the vectorized executor's region does this); print
+		 * the reference as-is instead of failing the whole EXPLAIN.
+		 */
+		get_rule_expr(node, context, false);
+		return;
+	}
 
 	aggref = (Aggref *) node;
 	get_agg_expr(aggref, context, original_aggref);
