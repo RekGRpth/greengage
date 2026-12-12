@@ -26,6 +26,7 @@
 #include "utils/tuplesort.h"
 #include "utils/tuplestore.h"
 #include "utils/datum.h"
+#include "common/hashfn.h"
 
 extern Datum int8_numeric(PG_FUNCTION_ARGS);
 
@@ -904,6 +905,7 @@ fill_input_slot(VectorAggState *state, VectorBatch *batch, int row)
  */
 #define VFAST_MAXKEYS	4
 #define VFAST_WORDS		(VFAST_MAXKEYS + 1)
+#define VFAST_BLOB_CHUNK	(1024u * 1024u)
 
 /*
  * Plan-time census of a hashed aggregate's grouping keys: true when two
@@ -945,14 +947,33 @@ VectorAggWideGroupKeys(Agg *agg)
 		if (te == NULL || te->resjunk)
 			return false;
 		get_typlenbyval(exprType((Node *) te->expr), &typlen, &byval);
-		if (!byval || (typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8))
+		if (!byval)
+		{
+			/*
+			 * Text, varchar and bpchar keys intern into the fast group
+			 * table's arena (see fast_groups_supported), so they no
+			 * longer run the slow per-row path; every other
+			 * by-reference type does.
+			 */
+			Oid			typid = exprType((Node *) te->expr);
+
+			if (typid != TEXTOID && typid != VARCHAROID &&
+				typid != BPCHAROID)
+				slow++;
+		}
+		else if (typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8)
 			slow++;
 	}
 	/*
+	 * Text, varchar and bpchar keys intern into the fast group table,
+	 * so they no longer count as slow; the remaining slow keys
+	 * (numeric and other by-reference types) keep the measured
+	 * verdicts below.
+	 *
 	 * One slow key costs about what it saves; two or more lose to the
-	 * row executor consistently (query11's seven text keys, query67's
-	 * rollup levels), while single-text-key shapes measured par and
-	 * stayed net-positive vectorized (query06).
+	 * row executor consistently (query67's rollup levels), while
+	 * single-text-key shapes measured par and stayed net-positive
+	 * vectorized (query06).
 	 *
 	 * Whether such a wide-key aggregate over a motion may still be
 	 * batched is decided by the statement-wide count of these nodes
@@ -979,6 +1000,26 @@ typedef struct VectorAggFastGroups
 	int			keycols[VFAST_MAXKEYS];	/* batch column index */
 	int16		keylen[VFAST_MAXKEYS];
 	Oid			keytypid[VFAST_MAXKEYS];
+	/*
+	 * Pass-by-reference keys (text, varchar) intern their bytes into the
+	 * arena below and pack the word as (len << 32) | intern id, so the
+	 * word-equality paths above stay in force: equal contents intern to
+	 * one id, so equal words mean equal keys.
+	 */
+	bool		key_text[VFAST_MAXKEYS];
+	char	  **blob_chunks;	/* content arena, VFAST_BLOB_CHUNK each */
+	int			nchunks;
+	int			chunks_alloc;
+	uint32		chunk_used;		/* bytes used in the last chunk */
+	MemoryContext memctx;
+	uint32	   *intern_buckets; /* id+1, linear probing; 0 = empty */
+	uint32		intern_nbuckets;
+	uint32	   *intern_chunk;	/* arena chunk index per id */
+	uint32	   *intern_pos;		/* arena offset in the chunk per id */
+	uint32	   *intern_len;		/* content length per id */
+	uint32	   *intern_hash;	/* content hash per id */
+	uint32		nintern;
+	Size		mem_arena;		/* intern arrays + arena bytes, reset-stable */
 	Size		mem_used;
 	bool		converted;
 } VectorAggFastGroups;
@@ -1015,8 +1056,22 @@ fast_groups_supported(VectorAggState *state, VectorBatch *batch)
 			return false;
 		column = &batch->columns[attno - 1];
 		typlen = column->typlen;
-		if (!column->typbyval ||
-			(typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8))
+		if (!column->typbyval)
+		{
+			/*
+			 * Pass-by-reference keys intern their bytes, so equality
+			 * must stay byte-wise like the type's equality: text and
+			 * varchar (deterministic-collation texteq), and bpchar,
+			 * whose values of one column share one typmod and are
+			 * blank-padded to it, so equal padded values are byte-equal.
+			 * Anything else with a semantic compare (numeric scales,
+			 * nondeterministic collations) stays out.
+			 */
+			if (column->typid != TEXTOID && column->typid != VARCHAROID &&
+				column->typid != BPCHAROID)
+				return false;
+		}
+		else if (typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8)
 			return false;
 	}
 	return true;
@@ -1056,11 +1111,135 @@ fast_groups_init(VectorAggState *state, VectorBatch *batch)
 		t->keycols[col] = attno - 1;
 		t->keylen[col] = batch->columns[attno - 1].typlen;
 		t->keytypid[col] = batch->columns[attno - 1].typid;
+		t->key_text[col] = !batch->columns[attno - 1].typbyval;
 	}
+	t->memctx = state->context;
+	t->intern_nbuckets = 1024;
+	t->intern_buckets = MemoryContextAllocZero(t->memctx,
+											   sizeof(uint32) * t->intern_nbuckets);
+	t->intern_chunk = MemoryContextAlloc(t->memctx,
+										 sizeof(uint32) * t->intern_nbuckets);
+	t->intern_pos = MemoryContextAlloc(t->memctx,
+									   sizeof(uint32) * t->intern_nbuckets);
+	t->intern_len = MemoryContextAlloc(t->memctx,
+									   sizeof(uint32) * t->intern_nbuckets);
+	t->intern_hash = MemoryContextAlloc(t->memctx,
+										sizeof(uint32) * t->intern_nbuckets);
+	t->mem_arena = sizeof(uint32) * t->intern_nbuckets * 5;
 	t->mem_used = sizeof(uint32) * nbuckets +
 		t->nslots * (sizeof(uint64) * VFAST_WORDS +
-					 sizeof(AggStatePerGroupData) * t->ntrans);
+						 sizeof(AggStatePerGroupData) * t->ntrans) +
+		t->mem_arena;
 	state->fast = t;
+}
+
+/* The arena bytes of an interned id. */
+static inline char *
+fast_intern_bytes(const VectorAggFastGroups *t, uint32 id)
+{
+	return t->blob_chunks[t->intern_chunk[id]] + t->intern_pos[id];
+}
+
+/*
+ * Intern one group-key value's bytes: return the packed word
+ * (len << 32) | (id + 1) with the bytes copied into the arena.  Equal
+ * contents share one id, so word equality stays the key equality and
+ * the hash and compare paths need no change.  Entries grow with
+ * distinct values, not with rows.
+ */
+static uint32
+fast_intern(VectorAggFastGroups *t, const char *bytes, int len)
+{
+	uint32		h = DatumGetUInt32(hash_any((const unsigned char *) bytes, len));
+	uint32		mask = t->intern_nbuckets - 1;
+	uint32		idx = h & mask;
+	uint32		id;
+	uint32		chunkno;
+	uint32		pos;
+	char	   *chunk;
+
+	while ((id = t->intern_buckets[idx]) != 0)
+	{
+		id--;
+		if (t->intern_hash[id] == h && t->intern_len[id] == (uint32) len &&
+			memcmp(fast_intern_bytes(t, id), bytes, len) == 0)
+			return ((uint64) len << 32) | (id + 1);
+		idx = (idx + 1) & mask;
+	}
+
+	if (t->nintern + 1 > t->intern_nbuckets * 3 / 4)
+	{
+		uint32		nb = t->intern_nbuckets * 2;
+		uint32	   *buckets = MemoryContextAllocZero(t->memctx,
+																 sizeof(uint32) * nb);
+		uint32		i;
+
+		for (i = 0; i < t->nintern; i++)
+		{
+			uint32		j = t->intern_hash[i] & (nb - 1);
+
+			while (buckets[j] != 0)
+				j = (j + 1) & (nb - 1);
+			buckets[j] = i + 1;
+		}
+		pfree(t->intern_buckets);
+		t->intern_buckets = buckets;
+		t->intern_chunk = repalloc(t->intern_chunk, sizeof(uint32) * nb);
+		t->intern_pos = repalloc(t->intern_pos, sizeof(uint32) * nb);
+		t->intern_len = repalloc(t->intern_len, sizeof(uint32) * nb);
+		t->intern_hash = repalloc(t->intern_hash, sizeof(uint32) * nb);
+		t->mem_arena += sizeof(uint32) * (nb - t->intern_nbuckets) * 5;
+		t->intern_nbuckets = nb;
+		mask = nb - 1;
+		idx = h & mask;
+		while (t->intern_buckets[idx] != 0)
+			idx = (idx + 1) & mask;
+	}
+
+	/* append the bytes to the arena */
+	if (t->nchunks == 0 || t->chunk_used + (uint32) len > VFAST_BLOB_CHUNK)
+	{
+		uint32		chunksz = Max((uint32) len, VFAST_BLOB_CHUNK);
+
+		if (t->nchunks >= t->chunks_alloc)
+		{
+			t->chunks_alloc = t->chunks_alloc == 0 ? 16 : t->chunks_alloc * 2;
+			t->blob_chunks = t->blob_chunks == NULL
+				? MemoryContextAlloc(t->memctx, sizeof(char *) * t->chunks_alloc)
+				: repalloc(t->blob_chunks, sizeof(char *) * t->chunks_alloc);
+		}
+		t->blob_chunks[t->nchunks] = MemoryContextAlloc(t->memctx, chunksz);
+		t->mem_arena += chunksz;
+		t->nchunks++;
+		t->chunk_used = 0;
+	}
+	chunkno = t->nchunks - 1;
+	pos = t->chunk_used;
+	chunk = t->blob_chunks[chunkno];
+	memcpy(chunk + pos, bytes, len);
+	t->chunk_used += len;
+
+	id = t->nintern++;
+	t->intern_chunk[id] = chunkno;
+	t->intern_pos[id] = pos;
+	t->intern_len[id] = (uint32) len;
+	t->intern_hash[id] = h;
+	t->mem_arena += len;
+	t->intern_buckets[idx] = id + 1;
+	return ((uint64) len << 32) | (id + 1);
+}
+
+/* Build a text datum holding an interned id's bytes. */
+static Datum
+fast_intern_datum(VectorAggFastGroups *t, uint64 word)
+{
+	uint32		id = (uint32) (word & 0xFFFFFFFF) - 1;
+	uint32		len = t->intern_len[id];
+	char	   *vl = MemoryContextAlloc(t->memctx, VARHDRSZ + len);
+
+	SET_VARSIZE(vl, VARHDRSZ + len);
+	memcpy(VARDATA(vl), fast_intern_bytes(t, id), len);
+	return PointerGetDatum(vl);
 }
 
 /*
@@ -1120,6 +1299,31 @@ fast_key_pack(VectorAggFastGroups *t, VectorBatch *batch, int row,
 		if ((column->nulls[row / 64] & ((uint64) 1 << (row % 64))) == 0)
 		{
 			d = VectorColumnGetDatum(column, row);
+			if (t->key_text[c])
+			{
+				/*
+				 * Intern the value's bytes; the copy detaches the key
+				 * from the batch's block buffers, so the word survives
+				 * batch recycling.  Short and long varlena headers
+				 * parse to the same content bytes.
+				 */
+				char	   *vl = (char *) PG_DETOAST_DATUM_PACKED(d);
+				const char *bytes;
+				int			blen;
+
+				if (VARATT_IS_1B(vl))
+				{
+					bytes = VARDATA_1B(vl);
+					blen = VARSIZE_1B(vl) - VARHDRSZ_SHORT;
+				}
+				else
+				{
+					bytes = VARDATA(vl);
+					blen = VARSIZE(vl) - VARHDRSZ;
+				}
+				key[c + 1] = fast_intern(t, bytes, blen);
+				continue;
+			}
 			switch (t->keylen[c])
 			{
 				case 8:
@@ -1185,21 +1389,24 @@ fast_convert(VectorAggState *state)
 		{
 			uint64		w = k[c + 1];
 
-			switch (t->keylen[c])
-			{
-				case 8:
-					hashslot->tts_values[c] = Int64GetDatum((int64) w);
-					break;
-				case 4:
-					hashslot->tts_values[c] = Int32GetDatum((int32) (uint32) w);
-					break;
-				case 2:
-					hashslot->tts_values[c] = Int16GetDatum((int16) (uint16) w);
-					break;
-				default:
-					hashslot->tts_values[c] = Int8GetDatum((int8) (uint8) w);
-					break;
-			}
+			if (t->key_text[c] && ((k[0] >> c) & 1) == 0)
+				hashslot->tts_values[c] = fast_intern_datum(t, w);
+			else
+				switch (t->keylen[c])
+				{
+					case 8:
+						hashslot->tts_values[c] = Int64GetDatum((int64) w);
+						break;
+					case 4:
+						hashslot->tts_values[c] = Int32GetDatum((int32) (uint32) w);
+						break;
+					case 2:
+						hashslot->tts_values[c] = Int16GetDatum((int16) (uint16) w);
+						break;
+					default:
+						hashslot->tts_values[c] = Int8GetDatum((int8) (uint8) w);
+						break;
+				}
 			hashslot->tts_isnull[c] = (k[0] >> c) & 1;
 		}
 		ExecStoreVirtualTuple(hashslot);
@@ -1343,6 +1550,16 @@ fast_retrieve_next(VectorAggState *state)
 				continue;
 			}
 			firstSlot->tts_isnull[varNumber] = false;
+			if (t->key_text[c])
+			{
+				/*
+				 * A fresh datum per group from the arena; it lives in the
+				 * aggregate's context until the consumer materializes
+				 * the row, like any virtual-slot by-ref value.
+				 */
+				firstSlot->tts_values[varNumber] = fast_intern_datum(t, w);
+				continue;
+			}
 			switch (t->keylen[c])
 			{
 				case 8:
