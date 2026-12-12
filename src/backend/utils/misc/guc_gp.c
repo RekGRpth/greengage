@@ -562,24 +562,6 @@ static const struct config_enum_entry gp_postmaster_address_family_options[] = {
 
 IndexCheckType gp_indexcheck_insert = INDEX_CHECK_NONE;
 
-static bool
-check_gp_aocs_dec_cache_size(int *newval, void **extra, GucSource source)
-{
-	/*
-	 * The cache pays off only under the vectorized execution; silently
-	 * clamp the size to zero while the vectorized execution is off (the
-	 * datum stream layer keeps the cache inert in that state anyway).
-	 */
-	if (*newval > 0 && gp_vectorized_execution == GP_VECTORIZED_EXECUTION_OFF)
-	{
-		ereport(NOTICE,
-				(errmsg("the decoded AOCS block cache requires the "
-						"vectorized execution: gp_aocs_dec_cache_size is "
-						"clamped to zero")));
-		*newval = 0;
-	}
-	return true;
-}
 
 struct config_bool ConfigureNamesBool_gp[] =
 {
@@ -3263,7 +3245,7 @@ struct config_int ConfigureNamesInt_gp[] =
 		},
 		&gp_aocs_dec_cache_size_kb,
 		0, 0, 2 * 1024 * 1024,
-		check_gp_aocs_dec_cache_size, NULL, NULL
+		NULL, NULL, NULL
 	},
 
 	{
