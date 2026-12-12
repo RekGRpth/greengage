@@ -1453,6 +1453,8 @@ datumstreamread_block_content(DatumStreamRead * acc)
 		{
 			AocsDecCacheKey key;
 			AocsDecCacheEntry *hit = NULL;
+
+			memset(&key, 0, sizeof(key));
 			uint8	   *stored;
 
 			/*
