@@ -113,7 +113,8 @@ select proname from pg_proc where proname like E'RI\\_FKey%del' order by 1;
  Index Only Scan using pg_proc_proname_args_nsp_index on pg_proc
    Index Cond: ((proname >= 'RI_FKey'::text) AND (proname < 'RI_FKez'::text))
    Filter: (proname ~~ 'RI\_FKey%del'::text)
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 select proname from pg_proc where proname like E'RI\\_FKey%del' order by 1;
         proname         
@@ -132,7 +133,8 @@ select proname from pg_proc where proname ilike '00%foo' order by 1;
  Index Only Scan using pg_proc_proname_args_nsp_index on pg_proc
    Index Cond: ((proname >= '00'::text) AND (proname < '01'::text))
    Filter: (proname ~~* '00%foo'::text)
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 select proname from pg_proc where proname ilike '00%foo' order by 1;
  proname 
@@ -145,7 +147,8 @@ select proname from pg_proc where proname ilike 'ri%foo' order by 1;
 -----------------------------------------------------------------
  Index Only Scan using pg_proc_proname_args_nsp_index on pg_proc
    Filter: (proname ~~* 'ri%foo'::text)
-(2 rows)
+ Optimizer: Postgres query optimizer
+(3 rows)
 
 set enable_indexscan to false;
 set enable_bitmapscan to true;
@@ -160,7 +163,8 @@ select proname from pg_proc where proname like E'RI\\_FKey%del' order by 1;
          Filter: (proname ~~ 'RI\_FKey%del'::text)
          ->  Bitmap Index Scan on pg_proc_proname_args_nsp_index
                Index Cond: ((proname >= 'RI_FKey'::text) AND (proname < 'RI_FKez'::text))
-(6 rows)
+ Optimizer: Postgres query optimizer
+(7 rows)
 
 select proname from pg_proc where proname like E'RI\\_FKey%del' order by 1;
         proname         
@@ -182,7 +186,8 @@ select proname from pg_proc where proname ilike '00%foo' order by 1;
          Filter: (proname ~~* '00%foo'::text)
          ->  Bitmap Index Scan on pg_proc_proname_args_nsp_index
                Index Cond: ((proname >= '00'::text) AND (proname < '01'::text))
-(6 rows)
+ Optimizer: Postgres query optimizer
+(7 rows)
 
 select proname from pg_proc where proname ilike '00%foo' order by 1;
  proname 
@@ -197,7 +202,7 @@ select proname from pg_proc where proname ilike 'ri%foo' order by 1;
 -----------------------------------------------------------------
  Index Only Scan using pg_proc_proname_args_nsp_index on pg_proc
    Filter: (proname ~~* 'ri%foo'::text)
-(2 rows)
+(3 rows)
 
 reset enable_seqscan;
 reset enable_indexscan;
@@ -210,13 +215,13 @@ insert into btree_bpchar values ('foo'), ('foo  '), ('fool'), ('bar'), ('quux');
 -- doesn't match index:
 explain (costs off)
 select * from btree_bpchar where f1 like 'foo';
-                QUERY PLAN                
-------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on btree_bpchar
-         Filter: (f1 ~~ 'foo'::text)
- Optimizer: Postgres query optimizer
-(4 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on btree_bpchar
+               Filter: (f1 ~~ 'foo'::text)
+(5 rows)
 
 select * from btree_bpchar where f1 like 'foo';
  f1  
@@ -226,13 +231,13 @@ select * from btree_bpchar where f1 like 'foo';
 
 explain (costs off)
 select * from btree_bpchar where f1 like 'foo%';
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on btree_bpchar
-         Filter: (f1 ~~ 'foo%'::text)
- Optimizer: Postgres query optimizer
-(4 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on btree_bpchar
+               Filter: (f1 ~~ 'foo%'::text)
+(5 rows)
 
 select * from btree_bpchar where f1 like 'foo%';
   f1   
@@ -276,9 +281,9 @@ select * from btree_bpchar where f1::bpchar like 'foo%';
 select * from btree_bpchar where f1::bpchar like 'foo%';
   f1   
 -------
+ foo  
  foo
  fool
- foo  
 (3 rows)
 
 explain (costs off)
@@ -380,9 +385,9 @@ SELECT reltuples FROM pg_class WHERE relname='btree_stats_tbl';
 SELECT gp_segment_id, relname, reltuples FROM gp_dist_random('pg_class') WHERE relname = 'btree_stats_idx';
  gp_segment_id |     relname     | reltuples 
 ---------------+-----------------+-----------
-             0 | btree_stats_idx |         0
              1 | btree_stats_idx |         0
              2 | btree_stats_idx |         0
+             0 | btree_stats_idx |         0
 (3 rows)
 
 SELECT reltuples FROM pg_class WHERE relname='btree_stats_idx';
@@ -403,9 +408,9 @@ SELECT reltuples FROM pg_class WHERE relname='btree_stats_tbl';
 SELECT gp_segment_id, relname, reltuples FROM gp_dist_random('pg_class') WHERE relname = 'btree_stats_idx';
  gp_segment_id |     relname     | reltuples 
 ---------------+-----------------+-----------
-             0 | btree_stats_idx |         1
              1 | btree_stats_idx |         1
              2 | btree_stats_idx |         0
+             0 | btree_stats_idx |         1
 (3 rows)
 
 SELECT reltuples FROM pg_class WHERE relname='btree_stats_idx';

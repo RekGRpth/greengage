@@ -2353,7 +2353,7 @@ select t <-> 'q0987wertyu0988', t from test_trgm order by t <-> 'q0987wertyu0988
          ->  Limit
                ->  Index Scan using trgm_idx on test_trgm
                      Order By: (t <-> 'q0987wertyu0988'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 select t <-> 'q0987wertyu0988', t from test_trgm order by t <-> 'q0987wertyu0988' limit 2;
@@ -3522,7 +3522,7 @@ explain (costs off)
          Recheck Cond: (t ~~ '%BCD%'::text)
          ->  Bitmap Index Scan on test2_idx_gin
                Index Cond: (t ~~ '%BCD%'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 explain (costs off)
@@ -3534,7 +3534,7 @@ explain (costs off)
          Recheck Cond: (t ~~* '%BCD%'::text)
          ->  Bitmap Index Scan on test2_idx_gin
                Index Cond: (t ~~* '%BCD%'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 select * from test2 where t like '%BCD%';
@@ -3587,7 +3587,7 @@ explain (costs off)
          Recheck Cond: (t ~ '[abc]{3}'::text)
          ->  Bitmap Index Scan on test2_idx_gin
                Index Cond: (t ~ '[abc]{3}'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 explain (costs off)
@@ -3599,7 +3599,7 @@ explain (costs off)
          Recheck Cond: (t ~* 'DEF'::text)
          ->  Bitmap Index Scan on test2_idx_gin
                Index Cond: (t ~* 'DEF'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 select * from test2 where t ~ '[abc]{3}';
@@ -3617,10 +3617,10 @@ select * from test2 where t ~ 'a[bc]+d';
 select * from test2 where t ~ '(abc)*$';
       t      
 -------------
- abcdef
  quark
    z foo bar
  /123/-45/
+ abcdef
 (4 rows)
 
 select * from test2 where t ~* 'DEF';
@@ -3673,8 +3673,8 @@ select * from test2 where t ~ 'q';
 select * from test2 where t ~ '[a-z]{3}';
       t      
 -------------
-   z foo bar
  quark
+   z foo bar
  abcdef
 (3 rows)
 
@@ -3729,7 +3729,7 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using test2_idx_gist on test2
          Index Cond: (t ~~ '%BCD%'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3739,7 +3739,7 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using test2_idx_gist on test2
          Index Cond: (t ~~* '%BCD%'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select * from test2 where t like '%BCD%';
@@ -3790,7 +3790,7 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using test2_idx_gist on test2
          Index Cond: (t ~ '[abc]{3}'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3800,7 +3800,7 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using test2_idx_gist on test2
          Index Cond: (t ~* 'DEF'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select * from test2 where t ~ '[abc]{3}';
@@ -3818,10 +3818,10 @@ select * from test2 where t ~ 'a[bc]+d';
 select * from test2 where t ~ '(abc)*$';
       t      
 -------------
- quark
- abcdef
    z foo bar
  /123/-45/
+ abcdef
+ quark
 (4 rows)
 
 select * from test2 where t ~* 'DEF';
@@ -3874,9 +3874,9 @@ select * from test2 where t ~ 'q';
 select * from test2 where t ~ '[a-z]{3}';
       t      
 -------------
+   z foo bar
  abcdef
  quark
-   z foo bar
 (3 rows)
 
 select * from test2 where t ~* '(a{10}|b{10}|c{10}){10}';
@@ -3938,18 +3938,19 @@ SELECT similarity('Szczecin', 'Warsaw');
 EXPLAIN (COSTS OFF)
 SELECT DISTINCT city, similarity(city, 'Warsaw'), show_limit()
   FROM restaurants WHERE city % 'Warsaw';
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: city, (similarity(city, 'Warsaw'::text)), ('0.3'::real)
-         ->  Sort
-               Sort Key: city, (similarity(city, 'Warsaw'::text)), ('0.3'::real)
-               ->  Index Scan using restaurants_city_idx on restaurants
-                     Index Cond: (city % 'Warsaw'::text)
-                     Filter: (city % 'Warsaw'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: restaurants.city, (similarity(restaurants.city, 'Warsaw'::text)), ('0.3'::real)
+               ->  Sort
+                     Sort Key: restaurants.city, (similarity(restaurants.city, 'Warsaw'::text)), ('0.3'::real)
+                     ->  Index Scan using restaurants_city_idx on restaurants
+                           Index Cond: (city % 'Warsaw'::text)
+                           Filter: (city % 'Warsaw'::text)
+ Optimizer: GPORCA
+(10 rows)
 
 SELECT set_limit(0.3);
  set_limit 

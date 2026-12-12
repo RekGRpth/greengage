@@ -180,14 +180,14 @@ UNION ALL
 SELECT f1 FROM INT4_TBL;
           ten          
 -----------------------
+                123456
+               -123456
                      0
                 -34.84
                -1004.3
  -1.2345678901234e+200
  -1.2345678901234e-200
                      0
-                123456
-               -123456
             2147483647
            -2147483647
 (10 rows)
@@ -234,14 +234,14 @@ UNION ALL
 SELECT f1 FROM CHAR_TBL;
  eight 
 -------
- a
+ ab
+ abcd
+ abcd
  ab
  abcd
  abcd
  a
- ab
- abcd
- abcd
+ a
 (8 rows)
 
 SELECT f1 AS five FROM TEXT_TBL
@@ -351,24 +351,27 @@ set enable_hashagg to on;
 explain (costs off)
 select count(*) from
   ( select unique1 from tenk1 intersect select fivethous from tenk1 ) ss;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Hash Join
-                     Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM tenk1_1.fivethous))
-                     ->  HashAggregate
-                           Group Key: tenk1.unique1
-                           ->  Seq Scan on tenk1
-                     ->  Hash
+                     Hash Cond: (NOT (vector_region.unique1 IS DISTINCT FROM vector_region_2.fivethous))
+                     ->  Custom Scan (VectorRegion)
                            ->  HashAggregate
-                                 Group Key: tenk1_1.fivethous
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: tenk1_1.fivethous
-                                       ->  Seq Scan on tenk1 tenk1_1
+                                 Group Key: tenk1.unique1
+                                 ->  Seq Scan on tenk1
+                     ->  Hash
+                           ->  Custom Scan (VectorRegion)
+                                 ->  HashAggregate
+                                       Group Key: vector_region_1.fivethous
+                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                             Hash Key: vector_region_1.fivethous
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on tenk1 tenk1_1
  Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+(18 rows)
 
 select count(*) from
   ( select unique1 from tenk1 intersect select fivethous from tenk1 ) ss;
@@ -379,21 +382,23 @@ select count(*) from
 
 explain (costs off)
 select unique1 from tenk1 except select unique2 from tenk1 where unique2 != 10;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: tenk1.unique1
-         ->  Hash Anti Join
-               Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM tenk1_1.unique2))
-               ->  Seq Scan on tenk1
-               ->  Hash
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: tenk1_1.unique2
-                           ->  Seq Scan on tenk1 tenk1_1
-                                 Filter: (unique2 <> 10)
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: tenk1.unique1
+               ->  Hash Anti Join
+                     Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM vector_region.unique2))
+                     ->  Seq Scan on tenk1
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.unique2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on tenk1 tenk1_1
+                                             Filter: (unique2 <> 10)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(14 rows)
 
 select unique1 from tenk1 except select unique2 from tenk1 where unique2 != 10;
  unique1 
@@ -405,24 +410,27 @@ set enable_hashagg to off;
 explain (costs off)
 select count(*) from
   ( select unique1 from tenk1 intersect select fivethous from tenk1 ) ss;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Hash Join
-                     Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM tenk1_1.fivethous))
-                     ->  HashAggregate
-                           Group Key: tenk1.unique1
-                           ->  Seq Scan on tenk1
-                     ->  Hash
+                     Hash Cond: (NOT (vector_region.unique1 IS DISTINCT FROM vector_region_2.fivethous))
+                     ->  Custom Scan (VectorRegion)
                            ->  HashAggregate
-                                 Group Key: tenk1_1.fivethous
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: tenk1_1.fivethous
-                                       ->  Seq Scan on tenk1 tenk1_1
+                                 Group Key: tenk1.unique1
+                                 ->  Seq Scan on tenk1
+                     ->  Hash
+                           ->  Custom Scan (VectorRegion)
+                                 ->  HashAggregate
+                                       Group Key: vector_region_1.fivethous
+                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                             Hash Key: vector_region_1.fivethous
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on tenk1 tenk1_1
  Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+(18 rows)
 
 select count(*) from
   ( select unique1 from tenk1 intersect select fivethous from tenk1 ) ss;
@@ -433,21 +441,23 @@ select count(*) from
 
 explain (costs off)
 select unique1 from tenk1 except select unique2 from tenk1 where unique2 != 10;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: tenk1.unique1
-         ->  Hash Anti Join
-               Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM tenk1_1.unique2))
-               ->  Seq Scan on tenk1
-               ->  Hash
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: tenk1_1.unique2
-                           ->  Seq Scan on tenk1 tenk1_1
-                                 Filter: (unique2 <> 10)
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: tenk1.unique1
+               ->  Hash Anti Join
+                     Hash Cond: (NOT (tenk1.unique1 IS DISTINCT FROM vector_region.unique2))
+                     ->  Seq Scan on tenk1
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.unique2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on tenk1 tenk1_1
+                                             Filter: (unique2 <> 10)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(14 rows)
 
 select unique1 from tenk1 except select unique2 from tenk1 where unique2 != 10;
  unique1 
@@ -566,11 +576,11 @@ SELECT q1 FROM int8_tbl EXCEPT (((SELECT q2 FROM int8_tbl ORDER BY q2 LIMIT 1)))
 (((((select * from int8_tbl)))));
         q1        |        q2         
 ------------------+-------------------
-              123 |               456
-              123 |  4567890123456789
  4567890123456789 |               123
  4567890123456789 |  4567890123456789
  4567890123456789 | -4567890123456789
+              123 |               456
+              123 |  4567890123456789
 (5 rows)
 
 --
@@ -743,12 +753,13 @@ explain (costs off)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
          ->  Result
-               Filter: (((t1.a || t1.b)) = 'ab'::text)
-               ->  Seq Scan on t1
+               Filter: (vector_region.ab = 'ab'::text)
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t1
          ->  Index Scan using t2_pkey on t2
                Index Cond: (ab = 'ab'::text)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(8 rows)
+(9 rows)
 
 explain (costs off)
  SELECT * FROM
@@ -756,23 +767,25 @@ explain (costs off)
   UNION
   SELECT * FROM t2) t
  WHERE ab = 'ab';
-                               QUERY PLAN                                
--------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: ((t1.a || t1.b))
-         ->  Sort
-               Sort Key: ((t1.a || t1.b))
-               ->  Append
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: ((t1.a || t1.b))
-                           ->  Result
-                                 Filter: (((t1.a || t1.b)) = 'ab'::text)
-                                 ->  Seq Scan on t1
-                     ->  Index Scan using t2_pkey on t2
-                           Index Cond: (ab = 'ab'::text)
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region.ab
+               ->  Sort
+                     Sort Key: vector_region.ab
+                     ->  Append
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.ab
+                                 ->  Result
+                                       Filter: (vector_region.ab = 'ab'::text)
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on t1
+                           ->  Index Scan using t2_pkey on t2
+                                 Index Cond: (ab = 'ab'::text)
  Optimizer: Pivotal Optimizer (GPORCA)
-(14 rows)
+(16 rows)
 
 --
 -- Test that ORDER BY for UNION ALL can be pushed down to inheritance
@@ -855,12 +868,13 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Merge Append
          Sort Key: events.event_id
          ->  Index Scan using events_pkey on events
-         ->  Sort
-               Sort Key: events_child.event_id
-               ->  Seq Scan on events_child
+         ->  Custom Scan (VectorRegion)
+               ->  Sort
+                     Sort Key: events_child.event_id
+                     ->  Seq Scan on events_child
          ->  Index Scan using other_events_pkey on other_events
  Optimizer: Postgres query optimizer
-(10 rows)
+(11 rows)
 
 reset enable_seqscan;
 drop table events_child, events, other_events;
@@ -877,9 +891,10 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on tenk1 b
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on tenk1 b
  Optimizer: Postgres query optimizer
-(3 rows)
+(4 rows)
 
 -- Test that we push quals into UNION sub-selects only when it's safe
 explain (costs off)
@@ -889,8 +904,8 @@ SELECT * FROM
    SELECT 2 AS t, 4 AS x) ss
 WHERE x < 4
 ORDER BY x;
-              QUERY PLAN               
----------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Sort
    Sort Key: (2)
    ->  Append
@@ -995,28 +1010,31 @@ select distinct q1 from
    union all
    select distinct * from int8_tbl i82) ss
 where q2 = q2;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: i81.q1
-         ->  Sort
-               Sort Key: i81.q1
-               ->  Append
-                     ->  GroupAggregate
-                           Group Key: i81.q1
-                           ->  Sort
-                                 Sort Key: i81.q1
-                                 ->  Seq Scan on int8_tbl i81
-                                       Filter: (q2 = q2)
-                     ->  GroupAggregate
-                           Group Key: i82.q1
-                           ->  Sort
-                                 Sort Key: i82.q1
-                                 ->  Seq Scan on int8_tbl i82
-                                       Filter: (q2 = q2)
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region.q1
+               ->  Sort
+                     Sort Key: vector_region.q1
+                     ->  Append
+                           ->  Custom Scan (VectorRegion)
+                                 ->  GroupAggregate
+                                       Group Key: i81.q1
+                                       ->  Sort
+                                             Sort Key: i81.q1
+                                             ->  Seq Scan on int8_tbl i81
+                                                   Filter: (q2 = q2)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  GroupAggregate
+                                       Group Key: i82.q1
+                                       ->  Sort
+                                             Sort Key: i82.q1
+                                             ->  Seq Scan on int8_tbl i82
+                                                   Filter: (q2 = q2)
  Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
+(22 rows)
 
 select distinct q1 from
   (select distinct * from int8_tbl i81
@@ -1035,28 +1053,31 @@ select distinct q1 from
    union all
    select distinct * from int8_tbl i82) ss
 where -q1 = q2;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: i81.q1
-         ->  Sort
-               Sort Key: i81.q1
-               ->  Append
-                     ->  GroupAggregate
-                           Group Key: i81.q1
-                           ->  Sort
-                                 Sort Key: i81.q1
-                                 ->  Seq Scan on int8_tbl i81
-                                       Filter: ((- q1) = q2)
-                     ->  GroupAggregate
-                           Group Key: i82.q1
-                           ->  Sort
-                                 Sort Key: i82.q1
-                                 ->  Seq Scan on int8_tbl i82
-                                       Filter: ((- q1) = q2)
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region.q1
+               ->  Sort
+                     Sort Key: vector_region.q1
+                     ->  Append
+                           ->  Custom Scan (VectorRegion)
+                                 ->  GroupAggregate
+                                       Group Key: i81.q1
+                                       ->  Sort
+                                             Sort Key: i81.q1
+                                             ->  Seq Scan on int8_tbl i81
+                                                   Filter: ((- q1) = q2)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  GroupAggregate
+                                       Group Key: i82.q1
+                                       ->  Sort
+                                             Sort Key: i82.q1
+                                             ->  Seq Scan on int8_tbl i82
+                                                   Filter: ((- q1) = q2)
  Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
+(22 rows)
 
 select distinct q1 from
   (select distinct * from int8_tbl i81
@@ -1080,19 +1101,21 @@ explain (costs off)
 select * from
   (select * from t3 a union all select * from t3 b) ss
   join int4_tbl on f1 = expensivefunc(x);
-                          QUERY PLAN                           
----------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (expensivefunc(a.x) = int4_tbl.f1)
-         ->  Append
-               ->  Seq Scan on t3 a
-               ->  Seq Scan on t3 b
+         Hash Cond: (expensivefunc(vector_region.x) = vector_region_1.f1)
+         ->  Custom Scan (VectorRegion)
+               ->  Append
+                     ->  Seq Scan on t3 a
+                     ->  Seq Scan on t3 b
          ->  Hash
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                     ->  Seq Scan on int4_tbl
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on int4_tbl
  Optimizer: Pivotal Optimizer (GPORCA) version 3.1.0
-(10 rows)
+(12 rows)
 
 select * from
   (select * from t3 a union all select * from t3 b) ss
@@ -1112,18 +1135,20 @@ select * from
    union all
    select *, 1 as x from int8_tbl b) ss
 where (x = 0) or (q1 >= q2 and q1 <= q2);
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
          ->  Result
-               Filter: (((0) = 0) OR ((a.q1 >= a.q2) AND (a.q1 <= a.q2)))
-               ->  Seq Scan on int8_tbl a
+               Filter: ((vector_region.x = 0) OR ((vector_region.q1 >= vector_region.q2) AND (vector_region.q1 <= vector_region.q2)))
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on int8_tbl a
          ->  Result
-               Filter: (((1) = 0) OR ((b.q1 >= b.q2) AND (b.q1 <= b.q2)))
-               ->  Seq Scan on int8_tbl b
+               Filter: ((vector_region_1.x = 0) OR ((vector_region_1.q1 >= vector_region_1.q2) AND (vector_region_1.q1 <= vector_region_1.q2)))
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on int8_tbl b
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(11 rows)
 
 select * from
   (select *, 0 as x from int8_tbl a

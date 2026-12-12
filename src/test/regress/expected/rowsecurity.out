@@ -157,11 +157,11 @@ SELECT * FROM pg_policies WHERE schemaname = 'regress_rls_schema' AND tablename 
 SET SESSION AUTHORIZATION regress_rls_bob;
 SET row_security TO ON;
 SELECT * FROM document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my first manga
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => great manga
 NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => great manga
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
@@ -172,8 +172,8 @@ NOTICE:  f_leak => awesome science fiction
 (5 rows)
 
 SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my first manga
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => great manga
 NOTICE:  f_leak => awesome science fiction
@@ -198,16 +198,16 @@ NOTICE:  f_leak => great manga
 -- viewpoint from regress_rls_carol
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM document WHERE f_leak(dtitle) ORDER BY did;
+NOTICE:  f_leak => my second manga
+NOTICE:  f_leak => great science fiction
+NOTICE:  f_leak => awesome science fiction
 NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
 NOTICE:  f_leak => my science fiction
+NOTICE:  f_leak => awesome technology book
 NOTICE:  f_leak => my first manga
-NOTICE:  f_leak => my second manga
-NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => great technology book
 NOTICE:  f_leak => great manga
-NOTICE:  f_leak => awesome science fiction
-NOTICE:  f_leak => awesome technology book
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
@@ -224,15 +224,15 @@ NOTICE:  f_leak => awesome technology book
 
 SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle) ORDER BY did;
 NOTICE:  f_leak => my first novel
+NOTICE:  f_leak => my second manga
 NOTICE:  f_leak => my second novel
 NOTICE:  f_leak => my science fiction
-NOTICE:  f_leak => my first manga
-NOTICE:  f_leak => my second manga
 NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => great technology book
-NOTICE:  f_leak => great manga
+NOTICE:  f_leak => my first manga
 NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => great technology book
 NOTICE:  f_leak => awesome technology book
+NOTICE:  f_leak => great manga
  cid | did | dlevel |      dauthor      |         dtitle          |      cname      
 -----+-----+--------+-------------------+-------------------------+-----------------
   11 |   1 |      1 | regress_rls_bob   | my first novel          | novel
@@ -261,46 +261,50 @@ NOTICE:  f_leak => awesome technology book
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM document WHERE f_leak(dtitle);
-                     QUERY PLAN                      
------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_carol'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_carol'::name)
    ->  Seq Scan on document
          Filter: ((dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle);
-                           QUERY PLAN                            
------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice3)
      ->  Gather Motion 1:1  (slice4; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_carol'::name)
-   ->  Hash Join
-         Hash Cond: (category.cid = document.cid)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)
-               ->  Seq Scan on category
-         ->  Hash
-               ->  Seq Scan on document
-                     Filter: ((dlevel <= $0) AND f_leak(dtitle))
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_carol'::name)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c2 = document.cid)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on category
+               ->  Hash
+                     ->  Seq Scan on document
+                           Filter: ((dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(13 rows)
+(16 rows)
 
 -- viewpoint from regress_rls_dave
 SET SESSION AUTHORIZATION regress_rls_dave;
 SELECT * FROM document WHERE f_leak(dtitle) ORDER BY did;
 NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
-NOTICE:  f_leak => my science fiction
 NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => great technology book
+NOTICE:  f_leak => my science fiction
 NOTICE:  f_leak => awesome science fiction
 NOTICE:  f_leak => awesome technology book
+NOTICE:  f_leak => great technology book
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
@@ -315,10 +319,10 @@ NOTICE:  f_leak => awesome technology book
 SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle) ORDER BY did;
 NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
-NOTICE:  f_leak => my science fiction
 NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => great technology book
+NOTICE:  f_leak => my science fiction
 NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => great technology book
 NOTICE:  f_leak => awesome technology book
  cid | did | dlevel |      dauthor      |         dtitle          |      cname      
 -----+-----+--------+-------------------+-------------------------+-----------------
@@ -337,31 +341,35 @@ EXPLAIN (COSTS OFF) SELECT * FROM document WHERE f_leak(dtitle);
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_dave'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_dave'::name)
    ->  Seq Scan on document
          Filter: ((cid <> 44) AND (cid <> 44) AND (cid < 50) AND (dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle);
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice3)
      ->  Gather Motion 1:1  (slice4; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_dave'::name)
-   ->  Hash Join
-         Hash Cond: (category.cid = document.cid)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)
-               ->  Seq Scan on category
-                     Filter: (cid < 50)
-         ->  Hash
-               ->  Seq Scan on document
-                     Filter: ((cid <> 44) AND (cid <> 44) AND (cid < 50) AND (dlevel <= $0) AND f_leak(dtitle))
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_dave'::name)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c2 = document.cid)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on category
+                                 Filter: (cid < 50)
+               ->  Hash
+                     ->  Seq Scan on document
+                           Filter: ((cid <> 44) AND (cid <> 44) AND (cid < 50) AND (dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(14 rows)
+(17 rows)
 
 -- 44 would technically fail for both p2r and p1r, but we should get an error
 -- back from p1r for this because it sorts first
@@ -380,11 +388,11 @@ ALTER POLICY p1 ON document USING (dauthor = current_user);
 -- viewpoint from regress_rls_bob again
 SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my science fiction
-NOTICE:  f_leak => my first manga
 NOTICE:  f_leak => my second manga
+NOTICE:  f_leak => my first manga
  did | cid | dlevel |     dauthor     |       dtitle       
 -----+-----+--------+-----------------+--------------------
    1 |  11 |      1 | regress_rls_bob | my first novel
@@ -395,11 +403,11 @@ NOTICE:  f_leak => my second manga
 (5 rows)
 
 SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle) ORDER by did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
+NOTICE:  f_leak => my first novel
+NOTICE:  f_leak => my second manga
 NOTICE:  f_leak => my science fiction
 NOTICE:  f_leak => my first manga
-NOTICE:  f_leak => my second manga
  cid | did | dlevel |     dauthor     |       dtitle       |      cname      
 -----+-----+--------+-----------------+--------------------+-----------------
   11 |   1 |      1 | regress_rls_bob | my first novel     | novel
@@ -412,9 +420,9 @@ NOTICE:  f_leak => my second manga
 -- viewpoint from rls_regres_carol again
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => great technology book
 NOTICE:  f_leak => great manga
+NOTICE:  f_leak => great science fiction
  did | cid | dlevel |      dauthor      |        dtitle         
 -----+-----+--------+-------------------+-----------------------
    6 |  22 |      1 | regress_rls_carol | great science fiction
@@ -423,9 +431,9 @@ NOTICE:  f_leak => great manga
 (3 rows)
 
 SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle) ORDER by did;
-NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => great technology book
 NOTICE:  f_leak => great manga
+NOTICE:  f_leak => great science fiction
  cid | did | dlevel |      dauthor      |        dtitle         |      cname      
 -----+-----+--------+-------------------+-----------------------+-----------------
   22 |   6 |      1 | regress_rls_carol | great science fiction | science fiction
@@ -434,8 +442,8 @@ NOTICE:  f_leak => great manga
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM document WHERE f_leak(dtitle);
-                          QUERY PLAN                           
----------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on document
          Filter: ((dauthor = 'regress_rls_carol'::name) AND f_leak(dtitle))
@@ -443,18 +451,20 @@ EXPLAIN (COSTS OFF) SELECT * FROM document WHERE f_leak(dtitle);
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM document NATURAL JOIN category WHERE f_leak(dtitle);
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (category.cid = document.cid)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)
-               ->  Seq Scan on category
-         ->  Hash
-               ->  Seq Scan on document
-                     Filter: ((dauthor = 'regress_rls_carol'::name) AND f_leak(dtitle))
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c2 = document.cid)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on category
+               ->  Hash
+                     ->  Seq Scan on document
+                           Filter: ((dauthor = 'regress_rls_carol'::name) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 -- interaction of FK/PK constraints
 SET SESSION AUTHORIZATION regress_rls_alice;
@@ -478,9 +488,7 @@ SELECT * FROM document d FULL OUTER JOIN category c on d.cid = c.cid ORDER BY d.
 
 -- GPDB: referential integrity checks are not enforced
 -- start_ignore
-DELETE FROM category WHERE cid = 33;    -- fails with FK violation
-ERROR:  update or delete on table "category" violates foreign key constraint "document_cid_fkey" on table "document"
-DETAIL:  Key is still referenced from table "document".
+-- DELETE FROM category WHERE cid = 33;    -- fails with FK violation
 -- end_ignore
 -- can insert FK referencing invisible PK
 SET SESSION AUTHORIZATION regress_rls_carol;
@@ -516,14 +524,14 @@ SET row_security TO ON;
 SELECT * FROM document;
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
-   1 |  11 |      1 | regress_rls_bob   | my first novel
    2 |  11 |      2 | regress_rls_bob   | my second novel
    3 |  22 |      2 | regress_rls_bob   | my science fiction
    4 |  44 |      1 | regress_rls_bob   | my first manga
-   5 |  44 |      2 | regress_rls_bob   | my second manga
-   6 |  22 |      1 | regress_rls_carol | great science fiction
    7 |  33 |      2 | regress_rls_carol | great technology book
    8 |  44 |      1 | regress_rls_carol | great manga
+   1 |  11 |      1 | regress_rls_bob   | my first novel
+   5 |  44 |      2 | regress_rls_bob   | my second manga
+   6 |  22 |      1 | regress_rls_carol | great science fiction
    9 |  22 |      1 | regress_rls_dave  | awesome science fiction
   10 |  33 |      2 | regress_rls_dave  | awesome technology book
   11 |  33 |      1 | regress_rls_carol | hoge
@@ -532,8 +540,8 @@ SELECT * FROM document;
 SELECT * FROM category;
  cid |      cname      
 -----+-----------------
-  11 | novel
   22 | science fiction
+  11 | novel
   33 | technology
   44 | manga
 (4 rows)
@@ -544,14 +552,14 @@ SET row_security TO OFF;
 SELECT * FROM document;
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
-   1 |  11 |      1 | regress_rls_bob   | my first novel
    2 |  11 |      2 | regress_rls_bob   | my second novel
    3 |  22 |      2 | regress_rls_bob   | my science fiction
    4 |  44 |      1 | regress_rls_bob   | my first manga
-   5 |  44 |      2 | regress_rls_bob   | my second manga
-   6 |  22 |      1 | regress_rls_carol | great science fiction
    7 |  33 |      2 | regress_rls_carol | great technology book
    8 |  44 |      1 | regress_rls_carol | great manga
+   1 |  11 |      1 | regress_rls_bob   | my first novel
+   5 |  44 |      2 | regress_rls_bob   | my second manga
+   6 |  22 |      1 | regress_rls_carol | great science fiction
    9 |  22 |      1 | regress_rls_dave  | awesome science fiction
   10 |  33 |      2 | regress_rls_dave  | awesome technology book
   11 |  33 |      1 | regress_rls_carol | hoge
@@ -560,10 +568,10 @@ SELECT * FROM document;
 SELECT * FROM category;
  cid |      cname      
 -----+-----------------
-  11 | novel
   22 | science fiction
-  33 | technology
   44 | manga
+  11 | novel
+  33 | technology
 (4 rows)
 
 -- database non-superuser with bypass privilege can bypass RLS policy when disabled
@@ -573,25 +581,25 @@ SELECT * FROM document;
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
-   2 |  11 |      2 | regress_rls_bob   | my second novel
-   3 |  22 |      2 | regress_rls_bob   | my science fiction
-   4 |  44 |      1 | regress_rls_bob   | my first manga
    5 |  44 |      2 | regress_rls_bob   | my second manga
    6 |  22 |      1 | regress_rls_carol | great science fiction
-   7 |  33 |      2 | regress_rls_carol | great technology book
-   8 |  44 |      1 | regress_rls_carol | great manga
    9 |  22 |      1 | regress_rls_dave  | awesome science fiction
   10 |  33 |      2 | regress_rls_dave  | awesome technology book
   11 |  33 |      1 | regress_rls_carol | hoge
+   2 |  11 |      2 | regress_rls_bob   | my second novel
+   3 |  22 |      2 | regress_rls_bob   | my science fiction
+   4 |  44 |      1 | regress_rls_bob   | my first manga
+   7 |  33 |      2 | regress_rls_carol | great technology book
+   8 |  44 |      1 | regress_rls_carol | great manga
 (11 rows)
 
 SELECT * FROM category;
  cid |      cname      
 -----+-----------------
-  11 | novel
   22 | science fiction
-  33 | technology
   44 | manga
+  11 | novel
+  33 | technology
 (4 rows)
 
 -- RLS policy does not apply to table owner when RLS enabled.
@@ -601,25 +609,25 @@ SELECT * FROM document;
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
-   2 |  11 |      2 | regress_rls_bob   | my second novel
-   3 |  22 |      2 | regress_rls_bob   | my science fiction
-   4 |  44 |      1 | regress_rls_bob   | my first manga
    5 |  44 |      2 | regress_rls_bob   | my second manga
    6 |  22 |      1 | regress_rls_carol | great science fiction
-   7 |  33 |      2 | regress_rls_carol | great technology book
-   8 |  44 |      1 | regress_rls_carol | great manga
    9 |  22 |      1 | regress_rls_dave  | awesome science fiction
   10 |  33 |      2 | regress_rls_dave  | awesome technology book
   11 |  33 |      1 | regress_rls_carol | hoge
+   2 |  11 |      2 | regress_rls_bob   | my second novel
+   3 |  22 |      2 | regress_rls_bob   | my science fiction
+   4 |  44 |      1 | regress_rls_bob   | my first manga
+   7 |  33 |      2 | regress_rls_carol | great technology book
+   8 |  44 |      1 | regress_rls_carol | great manga
 (11 rows)
 
 SELECT * FROM category;
  cid |      cname      
 -----+-----------------
-  11 | novel
   22 | science fiction
-  33 | technology
   44 | manga
+  11 | novel
+  33 | technology
 (4 rows)
 
 -- RLS policy does not apply to table owner when RLS disabled.
@@ -628,14 +636,14 @@ SET row_security TO OFF;
 SELECT * FROM document;
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
-   1 |  11 |      1 | regress_rls_bob   | my first novel
    2 |  11 |      2 | regress_rls_bob   | my second novel
    3 |  22 |      2 | regress_rls_bob   | my science fiction
    4 |  44 |      1 | regress_rls_bob   | my first manga
-   5 |  44 |      2 | regress_rls_bob   | my second manga
-   6 |  22 |      1 | regress_rls_carol | great science fiction
    7 |  33 |      2 | regress_rls_carol | great technology book
    8 |  44 |      1 | regress_rls_carol | great manga
+   1 |  11 |      1 | regress_rls_bob   | my first novel
+   5 |  44 |      2 | regress_rls_bob   | my second manga
+   6 |  22 |      1 | regress_rls_carol | great science fiction
    9 |  22 |      1 | regress_rls_dave  | awesome science fiction
   10 |  33 |      2 | regress_rls_dave  | awesome technology book
   11 |  33 |      1 | regress_rls_carol | hoge
@@ -644,10 +652,10 @@ SELECT * FROM document;
 SELECT * FROM category;
  cid |      cname      
 -----+-----------------
-  11 | novel
-  22 | science fiction
-  33 | technology
   44 | manga
+  22 | science fiction
+  11 | novel
+  33 | technology
 (4 rows)
 
 --
@@ -677,40 +685,41 @@ SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM t1;
  id  | a |  b  
 -----+---+-----
+ 202 | 2 | bcd
+ 302 | 2 | yyy
  102 | 2 | bbb
  104 | 4 | dad
- 202 | 2 | bcd
  204 | 4 | def
- 302 | 2 | yyy
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1;
-                QUERY PLAN                
-------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on t1
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t2
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t3
-               Filter: ((a % 2) = 0)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on t1
+                     Filter: ((a % 2) = 0)
+               ->  Seq Scan on t2
+                     Filter: ((a % 2) = 0)
+               ->  Seq Scan on t3
+                     Filter: ((a % 2) = 0)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 SELECT * FROM t1 WHERE f_leak(b);
+NOTICE:  f_leak => bcd
 NOTICE:  f_leak => bbb
 NOTICE:  f_leak => dad
-NOTICE:  f_leak => bcd
-NOTICE:  f_leak => def
 NOTICE:  f_leak => yyy
+NOTICE:  f_leak => def
  id  | a |  b  
 -----+---+-----
+ 202 | 2 | bcd
+ 302 | 2 | yyy
  102 | 2 | bbb
  104 | 4 | dad
- 202 | 2 | bcd
  204 | 4 | def
- 302 | 2 | yyy
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b);
@@ -731,25 +740,29 @@ EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b);
 SELECT tableoid::regclass, * FROM t1;
  tableoid | id  | a |  b  
 ----------+-----+---+-----
+ t2       | 202 | 2 | bcd
+ t3       | 302 | 2 | yyy
  t1       | 102 | 2 | bbb
  t1       | 104 | 4 | dad
- t2       | 202 | 2 | bcd
  t2       | 204 | 4 | def
- t3       | 302 | 2 | yyy
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT *, t1 FROM t1;
-                QUERY PLAN                
-------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Seq Scan on t1
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t2
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t3
-               Filter: ((a % 2) = 0)
-(9 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
+                     Filter: ((a % 2) = 0)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t2
+                     Filter: ((a % 2) = 0)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t3
+                     Filter: ((a % 2) = 0)
+ Optimizer: Postgres query optimizer
+(12 rows)
 
 -- reference to whole-row reference
 SELECT *, t1 FROM t1;
@@ -758,33 +771,36 @@ SELECT *, t1 FROM t1;
  102 | 2 | bbb | (102,2,bbb)
  104 | 4 | dad | (104,4,dad)
  202 | 2 | bcd | (202,2,bcd)
- 204 | 4 | def | (204,4,def)
  302 | 2 | yyy | (302,2,yyy)
+ 204 | 4 | def | (204,4,def)
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT *, t1 FROM t1;
-                QUERY PLAN                
-------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Seq Scan on t1
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t2
-               Filter: ((a % 2) = 0)
-         ->  Seq Scan on t3
-               Filter: ((a % 2) = 0)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
+                     Filter: ((a % 2) = 0)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t2
+                     Filter: ((a % 2) = 0)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t3
+                     Filter: ((a % 2) = 0)
  Optimizer: Postgres query optimizer
-(9 rows)
+(12 rows)
 
 -- for share/update lock
 SELECT * FROM t1 FOR SHARE;
  id  | a |  b  
 -----+---+-----
+ 202 | 2 | bcd
+ 302 | 2 | yyy
  102 | 2 | bbb
  104 | 4 | dad
- 202 | 2 | bcd
  204 | 4 | def
- 302 | 2 | yyy
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1 FOR SHARE;
@@ -803,17 +819,17 @@ EXPLAIN (COSTS OFF) SELECT * FROM t1 FOR SHARE;
 
 SELECT * FROM t1 WHERE f_leak(b) FOR SHARE;
 NOTICE:  f_leak => bbb
-NOTICE:  f_leak => dad
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => def
+NOTICE:  f_leak => dad
 NOTICE:  f_leak => yyy
+NOTICE:  f_leak => def
  id  | a |  b  
 -----+---+-----
  102 | 2 | bbb
  104 | 4 | dad
  202 | 2 | bcd
- 204 | 4 | def
  302 | 2 | yyy
+ 204 | 4 | def
 (5 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b) FOR SHARE;
@@ -834,9 +850,9 @@ EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b) FOR SHARE;
 SELECT a, b, tableoid::regclass FROM t2 UNION ALL SELECT a, b, tableoid::regclass FROM t3;
  a |  b  | tableoid 
 ---+-----+----------
- 1 | abc | t2
  3 | cde | t2
  1 | xxx | t3
+ 1 | abc | t2
  2 | yyy | t3
  3 | zzz | t3
 (5 rows)
@@ -857,29 +873,29 @@ RESET SESSION AUTHORIZATION;
 SET row_security TO OFF;
 SELECT * FROM t1 WHERE f_leak(b);
 NOTICE:  f_leak => aba
-NOTICE:  f_leak => bbb
-NOTICE:  f_leak => ccc
-NOTICE:  f_leak => dad
 NOTICE:  f_leak => abc
+NOTICE:  f_leak => bbb
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => cde
+NOTICE:  f_leak => ccc
 NOTICE:  f_leak => def
-NOTICE:  f_leak => xxx
 NOTICE:  f_leak => yyy
+NOTICE:  f_leak => dad
 NOTICE:  f_leak => zzz
+NOTICE:  f_leak => cde
+NOTICE:  f_leak => xxx
  id  | a |  b  
 -----+---+-----
+ 204 | 4 | def
+ 201 | 1 | abc
+ 202 | 2 | bcd
+ 302 | 2 | yyy
+ 303 | 3 | zzz
  101 | 1 | aba
  102 | 2 | bbb
  103 | 3 | ccc
  104 | 4 | dad
- 201 | 1 | abc
- 202 | 2 | bcd
  203 | 3 | cde
- 204 | 4 | def
  301 | 1 | xxx
- 302 | 2 | yyy
- 303 | 3 | zzz
 (11 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b);
@@ -904,24 +920,24 @@ NOTICE:  f_leak => aba
 NOTICE:  f_leak => bbb
 NOTICE:  f_leak => ccc
 NOTICE:  f_leak => dad
+NOTICE:  f_leak => def
+NOTICE:  f_leak => cde
+NOTICE:  f_leak => xxx
 NOTICE:  f_leak => abc
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => cde
-NOTICE:  f_leak => def
-NOTICE:  f_leak => xxx
 NOTICE:  f_leak => yyy
 NOTICE:  f_leak => zzz
  id  | a |  b  
 -----+---+-----
+ 204 | 4 | def
  101 | 1 | aba
  102 | 2 | bbb
  103 | 3 | ccc
  104 | 4 | dad
+ 203 | 3 | cde
+ 301 | 1 | xxx
  201 | 1 | abc
  202 | 2 | bcd
- 203 | 3 | cde
- 204 | 4 | def
- 301 | 1 | xxx
  302 | 2 | yyy
  303 | 3 | zzz
 (11 rows)
@@ -1013,10 +1029,10 @@ SELECT * FROM pg_policies WHERE schemaname = 'regress_rls_schema' AND tablename 
 SET SESSION AUTHORIZATION regress_rls_bob;
 SET row_security TO ON;
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
+NOTICE:  f_leak => my first satire
 NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => awesome science fiction
-NOTICE:  f_leak => my first satire
+NOTICE:  f_leak => my first novel
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
@@ -1026,13 +1042,14 @@ NOTICE:  f_leak => my first satire
 (4 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
-                        QUERY PLAN                         
------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_bob'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_bob'::name)
    ->  Append
          ->  Seq Scan on part_document_fiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
@@ -1041,20 +1058,20 @@ EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
          ->  Seq Scan on part_document_nonfiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 -- viewpoint from regress_rls_carol
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
-NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my first satire
 NOTICE:  f_leak => great satire
+NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => my science textbook
-NOTICE:  f_leak => my history book
+NOTICE:  f_leak => awesome science fiction
 NOTICE:  f_leak => great technology book
+NOTICE:  f_leak => my history book
 NOTICE:  f_leak => awesome technology book
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
@@ -1071,13 +1088,14 @@ NOTICE:  f_leak => awesome technology book
 (10 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
-                        QUERY PLAN                         
------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_carol'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_carol'::name)
    ->  Append
          ->  Seq Scan on part_document_fiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
@@ -1086,14 +1104,14 @@ EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
          ->  Seq Scan on part_document_nonfiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 -- viewpoint from regress_rls_dave
 SET SESSION AUTHORIZATION regress_rls_dave;
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
-NOTICE:  f_leak => my second novel
 NOTICE:  f_leak => great science fiction
+NOTICE:  f_leak => my second novel
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => awesome science fiction
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
@@ -1109,12 +1127,13 @@ EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_dave'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_dave'::name)
    ->  Seq Scan on part_document_fiction
          Filter: ((cid < 55) AND (dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 -- pp1 ERROR
 INSERT INTO part_document VALUES (100, 11, 5, 'regress_rls_dave', 'testing pp1'); -- fail
@@ -1131,9 +1150,9 @@ INSERT INTO part_document_satire VALUES (100, 55, 1, 'regress_rls_dave', 'testin
 -- We still cannot see the row using the parent
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
 NOTICE:  f_leak => my first novel
-NOTICE:  f_leak => my second novel
 NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => my second novel
  did | cid | dlevel |      dauthor      |         dtitle          
 -----+-----+--------+-------------------+-------------------------
    1 |  11 |      1 | regress_rls_bob   | my first novel
@@ -1145,8 +1164,8 @@ NOTICE:  f_leak => awesome science fiction
 -- But we can if we look directly
 SELECT * FROM part_document_satire WHERE f_leak(dtitle) ORDER BY did;
 NOTICE:  f_leak => my first satire
-NOTICE:  f_leak => great satire
 NOTICE:  f_leak => testing RLS with partitions
+NOTICE:  f_leak => great satire
  did | cid | dlevel |      dauthor      |           dtitle            
 -----+-----+--------+-------------------+-----------------------------
    4 |  55 |      1 | regress_rls_bob   | my first satire
@@ -1172,8 +1191,8 @@ SELECT * FROM part_document_satire WHERE f_leak(dtitle) ORDER BY did;
 -- The parent looks same as before
 -- viewpoint from regress_rls_dave
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => great science fiction
 NOTICE:  f_leak => awesome science fiction
  did | cid | dlevel |      dauthor      |         dtitle          
@@ -1190,26 +1209,27 @@ EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_dave'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_dave'::name)
    ->  Seq Scan on part_document_fiction
          Filter: ((cid < 55) AND (dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 -- viewpoint from regress_rls_carol
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
-NOTICE:  f_leak => great science fiction
-NOTICE:  f_leak => awesome science fiction
 NOTICE:  f_leak => my first satire
 NOTICE:  f_leak => great satire
-NOTICE:  f_leak => testing RLS with partitions
 NOTICE:  f_leak => my science textbook
-NOTICE:  f_leak => my history book
+NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => great technology book
+NOTICE:  f_leak => great science fiction
+NOTICE:  f_leak => awesome science fiction
+NOTICE:  f_leak => testing RLS with partitions
+NOTICE:  f_leak => my history book
 NOTICE:  f_leak => awesome technology book
  did | cid | dlevel |      dauthor      |           dtitle            
 -----+-----+--------+-------------------+-----------------------------
@@ -1227,13 +1247,14 @@ NOTICE:  f_leak => awesome technology book
 (11 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
-                        QUERY PLAN                         
------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    InitPlan 1 (returns $0)  (slice2)
      ->  Gather Motion 1:1  (slice3; segments: 1)
-           ->  Seq Scan on uaccount
-                 Filter: (pguser = 'regress_rls_carol'::name)
+           ->  Custom Scan (VectorRegion)
+                 ->  Seq Scan on uaccount
+                       Filter: (pguser = 'regress_rls_carol'::name)
    ->  Append
          ->  Seq Scan on part_document_fiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
@@ -1242,7 +1263,7 @@ EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
          ->  Seq Scan on part_document_nonfiction
                Filter: ((dlevel <= $0) AND f_leak(dtitle))
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 -- only owner can change policies
 ALTER POLICY pp1 ON part_document USING (true);    --fail
@@ -1254,11 +1275,11 @@ ALTER POLICY pp1 ON part_document USING (dauthor = current_user);
 -- viewpoint from regress_rls_bob again
 SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM part_document WHERE f_leak(dtitle) ORDER BY did;
-NOTICE:  f_leak => my first novel
 NOTICE:  f_leak => my second novel
+NOTICE:  f_leak => my first novel
+NOTICE:  f_leak => my history book
 NOTICE:  f_leak => my first satire
 NOTICE:  f_leak => my science textbook
-NOTICE:  f_leak => my history book
  did | cid | dlevel |     dauthor     |       dtitle        
 -----+-----+--------+-----------------+---------------------
    1 |  11 |      1 | regress_rls_bob | my first novel
@@ -1282,8 +1303,8 @@ NOTICE:  f_leak => great technology book
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM part_document WHERE f_leak(dtitle);
-                             QUERY PLAN                              
----------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
          ->  Seq Scan on part_document_fiction
@@ -1409,9 +1430,10 @@ EXPLAIN (COSTS OFF) SELECT * FROM dependent; -- After drop, should be unqualifie
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on dependent
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on dependent
  Optimizer: Postgres query optimizer
-(3 rows)
+(4 rows)
 
 -----   RECURSION    ----
 --
@@ -1497,17 +1519,18 @@ NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
 (2 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM only s1 WHERE f_leak(b);
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on s1
          Filter: ((hashed SubPlan 1) AND f_leak(b))
          SubPlan 1
            ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                 ->  Seq Scan on s2
-                       Filter: (((x % 2) = 0) AND (y ~~ '%2f%'::text))
+                 ->  Custom Scan (VectorRegion)
+                       ->  Seq Scan on s2
+                             Filter: (((x % 2) = 0) AND (y ~~ '%2f%'::text))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 SET SESSION AUTHORIZATION regress_rls_alice;
 ALTER POLICY p1 ON s1 USING (a in (select x from v2)); -- using VIEW in RLS policy
@@ -1522,46 +1545,49 @@ NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
 (2 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM s1 WHERE f_leak(b);
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on s1
          Filter: ((hashed SubPlan 1) AND f_leak(b))
          SubPlan 1
            ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                 ->  Seq Scan on s2
-                       Filter: (((x % 2) = 0) AND (y ~~ '%af%'::text))
+                 ->  Custom Scan (VectorRegion)
+                       ->  Seq Scan on s2
+                             Filter: (((x % 2) = 0) AND (y ~~ '%af%'::text))
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 SELECT (SELECT x FROM s1 LIMIT 1) xx, * FROM s2 WHERE y like '%28%';
  xx | x  |                y                 
 ----+----+----------------------------------
- -6 | -6 | 596a3d04481816330f07e4f97510c28f
  -4 | -4 | 0267aaf632e87a63288a08331f22c7c3
+ -6 | -6 | 596a3d04481816330f07e4f97510c28f
   2 |  2 | c81e728d9d4c2f636f067f89cc14862c
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT (SELECT x FROM s1 LIMIT 1) xx, * FROM s2 WHERE y like '%28%';
-                                                 QUERY PLAN                                                  
--------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on s2
-         Filter: (((x % 2) = 0) AND (y ~~ '%28%'::text))
-         SubPlan 2
-           ->  Limit
-                 ->  Result
-                       ->  Materialize
-                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                   ->  Seq Scan on s1
-                                         Filter: (hashed SubPlan 1)
-                                         SubPlan 1
-                                           ->  Materialize
-                                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                       ->  Seq Scan on s2 s2_1
-                                                             Filter: (((x % 2) = 0) AND (y ~~ '%af%'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on s2
+               Filter: (((x % 2) = 0) AND (y ~~ '%28%'::text))
+               SubPlan 2
+                 ->  Limit
+                       ->  Result
+                             ->  Materialize
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                         ->  Seq Scan on s1
+                                               Filter: (hashed SubPlan 1)
+                                               SubPlan 1
+                                                 ->  Materialize
+                                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                             ->  Custom Scan (VectorRegion)
+                                                                   ->  Seq Scan on s2 s2_1
+                                                                         Filter: (((x % 2) = 0) AND (y ~~ '%af%'::text))
  Optimizer: Postgres query optimizer
-(16 rows)
+(18 rows)
 
 SET SESSION AUTHORIZATION regress_rls_alice;
 ALTER POLICY p2 ON s2 USING (x in (select a from s1 where b like '%d2%'));
@@ -1573,53 +1599,54 @@ PREPARE p1(int) AS SELECT * FROM t1 WHERE a <= $1;
 EXECUTE p1(2);
  id  | a |  b  
 -----+---+-----
- 102 | 2 | bbb
  202 | 2 | bcd
  302 | 2 | yyy
+ 102 | 2 | bbb
 (3 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE p1(2);
-                     QUERY PLAN                     
-----------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on t1
-               Filter: ((a <= 2) AND ((a % 2) = 0))
-         ->  Seq Scan on t2
-               Filter: ((a <= 2) AND ((a % 2) = 0))
-         ->  Seq Scan on t3
-               Filter: ((a <= 2) AND ((a % 2) = 0))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on t1
+                     Filter: ((a <= 2) AND ((a % 2) = 0))
+               ->  Seq Scan on t2
+                     Filter: ((a <= 2) AND ((a % 2) = 0))
+               ->  Seq Scan on t3
+                     Filter: ((a <= 2) AND ((a % 2) = 0))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- superuser is allowed to bypass RLS checks
 RESET SESSION AUTHORIZATION;
 SET row_security TO OFF;
 SELECT * FROM t1 WHERE f_leak(b);
 NOTICE:  f_leak => aba
+NOTICE:  f_leak => abc
+NOTICE:  f_leak => def
+NOTICE:  f_leak => bcd
 NOTICE:  f_leak => bbb
 NOTICE:  f_leak => ccc
-NOTICE:  f_leak => dad
-NOTICE:  f_leak => abc
-NOTICE:  f_leak => bcd
-NOTICE:  f_leak => cde
-NOTICE:  f_leak => def
-NOTICE:  f_leak => xxx
 NOTICE:  f_leak => yyy
+NOTICE:  f_leak => dad
 NOTICE:  f_leak => zzz
+NOTICE:  f_leak => cde
+NOTICE:  f_leak => xxx
  id  | a |  b  
 -----+---+-----
+ 204 | 4 | def
+ 201 | 1 | abc
+ 202 | 2 | bcd
+ 302 | 2 | yyy
+ 303 | 3 | zzz
  101 | 1 | aba
  102 | 2 | bbb
  103 | 3 | ccc
  104 | 4 | dad
- 201 | 1 | abc
- 202 | 2 | bcd
  203 | 3 | cde
- 204 | 4 | def
  301 | 1 | xxx
- 302 | 2 | yyy
- 303 | 3 | zzz
 (11 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1 WHERE f_leak(b);
@@ -1642,9 +1669,9 @@ EXECUTE p1(2);
 -----+---+-----
  101 | 1 | aba
  102 | 2 | bbb
+ 301 | 1 | xxx
  201 | 1 | abc
  202 | 2 | bcd
- 301 | 1 | xxx
  302 | 2 | yyy
 (6 rows)
 
@@ -1652,38 +1679,40 @@ EXPLAIN (COSTS OFF) EXECUTE p1(2);
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on t1
-               Filter: (a <= 2)
-         ->  Seq Scan on t2
-               Filter: (a <= 2)
-         ->  Seq Scan on t3
-               Filter: (a <= 2)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on t1
+                     Filter: (a <= 2)
+               ->  Seq Scan on t2
+                     Filter: (a <= 2)
+               ->  Seq Scan on t3
+                     Filter: (a <= 2)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 PREPARE p2(int) AS SELECT * FROM t1 WHERE a = $1;
 EXECUTE p2(2);
  id  | a |  b  
 -----+---+-----
- 102 | 2 | bbb
  202 | 2 | bcd
  302 | 2 | yyy
+ 102 | 2 | bbb
 (3 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE p2(2);
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on t1
-               Filter: (a = 2)
-         ->  Seq Scan on t2
-               Filter: (a = 2)
-         ->  Seq Scan on t3
-               Filter: (a = 2)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on t1
+                     Filter: (a = 2)
+               ->  Seq Scan on t2
+                     Filter: (a = 2)
+               ->  Seq Scan on t3
+                     Filter: (a = 2)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- also, case when privilege switch from superuser
 SET SESSION AUTHORIZATION regress_rls_bob;
@@ -1697,18 +1726,19 @@ EXECUTE p2(2);
 (3 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE p2(2);
-                    QUERY PLAN                     
----------------------------------------------------
+                       QUERY PLAN                        
+---------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on t1
-               Filter: ((a = 2) AND ((a % 2) = 0))
-         ->  Seq Scan on t2
-               Filter: ((a = 2) AND ((a % 2) = 0))
-         ->  Seq Scan on t3
-               Filter: ((a = 2) AND ((a % 2) = 0))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on t1
+                     Filter: ((a = 2) AND ((a % 2) = 0))
+               ->  Seq Scan on t2
+                     Filter: ((a = 2) AND ((a % 2) = 0))
+               ->  Seq Scan on t3
+                     Filter: ((a = 2) AND ((a % 2) = 0))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 --
 -- UPDATE / DELETE and Row-level security
@@ -1727,13 +1757,14 @@ EXPLAIN (COSTS OFF) UPDATE t1 SET b = b || b WHERE f_leak(b);
          Filter: (((a % 2) = 0) AND f_leak(b))
    ->  Seq Scan on t3
          Filter: (((a % 2) = 0) AND f_leak(b))
-(10 rows)
+ Optimizer: Postgres query optimizer
+(11 rows)
 
 UPDATE t1 SET b = b || b WHERE f_leak(b);
 NOTICE:  f_leak => bbb
+NOTICE:  f_leak => def
 NOTICE:  f_leak => dad
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => def
 NOTICE:  f_leak => yyy
 EXPLAIN (COSTS OFF) UPDATE only t1 SET b = b || '_updt' WHERE f_leak(b);
                   QUERY PLAN                   
@@ -1741,7 +1772,8 @@ EXPLAIN (COSTS OFF) UPDATE only t1 SET b = b || '_updt' WHERE f_leak(b);
  Update on t1
    ->  Seq Scan on t1
          Filter: (((a % 2) = 0) AND f_leak(b))
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 UPDATE only t1 SET b = b || '_updt' WHERE f_leak(b);
 NOTICE:  f_leak => bbbbbb
@@ -1758,31 +1790,31 @@ NOTICE:  f_leak => daddad_updt
 
 UPDATE t1 SET b = b WHERE f_leak(b) RETURNING *;
 NOTICE:  f_leak => bbbbbb_updt
+NOTICE:  f_leak => defdef
 NOTICE:  f_leak => daddad_updt
 NOTICE:  f_leak => bcdbcd
-NOTICE:  f_leak => defdef
 NOTICE:  f_leak => yyyyyy
  id  | a |      b      
 -----+---+-------------
+ 204 | 4 | defdef
  102 | 2 | bbbbbb_updt
  104 | 4 | daddad_updt
  202 | 2 | bcdbcd
- 204 | 4 | defdef
  302 | 2 | yyyyyy
 (5 rows)
 
 UPDATE t1 SET b = b WHERE f_leak(b) RETURNING tableoid::regclass, *, t1;
-NOTICE:  f_leak => bbbbbb_updt
-NOTICE:  f_leak => daddad_updt
-NOTICE:  f_leak => bcdbcd
 NOTICE:  f_leak => defdef
+NOTICE:  f_leak => bbbbbb_updt
+NOTICE:  f_leak => bcdbcd
+NOTICE:  f_leak => daddad_updt
 NOTICE:  f_leak => yyyyyy
  tableoid | id  | a |      b      |         t1          
 ----------+-----+---+-------------+---------------------
+ t2       | 204 | 4 | defdef      | (204,4,defdef)
  t1       | 102 | 2 | bbbbbb_updt | (102,2,bbbbbb_updt)
  t1       | 104 | 4 | daddad_updt | (104,4,daddad_updt)
  t2       | 202 | 2 | bcdbcd      | (202,2,bcdbcd)
- t2       | 204 | 4 | defdef      | (204,4,defdef)
  t3       | 302 | 2 | yyyyyy      | (302,2,yyyyyy)
 (5 rows)
 
@@ -1840,6 +1872,8 @@ WHERE t1.a = 3 and t2.a = 3 AND f_leak(t1.b) AND f_leak(t2.b);
 
 UPDATE t1 SET b=t1.b FROM t2
 WHERE t1.a = 3 and t2.a = 3 AND f_leak(t1.b) AND f_leak(t2.b);
+NOTICE:  f_leak => cde
+NOTICE:  f_leak => cde
 NOTICE:  f_leak => cde
 EXPLAIN (COSTS OFF) UPDATE t2 SET b=t2.b FROM t1
 WHERE t1.a = 3 and t2.a = 3 AND f_leak(t1.b) AND f_leak(t2.b);
@@ -1953,8 +1987,8 @@ UPDATE t1 t1_1 SET b = t1_2.b FROM t1 t1_2
 WHERE t1_1.a = 4 AND t1_2.a = t1_1.a AND t1_2.b = t1_1.b
 AND f_leak(t1_1.b) AND f_leak(t1_2.b) RETURNING *, t1_1, t1_2;
 NOTICE:  f_leak => daddad_updt
-NOTICE:  f_leak => daddad_updt
 NOTICE:  f_leak => defdef
+NOTICE:  f_leak => daddad_updt
 NOTICE:  f_leak => defdef
 NOTICE:  f_leak => daddad_updt
 NOTICE:  f_leak => defdef
@@ -2006,7 +2040,8 @@ EXPLAIN (COSTS OFF) DELETE FROM t1 WHERE f_leak(b);
          Filter: (((a % 2) = 0) AND f_leak(b))
    ->  Seq Scan on t3
          Filter: (((a % 2) = 0) AND f_leak(b))
-(10 rows)
+ Optimizer: Postgres query optimizer
+(11 rows)
 
 DELETE FROM only t1 WHERE f_leak(b) RETURNING tableoid::regclass, *, t1;
 NOTICE:  f_leak => bbbbbb_updt
@@ -2018,13 +2053,13 @@ NOTICE:  f_leak => daddad_updt
 (2 rows)
 
 DELETE FROM t1 WHERE f_leak(b) RETURNING tableoid::regclass, *, t1;
-NOTICE:  f_leak => bcdbcd
 NOTICE:  f_leak => defdef
+NOTICE:  f_leak => bcdbcd
 NOTICE:  f_leak => yyyyyy
  tableoid | id  | a |   b    |       t1       
 ----------+-----+---+--------+----------------
- t2       | 202 | 2 | bcdbcd | (202,2,bcdbcd)
  t2       | 204 | 4 | defdef | (204,4,defdef)
+ t2       | 202 | 2 | bcdbcd | (202,2,bcdbcd)
  t3       | 302 | 2 | yyyyyy | (302,2,yyyyyy)
 (3 rows)
 
@@ -2042,29 +2077,30 @@ CREATE VIEW bv1 WITH (security_barrier) AS SELECT * FROM b1 WHERE a > 0 WITH CHE
 GRANT ALL ON bv1 TO regress_rls_carol;
 SET SESSION AUTHORIZATION regress_rls_carol;
 EXPLAIN (COSTS OFF) SELECT * FROM bv1 WHERE f_leak(b);
-                    QUERY PLAN                     
----------------------------------------------------
+                       QUERY PLAN                        
+---------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Subquery Scan on bv1
          Filter: f_leak(bv1.b)
-         ->  Seq Scan on b1
-               Filter: ((a > 0) AND ((a % 2) = 0))
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on b1
+                     Filter: ((a > 0) AND ((a % 2) = 0))
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 SELECT * FROM bv1 WHERE f_leak(b);
-NOTICE:  f_leak => c81e728d9d4c2f636f067f89cc14862c
-NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
 NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
-NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
+NOTICE:  f_leak => c81e728d9d4c2f636f067f89cc14862c
 NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
+NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
+NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
  a  |                b                 
 ----+----------------------------------
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
   2 | c81e728d9d4c2f636f067f89cc14862c
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
 (5 rows)
 
 INSERT INTO bv1 VALUES (-1, 'xxx'); -- should fail view WCO
@@ -2078,7 +2114,8 @@ EXPLAIN (COSTS OFF) UPDATE bv1 SET b = 'yyy' WHERE a = 4 AND f_leak(b);
  Update on b1
    ->  Seq Scan on b1
          Filter: ((a > 0) AND (a = 4) AND ((a % 2) = 0) AND f_leak(b))
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 UPDATE bv1 SET b = 'yyy' WHERE a = 4 AND f_leak(b);
 NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
@@ -2088,7 +2125,8 @@ EXPLAIN (COSTS OFF) DELETE FROM bv1 WHERE a = 6 AND f_leak(b);
  Delete on b1
    ->  Seq Scan on b1
          Filter: ((a > 0) AND (a = 6) AND ((a % 2) = 0) AND f_leak(b))
-(3 rows)
+ Optimizer: Postgres query optimizer
+(4 rows)
 
 DELETE FROM bv1 WHERE a = 6 AND f_leak(b);
 NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
@@ -2096,26 +2134,26 @@ SET SESSION AUTHORIZATION regress_rls_alice;
 SELECT * FROM b1;
   a  |                b                 
 -----+----------------------------------
- -10 | 1b0fd9efa5279c4203b7c70233f86dbf
-  -9 | 252e691406782824eec43d7eadc3d256
   -8 | a8d2ec85eaf98407310b72eb73dda247
-  -7 | 74687a12d3915d3c4d83f1af7b3683d5
-  -6 | 596a3d04481816330f07e4f97510c28f
+  -1 | 6bb61e3b7bce0931da574d19d1d82c88
+   5 | e4da3b7fbbce2345d7772b0674a318d5
+   9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
+  10 | d3d9446802a44259755d38e6d163e820
+  -9 | 252e691406782824eec43d7eadc3d256
   -5 | 47c1b025fa18ea96c33fbb6718688c0f
   -4 | 0267aaf632e87a63288a08331f22c7c3
   -3 | b3149ecea4628efd23d2f86e5a723472
   -2 | 5d7b9adcbe1c629ec722529dd12e5129
-  -1 | 6bb61e3b7bce0931da574d19d1d82c88
    0 | cfcd208495d565ef66e7dff9f98764da
    1 | c4ca4238a0b923820dcc509a6f75849b
+  12 | xxx
+ -10 | 1b0fd9efa5279c4203b7c70233f86dbf
+  -7 | 74687a12d3915d3c4d83f1af7b3683d5
+  -6 | 596a3d04481816330f07e4f97510c28f
    2 | c81e728d9d4c2f636f067f89cc14862c
    3 | eccbc87e4b5ce2fe28308fd9f2a7baf3
-   5 | e4da3b7fbbce2345d7772b0674a318d5
    7 | 8f14e45fceea167a5a36dedd4bea2543
    8 | c9f0f895fb98ab9159f51fd0297e236d
-   9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
-  10 | d3d9446802a44259755d38e6d163e820
-  12 | xxx
    4 | yyy
 (21 rows)
 
@@ -2307,10 +2345,11 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test2;
                ->  Shared Scan (share slice:id 2:0)
                      ->  Seq Scan on z1
                            Filter: (((a % 2) = 0) AND f_leak(b))
-         ->  Materialize
-               ->  Seq Scan on z2
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 PREPARE plancache_test3 AS WITH q AS MATERIALIZED (SELECT * FROM z2) SELECT * FROM q,z1 WHERE f_leak(z1.b);
 EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
@@ -2323,9 +2362,10 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                      Filter: (((a % 2) = 0) AND f_leak(b))
          ->  Materialize
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on z2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 SET ROLE regress_rls_group1;
 SELECT * FROM z1 WHERE f_leak(b);
@@ -2364,10 +2404,11 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test2;
                ->  Shared Scan (share slice:id 2:0)
                      ->  Seq Scan on z1
                            Filter: (((a % 2) = 0) AND f_leak(b))
-         ->  Materialize
-               ->  Seq Scan on z2
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                         QUERY PLAN                         
@@ -2379,9 +2420,10 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                      Filter: (((a % 2) = 0) AND f_leak(b))
          ->  Materialize
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on z2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM z1 WHERE f_leak(b);
@@ -2420,10 +2462,11 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test2;
                ->  Shared Scan (share slice:id 2:0)
                      ->  Seq Scan on z1
                            Filter: (((a % 2) = 1) AND f_leak(b))
-         ->  Materialize
-               ->  Seq Scan on z2
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                         QUERY PLAN                         
@@ -2435,14 +2478,15 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                      Filter: (((a % 2) = 1) AND f_leak(b))
          ->  Materialize
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on z2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 SET ROLE regress_rls_group2;
 SELECT * FROM z1 WHERE f_leak(b);
-NOTICE:  f_leak => aba
 NOTICE:  f_leak => ccc
+NOTICE:  f_leak => aba
  a |  b  
 ---+-----
  1 | aba
@@ -2476,10 +2520,11 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test2;
                ->  Shared Scan (share slice:id 2:0)
                      ->  Seq Scan on z1
                            Filter: (((a % 2) = 1) AND f_leak(b))
-         ->  Materialize
-               ->  Seq Scan on z2
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                         QUERY PLAN                         
@@ -2491,9 +2536,10 @@ EXPLAIN (COSTS OFF) EXECUTE plancache_test3;
                      Filter: (((a % 2) = 1) AND f_leak(b))
          ->  Materialize
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Seq Scan on z2
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on z2
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 --
 -- Views should follow policy for view owner.
@@ -2505,8 +2551,8 @@ GRANT SELECT ON rls_view TO regress_rls_bob;
 -- Query as role that is not owner of view or table.  Should return all records.
 SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM rls_view;
-NOTICE:  f_leak => aba
 NOTICE:  f_leak => bbb
+NOTICE:  f_leak => aba
 NOTICE:  f_leak => ccc
 NOTICE:  f_leak => dad
  a |  b  
@@ -2649,11 +2695,11 @@ CREATE POLICY p4 ON x1 FOR DELETE USING (a < 8);
 ALTER TABLE x1 ENABLE ROW LEVEL SECURITY;
 SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM x1 WHERE f_leak(b) ORDER BY a ASC;
-NOTICE:  f_leak => abc
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => def
+NOTICE:  f_leak => abc
 NOTICE:  f_leak => efg
 NOTICE:  f_leak => fgh
+NOTICE:  f_leak => def
 NOTICE:  f_leak => fgh
  a |  b  |         c         
 ---+-----+-------------------
@@ -2666,10 +2712,10 @@ NOTICE:  f_leak => fgh
 (6 rows)
 
 UPDATE x1 SET b = b || '_updt' WHERE f_leak(b) RETURNING *;
-NOTICE:  f_leak => abc
 NOTICE:  f_leak => bcd
-NOTICE:  f_leak => def
+NOTICE:  f_leak => abc
 NOTICE:  f_leak => efg
+NOTICE:  f_leak => def
 NOTICE:  f_leak => fgh
 NOTICE:  f_leak => fgh
  a |    b     |         c         
@@ -2677,18 +2723,18 @@ NOTICE:  f_leak => fgh
  1 | abc_updt | regress_rls_bob
  2 | bcd_updt | regress_rls_bob
  4 | def_updt | regress_rls_carol
+ 8 | fgh_updt | regress_rls_carol
  5 | efg_updt | regress_rls_bob
  6 | fgh_updt | regress_rls_bob
- 8 | fgh_updt | regress_rls_carol
 (6 rows)
 
 SET SESSION AUTHORIZATION regress_rls_carol;
 SELECT * FROM x1 WHERE f_leak(b) ORDER BY a ASC;
 NOTICE:  f_leak => cde
 NOTICE:  f_leak => fgh
+NOTICE:  f_leak => fgh_updt
 NOTICE:  f_leak => bcd_updt
 NOTICE:  f_leak => def_updt
-NOTICE:  f_leak => fgh_updt
 NOTICE:  f_leak => fgh_updt
  a |    b     |         c         
 ---+----------+-------------------
@@ -2702,35 +2748,35 @@ NOTICE:  f_leak => fgh_updt
 
 UPDATE x1 SET b = b || '_updt' WHERE f_leak(b) RETURNING *;
 NOTICE:  f_leak => cde
+NOTICE:  f_leak => fgh_updt
 NOTICE:  f_leak => fgh
 NOTICE:  f_leak => bcd_updt
 NOTICE:  f_leak => def_updt
 NOTICE:  f_leak => fgh_updt
-NOTICE:  f_leak => fgh_updt
  a |       b       |         c         
 ---+---------------+-------------------
+ 6 | fgh_updt_updt | regress_rls_bob
  3 | cde_updt      | regress_rls_carol
  7 | fgh_updt      | regress_rls_carol
  2 | bcd_updt_updt | regress_rls_bob
  4 | def_updt_updt | regress_rls_carol
- 6 | fgh_updt_updt | regress_rls_bob
  8 | fgh_updt_updt | regress_rls_carol
 (6 rows)
 
 DELETE FROM x1 WHERE f_leak(b) RETURNING *;
 NOTICE:  f_leak => cde_updt
+NOTICE:  f_leak => fgh_updt_updt
 NOTICE:  f_leak => fgh_updt
 NOTICE:  f_leak => bcd_updt_updt
 NOTICE:  f_leak => def_updt_updt
 NOTICE:  f_leak => fgh_updt_updt
-NOTICE:  f_leak => fgh_updt_updt
  a |       b       |         c         
 ---+---------------+-------------------
+ 6 | fgh_updt_updt | regress_rls_bob
  3 | cde_updt      | regress_rls_carol
  7 | fgh_updt      | regress_rls_carol
  2 | bcd_updt_updt | regress_rls_bob
  4 | def_updt_updt | regress_rls_carol
- 6 | fgh_updt_updt | regress_rls_bob
  8 | fgh_updt_updt | regress_rls_carol
 (6 rows)
 
@@ -2789,36 +2835,36 @@ CREATE POLICY p2 ON y2 USING (a % 3 = 0);
 CREATE POLICY p3 ON y2 USING (a % 4 = 0);
 SET SESSION AUTHORIZATION regress_rls_bob;
 SELECT * FROM y2 WHERE f_leak(b);
-NOTICE:  f_leak => cfcd208495d565ef66e7dff9f98764da
 NOTICE:  f_leak => c81e728d9d4c2f636f067f89cc14862c
-NOTICE:  f_leak => eccbc87e4b5ce2fe28308fd9f2a7baf3
-NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
+NOTICE:  f_leak => cfcd208495d565ef66e7dff9f98764da
 NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
-NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
 NOTICE:  f_leak => 45c48cce2e2d7fbdea1afc51c7c6ad26
-NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
+NOTICE:  f_leak => eccbc87e4b5ce2fe28308fd9f2a7baf3
 NOTICE:  f_leak => c20ad4d76fe97759aa27a0c99bff6710
-NOTICE:  f_leak => aab3238922bcc25a6f606eb525ffdc56
 NOTICE:  f_leak => 9bf31c7ff062936a96d3c8bd1f8f2ff3
+NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
+NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
+NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
+NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
+NOTICE:  f_leak => aab3238922bcc25a6f606eb525ffdc56
 NOTICE:  f_leak => c74d97b01eae257e44aa9d5bade97baf
 NOTICE:  f_leak => 6f4922f45568161a8cdf4ad2299f6d23
-NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
+ 20 | 98f13708210194c475687be6106a3b84
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+  9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
   2 | c81e728d9d4c2f636f067f89cc14862c
   3 | eccbc87e4b5ce2fe28308fd9f2a7baf3
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
-  9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
- 10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
- 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
  16 | c74d97b01eae257e44aa9d5bade97baf
  18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
 (14 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM y2 WHERE f_leak(b);
@@ -2858,19 +2904,19 @@ NOTICE:  f_leak => abc
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
+ 20 | 98f13708210194c475687be6106a3b84
   2 | c81e728d9d4c2f636f067f89cc14862c
   3 | eccbc87e4b5ce2fe28308fd9f2a7baf3
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
-  9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
- 10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
- 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
  16 | c74d97b01eae257e44aa9d5bade97baf
  18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+  9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
 (14 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM y2 WHERE f_leak('abc');
@@ -2895,35 +2941,36 @@ NOTICE:  f_leak => def
 (0 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM y2 JOIN test_qual_pushdown ON (b = abc) WHERE f_leak(abc);
-                               QUERY PLAN                                
--------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (y2.b = test_qual_pushdown.abc)
-         ->  Seq Scan on y2
-               Filter: (((a % 4) = 0) OR ((a % 3) = 0) OR ((a % 2) = 0))
-         ->  Hash
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                     ->  Seq Scan on test_qual_pushdown
-                           Filter: f_leak(abc)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (y2.b = test_qual_pushdown.abc)
+               ->  Seq Scan on y2
+                     Filter: (((a % 4) = 0) OR ((a % 3) = 0) OR ((a % 2) = 0))
+               ->  Hash
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                           ->  Seq Scan on test_qual_pushdown
+                                 Filter: f_leak(abc)
  Optimizer: Postgres query optimizer
-(10 rows)
+(11 rows)
 
 SELECT * FROM y2 JOIN test_qual_pushdown ON (b = abc) WHERE f_leak(b);
 NOTICE:  f_leak => cfcd208495d565ef66e7dff9f98764da
+NOTICE:  f_leak => c20ad4d76fe97759aa27a0c99bff6710
+NOTICE:  f_leak => 9bf31c7ff062936a96d3c8bd1f8f2ff3
+NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
+NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
+NOTICE:  f_leak => 45c48cce2e2d7fbdea1afc51c7c6ad26
+NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
+NOTICE:  f_leak => aab3238922bcc25a6f606eb525ffdc56
 NOTICE:  f_leak => c81e728d9d4c2f636f067f89cc14862c
 NOTICE:  f_leak => eccbc87e4b5ce2fe28308fd9f2a7baf3
 NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
-NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
 NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
-NOTICE:  f_leak => 45c48cce2e2d7fbdea1afc51c7c6ad26
-NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
-NOTICE:  f_leak => c20ad4d76fe97759aa27a0c99bff6710
-NOTICE:  f_leak => aab3238922bcc25a6f606eb525ffdc56
-NOTICE:  f_leak => 9bf31c7ff062936a96d3c8bd1f8f2ff3
 NOTICE:  f_leak => c74d97b01eae257e44aa9d5bade97baf
 NOTICE:  f_leak => 6f4922f45568161a8cdf4ad2299f6d23
-NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
  a | b | abc 
 ---+---+-----
 (0 rows)
@@ -2933,14 +2980,15 @@ EXPLAIN (COSTS OFF) SELECT * FROM y2 JOIN test_qual_pushdown ON (b = abc) WHERE 
 -----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (y2.b = test_qual_pushdown.abc)
+         Hash Cond: (y2.b = vector_region.c1)
          ->  Seq Scan on y2
                Filter: ((((a % 4) = 0) OR ((a % 3) = 0) OR ((a % 2) = 0)) AND f_leak(b))
          ->  Hash
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                     ->  Seq Scan on test_qual_pushdown
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on test_qual_pushdown
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 DROP TABLE test_qual_pushdown;
 --
@@ -2964,10 +3012,11 @@ EXPLAIN (COSTS OFF) EXECUTE role_inval;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
-         Filter: ((a % 2) = 0)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
+               Filter: ((a % 2) = 0)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- Change to regress_rls_carol
 SET ROLE regress_rls_carol;
@@ -2976,10 +3025,11 @@ EXPLAIN (COSTS OFF) EXECUTE role_inval;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
-         Filter: ((a % 4) = 0)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
+               Filter: ((a % 4) = 0)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- Change back to regress_rls_bob
 SET ROLE regress_rls_bob;
@@ -2988,10 +3038,11 @@ EXPLAIN (COSTS OFF) EXECUTE role_inval;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
-         Filter: ((a % 2) = 0)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
+               Filter: ((a % 2) = 0)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 --
 -- CTE and RLS
@@ -3005,30 +3056,30 @@ GRANT ALL ON t1 TO regress_rls_bob;
 INSERT INTO t1 (SELECT x, md5(x::text) FROM generate_series(0,20) x);
 SET SESSION AUTHORIZATION regress_rls_bob;
 WITH cte1 AS MATERIALIZED (SELECT * FROM t1 WHERE f_leak(b)) SELECT * FROM cte1;
-NOTICE:  f_leak => cfcd208495d565ef66e7dff9f98764da
 NOTICE:  f_leak => c81e728d9d4c2f636f067f89cc14862c
+NOTICE:  f_leak => cfcd208495d565ef66e7dff9f98764da
 NOTICE:  f_leak => a87ff679a2f3e71d9181a67b7542122c
-NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
-NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
-NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
 NOTICE:  f_leak => c20ad4d76fe97759aa27a0c99bff6710
+NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
+NOTICE:  f_leak => 1679091c5a880faf6fb5e6087eb1b2dc
+NOTICE:  f_leak => d3d9446802a44259755d38e6d163e820
 NOTICE:  f_leak => aab3238922bcc25a6f606eb525ffdc56
+NOTICE:  f_leak => c9f0f895fb98ab9159f51fd0297e236d
 NOTICE:  f_leak => c74d97b01eae257e44aa9d5bade97baf
 NOTICE:  f_leak => 6f4922f45568161a8cdf4ad2299f6d23
-NOTICE:  f_leak => 98f13708210194c475687be6106a3b84
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 20 | 98f13708210194c475687be6106a3b84
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
   2 | c81e728d9d4c2f636f067f89cc14862c
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
  16 | c74d97b01eae257e44aa9d5bade97baf
  18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
 (11 rows)
 
 EXPLAIN (COSTS OFF)
@@ -3048,16 +3099,16 @@ WITH cte1 AS (UPDATE t1 SET a = a RETURNING *) SELECT * FROM cte1; --ok
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 20 | 98f13708210194c475687be6106a3b84
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
   2 | c81e728d9d4c2f636f067f89cc14862c
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
  16 | c74d97b01eae257e44aa9d5bade97baf
  18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
 (11 rows)
 
 WITH cte1 AS (INSERT INTO t1 VALUES (21, 'Fail') RETURNING *) SELECT * FROM cte1; --fail
@@ -3100,8 +3151,8 @@ SET SESSION AUTHORIZATION regress_rls_bob;
 CREATE TABLE t2 (a integer, b text);
 INSERT INTO t2 (SELECT * FROM t1);
 EXPLAIN (COSTS OFF) INSERT INTO t2 (SELECT * FROM t1);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t2
    ->  Seq Scan on t1
          Filter: ((a % 2) = 0)
@@ -3112,59 +3163,59 @@ SELECT * FROM t2;
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
-  2 | c81e728d9d4c2f636f067f89cc14862c
-  4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
-  8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
  12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
- 16 | c74d97b01eae257e44aa9d5bade97baf
- 18 | 6f4922f45568161a8cdf4ad2299f6d23
  20 | 98f13708210194c475687be6106a3b84
  20 | Success
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
+  2 | c81e728d9d4c2f636f067f89cc14862c
+  4 | a87ff679a2f3e71d9181a67b7542122c
+  8 | c9f0f895fb98ab9159f51fd0297e236d
+ 16 | c74d97b01eae257e44aa9d5bade97baf
+ 18 | 6f4922f45568161a8cdf4ad2299f6d23
 (12 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t2
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t2
+(4 rows)
 
 CREATE TABLE t3 AS SELECT * FROM t1;
 SELECT * FROM t3;
  a  |                b                 
 ----+----------------------------------
   0 | cfcd208495d565ef66e7dff9f98764da
-  2 | c81e728d9d4c2f636f067f89cc14862c
-  4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
-  8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
  12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
- 16 | c74d97b01eae257e44aa9d5bade97baf
- 18 | 6f4922f45568161a8cdf4ad2299f6d23
  20 | 98f13708210194c475687be6106a3b84
  20 | Success
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
+  2 | c81e728d9d4c2f636f067f89cc14862c
+  4 | a87ff679a2f3e71d9181a67b7542122c
+  8 | c9f0f895fb98ab9159f51fd0297e236d
+ 16 | c74d97b01eae257e44aa9d5bade97baf
+ 18 | 6f4922f45568161a8cdf4ad2299f6d23
 (12 rows)
 
 SELECT * INTO t4 FROM t1;
 SELECT * FROM t4;
  a  |                b                 
 ----+----------------------------------
-  0 | cfcd208495d565ef66e7dff9f98764da
+  6 | 1679091c5a880faf6fb5e6087eb1b2dc
+ 10 | d3d9446802a44259755d38e6d163e820
+ 14 | aab3238922bcc25a6f606eb525ffdc56
   2 | c81e728d9d4c2f636f067f89cc14862c
   4 | a87ff679a2f3e71d9181a67b7542122c
-  6 | 1679091c5a880faf6fb5e6087eb1b2dc
   8 | c9f0f895fb98ab9159f51fd0297e236d
- 10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
- 14 | aab3238922bcc25a6f606eb525ffdc56
  16 | c74d97b01eae257e44aa9d5bade97baf
  18 | 6f4922f45568161a8cdf4ad2299f6d23
+  0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
  20 | 98f13708210194c475687be6106a3b84
  20 | Success
 (12 rows)
@@ -3238,74 +3289,74 @@ RESET SESSION AUTHORIZATION;
 SELECT * FROM t1;
  a  |                b                 
 ----+----------------------------------
-  1 | c4ca4238a0b923820dcc509a6f75849b
   3 | eccbc87e4b5ce2fe28308fd9f2a7baf3
-  5 | e4da3b7fbbce2345d7772b0674a318d5
   7 | 8f14e45fceea167a5a36dedd4bea2543
+ 19 | 1f0e3dad99908345f7439f8ffabdffc4
+  2 | c81e728d9d4c2f636f067f89cc14862c
+  4 | a87ff679a2f3e71d9181a67b7542122c
+  8 | c9f0f895fb98ab9159f51fd0297e236d
+ 16 | c74d97b01eae257e44aa9d5bade97baf
+ 18 | 6f4922f45568161a8cdf4ad2299f6d23
+  1 | c4ca4238a0b923820dcc509a6f75849b
+ 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
+  0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 20 | 98f13708210194c475687be6106a3b84
+ 20 | Success
+  5 | e4da3b7fbbce2345d7772b0674a318d5
   9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
  11 | 6512bd43d9caa6e02c990b0a82652dca
  13 | c51ce410c124a10e0db5e4b97fc2af39
- 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
  17 | 70efdf2ec9b086079795c442636b55fb
- 19 | 1f0e3dad99908345f7439f8ffabdffc4
-  0 | cfcd208495d565ef66e7dff9f98764da
-  2 | c81e728d9d4c2f636f067f89cc14862c
-  4 | a87ff679a2f3e71d9181a67b7542122c
   6 | 1679091c5a880faf6fb5e6087eb1b2dc
-  8 | c9f0f895fb98ab9159f51fd0297e236d
  10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
  14 | aab3238922bcc25a6f606eb525ffdc56
- 16 | c74d97b01eae257e44aa9d5bade97baf
- 18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
- 20 | Success
 (22 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
+(4 rows)
 
 -- Check that default deny does not apply to table owner.
 SET SESSION AUTHORIZATION regress_rls_alice;
 SELECT * FROM t1;
  a  |                b                 
 ----+----------------------------------
-  1 | c4ca4238a0b923820dcc509a6f75849b
   3 | eccbc87e4b5ce2fe28308fd9f2a7baf3
-  5 | e4da3b7fbbce2345d7772b0674a318d5
   7 | 8f14e45fceea167a5a36dedd4bea2543
+ 19 | 1f0e3dad99908345f7439f8ffabdffc4
+  2 | c81e728d9d4c2f636f067f89cc14862c
+  4 | a87ff679a2f3e71d9181a67b7542122c
+  8 | c9f0f895fb98ab9159f51fd0297e236d
+ 16 | c74d97b01eae257e44aa9d5bade97baf
+ 18 | 6f4922f45568161a8cdf4ad2299f6d23
+  1 | c4ca4238a0b923820dcc509a6f75849b
+ 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
+  0 | cfcd208495d565ef66e7dff9f98764da
+ 12 | c20ad4d76fe97759aa27a0c99bff6710
+ 20 | 98f13708210194c475687be6106a3b84
+ 20 | Success
+  5 | e4da3b7fbbce2345d7772b0674a318d5
   9 | 45c48cce2e2d7fbdea1afc51c7c6ad26
  11 | 6512bd43d9caa6e02c990b0a82652dca
  13 | c51ce410c124a10e0db5e4b97fc2af39
- 15 | 9bf31c7ff062936a96d3c8bd1f8f2ff3
  17 | 70efdf2ec9b086079795c442636b55fb
- 19 | 1f0e3dad99908345f7439f8ffabdffc4
-  0 | cfcd208495d565ef66e7dff9f98764da
-  2 | c81e728d9d4c2f636f067f89cc14862c
-  4 | a87ff679a2f3e71d9181a67b7542122c
   6 | 1679091c5a880faf6fb5e6087eb1b2dc
-  8 | c9f0f895fb98ab9159f51fd0297e236d
  10 | d3d9446802a44259755d38e6d163e820
- 12 | c20ad4d76fe97759aa27a0c99bff6710
  14 | aab3238922bcc25a6f606eb525ffdc56
- 16 | c74d97b01eae257e44aa9d5bade97baf
- 18 | 6f4922f45568161a8cdf4ad2299f6d23
- 20 | 98f13708210194c475687be6106a3b84
- 20 | Success
 (22 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
+(4 rows)
 
 -- Check that default deny applies to non-owner/non-superuser when RLS on.
 SET SESSION AUTHORIZATION regress_rls_bob;
@@ -3316,8 +3367,8 @@ SELECT * FROM t1;
 (0 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer
@@ -3330,8 +3381,8 @@ SELECT * FROM t1;
 (0 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM t1;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer
@@ -3603,7 +3654,7 @@ EXPLAIN (COSTS OFF) UPDATE current_check SET payload = payload WHERE CURRENT OF 
    ->  Tid Scan on current_check
          TID Cond: CURRENT OF current_check_cursor
          Filter: ((currentid = 4) AND ((currentid % 2) = 0))
-(4 rows)
+(5 rows)
 
 -- Similarly can only delete row 4
 FETCH ABSOLUTE 1 FROM current_check_cursor;
@@ -3857,8 +3908,8 @@ SELECT * FROM r1;
 SELECT * FROM r2;
  a  
 ----
- 10
  20
+ 10
 (2 rows)
 
 SET SESSION AUTHORIZATION regress_rls_alice;
@@ -3968,8 +4019,8 @@ ALTER TABLE r2 NO FORCE ROW LEVEL SECURITY;
 TABLE r2;
  a  
 ----
- 20
  10
+ 20
 (2 rows)
 
 DROP TABLE r2;
@@ -4230,8 +4281,8 @@ INSERT INTO rls_tbl
 SELECT * FROM rls_tbl;
  a  | b  | c  
 ----+----+----
- 10 | 20 | 30
  20 | 30 |   
+ 10 | 20 | 30
 (2 rows)
 
 DROP TABLE rls_tbl;

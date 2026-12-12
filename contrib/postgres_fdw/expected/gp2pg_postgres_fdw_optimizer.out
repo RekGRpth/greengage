@@ -214,12 +214,12 @@ ERROR:  parameter "extensions" must be a list of extension names
 ALTER SERVER testserver1 OPTIONS (ADD extensions 'foo, bar');
 WARNING:  extension "foo" is not installed
 WARNING:  extension "bar" is not installed
-WARNING:  extension "foo" is not installed  (seg0 127.0.0.1:7007 pid=3385)
-WARNING:  extension "bar" is not installed  (seg0 127.0.0.1:7007 pid=3385)
-WARNING:  extension "foo" is not installed  (seg1 127.0.0.1:7008 pid=3386)
-WARNING:  extension "bar" is not installed  (seg1 127.0.0.1:7008 pid=3386)
-WARNING:  extension "foo" is not installed  (seg2 127.0.0.1:7009 pid=3387)
-WARNING:  extension "bar" is not installed  (seg2 127.0.0.1:7009 pid=3387)
+WARNING:  extension "foo" is not installed
+WARNING:  extension "foo" is not installed
+WARNING:  extension "foo" is not installed
+WARNING:  extension "bar" is not installed
+WARNING:  extension "bar" is not installed
+WARNING:  extension "bar" is not installed
 ALTER SERVER testserver1 OPTIONS (DROP extensions);
 ALTER USER MAPPING FOR public SERVER testserver1
 	OPTIONS (DROP user, DROP password);
@@ -289,13 +289,12 @@ ALTER FOREIGN TABLE ft2 OPTIONS (use_remote_estimate 'true');
 -- ===================================================================
 -- single table without alias
 EXPLAIN (COSTS OFF) SELECT * FROM ft1 ORDER BY c3, c1 OFFSET 100 LIMIT 10;
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Limit
    ->  Sort
          Sort Key: c3, c1
          ->  Foreign Scan on ft1
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 SELECT * FROM ft1 ORDER BY c3, c1 OFFSET 100 LIMIT 10;
@@ -327,7 +326,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 ORDER BY t1.c3, t1.c1, t1.tabl
                ->  Foreign Scan on public.ft1 t1
                      Output: c1, c2, c3, c4, c5, c6, c7, c8, tableoid
                      Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (11 rows)
 
 SELECT * FROM ft1 t1 ORDER BY t1.c3, t1.c1, t1.tableoid OFFSET 100 LIMIT 10;
@@ -354,7 +352,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft1 t1
    Output: t1.*, c3, c1
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" ORDER BY c3 ASC NULLS LAST, "C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint
- Optimizer: Postgres query optimizer
 (4 rows)
 
 SELECT t1 FROM ft1 t1 ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10;
@@ -387,7 +384,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE t1.c1 = 101 AND t1.c6 = 
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((("C 1" = 101) AND (c6 = '1'::text) AND (c7 >= '1'::bpchar)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.c1 = 101 AND t1.c6 = '1' AND t1.c7 >= '1';
@@ -405,7 +401,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8, t1.*
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 101)) FOR UPDATE
- Optimizer: Postgres query optimizer
 (4 rows)
 
 SELECT * FROM ft1 t1 WHERE c1 = 101 FOR UPDATE;
@@ -424,7 +419,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8, t1.*
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 102)) FOR SHARE
- Optimizer: Postgres query optimizer
 (4 rows)
 
 SELECT * FROM ft1 t1 WHERE c1 = 102 FOR SHARE;
@@ -496,7 +490,7 @@ SET enable_mergejoin TO true;
 -- inner join; expressions in the clauses appear in the equivalence class list
 EXPLAIN (VERBOSE, COSTS OFF)
 	SELECT t1.c1, t2."C 1" FROM ft2 t1 JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1") order by t1.c1 OFFSET 100 LIMIT 10;
-                                QUERY PLAN
+                                QUERY PLAN                                 
 ---------------------------------------------------------------------------
  Limit
    Output: c1, t2."C 1"
@@ -518,8 +512,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
                ->  Index Scan using t1_pkey on "S 1"."T 1" t2
                      Output: t2."C 1"
                      Index Cond: (t2."C 1" = c1)
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
 (22 rows)
 
 SELECT t1.c1, t2."C 1" FROM ft2 t1 JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1") order by t1.c1 OFFSET 100 LIMIT 10;
@@ -541,7 +533,7 @@ SELECT t1.c1, t2."C 1" FROM ft2 t1 JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1") ord
 -- list but no output change as compared to the previous query
 EXPLAIN (VERBOSE, COSTS OFF)
 	SELECT t1.c1, t2."C 1" FROM ft2 t1 LEFT JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1") order by t1.c1 OFFSET 100 LIMIT 10;
-                                QUERY PLAN
+                                QUERY PLAN                                 
 ---------------------------------------------------------------------------
  Limit
    Output: c1, t2."C 1"
@@ -563,8 +555,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
                ->  Index Scan using t1_pkey on "S 1"."T 1" t2
                      Output: t2."C 1"
                      Index Cond: (t2."C 1" = c1)
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
 (22 rows)
 
 SELECT t1.c1, t2."C 1" FROM ft2 t1 LEFT JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1") order by t1.c1 OFFSET 100 LIMIT 10;
@@ -586,44 +576,46 @@ SELECT t1.c1, t2."C 1" FROM ft2 t1 LEFT JOIN "S 1"."T 1" t2 ON (t1.c1 = t2."C 1"
 -- foreign join so that the local table can be joined using merge join strategy.
 EXPLAIN (VERBOSE, COSTS OFF)
 	SELECT t1."C 1" FROM "S 1"."T 1" t1 left join ft1 t2 join ft2 t3 on (t2.c1 = t3.c1) on (t3.c1 = t1."C 1") order by t1."C 1" OFFSET 100 LIMIT 10;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Limit
-   Output: t1."C 1"
+   Output: vector_region_1."C 1"
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: t1."C 1"
-         Merge Key: t1."C 1"
+         Output: vector_region_1."C 1"
+         Merge Key: vector_region_1."C 1"
          ->  Sort
-               Output: t1."C 1"
-               Sort Key: t1."C 1"
-               ->  Hash Left Join
-                     Output: t1."C 1"
-                     Hash Cond: (t1."C 1" = c1)
-                     ->  Seq Scan on "S 1"."T 1" t1
+               Output: vector_region_1."C 1"
+               Sort Key: vector_region_1."C 1"
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region_1."C 1"
+                     ->  Hash Left Join
                            Output: t1."C 1"
-                     ->  Hash
-                           Output: c1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Output: c1
-                                 Hash Key: c1
-                                 ->  Hash Join
-                                       Output: c1
-                                       Hash Cond: (c1 = c1)
-                                       ->  Redistribute Motion 1:3  (slice3)
-                                             Output: c1
-                                             ->  Foreign Scan on public.ft1 t2
+                           Hash Cond: (t1."C 1" = vector_region.c1)
+                           ->  Seq Scan on "S 1"."T 1" t1
+                                 Output: t1."C 1"
+                           ->  Hash
+                                 Output: vector_region.c1
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Output: vector_region.c1
+                                       Hash Key: vector_region.c1
+                                       ->  Custom Scan (VectorRegion)
+                                             Output: vector_region.c1
+                                             ->  Hash Join
                                                    Output: c1
-                                                   Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
-                                       ->  Hash
-                                             Output: c1
-                                             ->  Broadcast Motion 1:3  (slice4)
-                                                   Output: c1
-                                                   ->  Foreign Scan on public.ft2 t3
+                                                   Hash Cond: (c1 = c1)
+                                                   ->  Redistribute Motion 1:3  (slice3)
                                                          Output: c1
-                                                         Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
-(35 rows)
+                                                         ->  Foreign Scan on public.ft1 t2
+                                                               Output: c1
+                                                               Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
+                                                   ->  Hash
+                                                         Output: c1
+                                                         ->  Broadcast Motion 1:3  (slice4)
+                                                               Output: c1
+                                                               ->  Foreign Scan on public.ft2 t3
+                                                                     Output: c1
+                                                                     Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
+(39 rows)
 
 SELECT t1."C 1" FROM "S 1"."T 1" t1 left join ft1 t2 join ft2 t3 on (t2.c1 = t3.c1) on (t3.c1 = t1."C 1") order by t1."C 1" OFFSET 100 LIMIT 10;
  C 1 
@@ -645,49 +637,49 @@ SELECT t1."C 1" FROM "S 1"."T 1" t1 left join ft1 t2 join ft2 t3 on (t2.c1 = t3.
 -- included in join restrictions.
 EXPLAIN (VERBOSE, COSTS OFF)
 	SELECT t1."C 1", t2.c1, t3.c1 FROM "S 1"."T 1" t1 left join ft1 t2 full join ft2 t3 on (t2.c1 = t3.c1) on (t3.c1 = t1."C 1") order by t1."C 1" OFFSET 100 LIMIT 10;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Limit
-   Output: t1."C 1", c1, c1
+   Output: vector_region."C 1", vector_region.c1, vector_region.c1_1
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: t1."C 1", c1, c1
-         Merge Key: t1."C 1"
+         Output: vector_region."C 1", vector_region.c1, vector_region.c1_1
+         Merge Key: vector_region."C 1"
          ->  Sort
-               Output: t1."C 1", c1, c1
-               Sort Key: t1."C 1"
-               ->  Hash Left Join
-                     Output: t1."C 1", c1, c1
-                     Hash Cond: (t1."C 1" = c1)
-                     ->  Seq Scan on "S 1"."T 1" t1
-                           Output: t1."C 1"
-                     ->  Hash
-                           Output: c1, c1
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+               Output: vector_region."C 1", vector_region.c1, vector_region.c1_1
+               Sort Key: vector_region."C 1"
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region."C 1", vector_region.c1, vector_region.c1_1
+                     ->  Hash Left Join
+                           Output: t1."C 1", c1, c1
+                           Hash Cond: (t1."C 1" = c1)
+                           ->  Seq Scan on "S 1"."T 1" t1
+                                 Output: t1."C 1"
+                           ->  Hash
                                  Output: c1, c1
-                                 ->  Merge Full Join
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                        Output: c1, c1
-                                       Merge Cond: (c1 = c1)
-                                       ->  Sort
-                                             Output: c1
-                                             Sort Key: c1
-                                             ->  Redistribute Motion 1:3  (slice3)
+                                       ->  Merge Full Join
+                                             Output: c1, c1
+                                             Merge Cond: (c1 = c1)
+                                             ->  Sort
                                                    Output: c1
-                                                   Hash Key: c1
-                                                   ->  Foreign Scan on public.ft2 t3
+                                                   Sort Key: c1
+                                                   ->  Redistribute Motion 1:3  (slice3)
                                                          Output: c1
-                                                         Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
-                                       ->  Sort
-                                             Output: c1
-                                             Sort Key: c1
-                                             ->  Redistribute Motion 1:3  (slice4)
+                                                         Hash Key: c1
+                                                         ->  Foreign Scan on public.ft2 t3
+                                                               Output: c1
+                                                               Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
+                                             ->  Sort
                                                    Output: c1
-                                                   Hash Key: c1
-                                                   ->  Foreign Scan on public.ft1 t2
+                                                   Sort Key: c1
+                                                   ->  Redistribute Motion 1:3  (slice4)
                                                          Output: c1
-                                                         Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: GPORCA
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
-(40 rows)
+                                                         Hash Key: c1
+                                                         ->  Foreign Scan on public.ft1 t2
+                                                               Output: c1
+                                                               Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
+(42 rows)
 
 SELECT t1."C 1", t2.c1, t3.c1 FROM "S 1"."T 1" t1 left join ft1 t2 full join ft2 t3 on (t2.c1 = t3.c1) on (t3.c1 = t1."C 1") order by t1."C 1" OFFSET 100 LIMIT 10;
  C 1 | c1  | c1  
@@ -710,16 +702,16 @@ EXPLAIN (VERBOSE, COSTS OFF)
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
  Limit
-   Output: t1."C 1", c1, c1
+   Output: vector_region."C 1", c1, c1
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: t1."C 1", c1, c1
-         Merge Key: t1."C 1"
+         Output: vector_region."C 1", c1, c1
+         Merge Key: vector_region."C 1"
          ->  Sort
-               Output: t1."C 1", c1, c1
-               Sort Key: t1."C 1"
+               Output: vector_region."C 1", c1, c1
+               Sort Key: vector_region."C 1"
                ->  Hash Full Join
-                     Output: t1."C 1", c1, c1
-                     Hash Cond: (c1 = t1."C 1")
+                     Output: vector_region."C 1", c1, c1
+                     Hash Cond: (c1 = vector_region."C 1")
                      ->  Merge Full Join
                            Output: c1, c1
                            Merge Cond: (c1 = c1)
@@ -742,12 +734,12 @@ EXPLAIN (VERBOSE, COSTS OFF)
                                              Output: c1
                                              Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
                      ->  Hash
-                           Output: t1."C 1"
-                           ->  Seq Scan on "S 1"."T 1" t1
-                                 Output: t1."C 1"
- Optimizer: GPORCA
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
-(38 rows)
+                           Output: vector_region."C 1"
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region."C 1"
+                                 ->  Seq Scan on "S 1"."T 1" t1
+                                       Output: t1."C 1"
+(40 rows)
 
 SELECT t1."C 1", t2.c1, t3.c1 FROM "S 1"."T 1" t1 full join ft1 t2 full join ft2 t3 on (t2.c1 = t3.c1) on (t3.c1 = t1."C 1") order by t1."C 1" OFFSET 100 LIMIT 10;
  C 1 | c1  | c1  
@@ -776,7 +768,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE t1.c1 = 1;         -- Va
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE t1.c1 = 100 AND t1.c2 = 0; -- BoolExpr
@@ -785,16 +776,14 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE t1.c1 = 100 AND t1.c2 = 
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((("C 1" = 100) AND (c2 = 0)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 IS NULL;        -- NullTest
-                                                                                  QUERY PLAN                                                                                   
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                        QUERY PLAN                                                                                        
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: NULL::integer, NULL::integer, NULL::text, NULL::timestamp with time zone, NULL::timestamp without time zone, NULL::character varying(10), NULL::character(10), NULL::user_enum
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 IS NOT NULL;    -- NullTest
@@ -803,7 +792,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 IS NOT NULL;    -- Nu
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((NOT ("C 1" IS NULL)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE round(abs(c1), 0) = 1; -- FuncExpr
@@ -812,7 +800,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE round(abs(c1), 0) = 1; -
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((round(abs("C 1"), 0) = 1::numeric))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = -c1;          -- OpExpr(l)
@@ -821,7 +808,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = -c1;          -- Op
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = (- "C 1")))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE 1 = c1!;           -- OpExpr(r)
@@ -830,7 +816,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE 1 = c1!;           -- Op
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((1::numeric = ("C 1" !)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE (c1 IS NOT NULL) IS DISTINCT FROM (c1 IS NOT NULL); -- DistinctExpr
@@ -839,7 +824,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE (c1 IS NOT NULL) IS DIST
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (((NOT ("C 1" IS NULL)) IS DISTINCT FROM (NOT ("C 1" IS NULL))))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = ANY(ARRAY[c2, 1, c1 + 0]); -- ScalarArrayOpExpr
@@ -848,7 +832,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = ANY(ARRAY[c2, 1, c1
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = ANY (ARRAY[c2, 1, ("C 1" + 0)])))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = (ARRAY[c1,c2,3])[1]; -- SubscriptingRef
@@ -857,7 +840,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c1 = (ARRAY[c1,c2,3])[1]
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = ((ARRAY["C 1", c2, 3])[1])))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c6 = E'foo''s\\bar';  -- check special chars
@@ -866,7 +848,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c6 = E'foo''s\\bar';  --
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((c6 = E'foo''s\\bar'::text))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c8 = 'foo';  -- can't be sent to remote
@@ -876,14 +857,13 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 t1 WHERE c8 = 'foo';  -- can't be
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: (t1.c8 = 'foo'::user_enum)
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 -- parameterized remote path for foreign table
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT * FROM "S 1"."T 1" a, ft2 b WHERE a."C 1" = 47 AND b.c1 = a.c2;
-                                                         QUERY PLAN                                                          
------------------------------------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Hash Join
    Output: a."C 1", a.c2, a.c3, a.c4, a.c5, a.c6, a.c7, a.c8, c1, c2, c3, c4, c5, c6, c7, c8
    Hash Cond: (c1 = a.c2)
@@ -897,7 +877,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
                ->  Index Scan using t1_pkey on "S 1"."T 1" a
                      Output: a."C 1", a.c2, a.c3, a.c4, a.c5, a.c6, a.c7, a.c8
                      Index Cond: (a."C 1" = 47)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 SELECT * FROM ft2 a, ft2 b WHERE a.c1 = 47 AND b.c1 = a.c2;
@@ -910,8 +889,8 @@ SELECT * FROM ft2 a, ft2 b WHERE a.c1 = 47 AND b.c1 = a.c2;
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT * FROM ft2 a, ft2 b
   WHERE a.c2 = 6 AND b.c1 = a.c1 AND a.c8 = 'foo' AND b.c7 = upper(a.c7);
-                                                                        QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Hash Join
    Output: a.c1, a.c2, a.c3, a.c4, a.c5, a.c6, a.c7, a.c8, b.c1, b.c2, b.c3, b.c4, b.c5, b.c6, b.c7, b.c8
    Hash Cond: ((a.c1 = b.c1) AND (upper((a.c7)::text) = (b.c7)::text))
@@ -924,7 +903,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
          ->  Foreign Scan on public.ft2 b
                Output: b.c1, b.c2, b.c3, b.c4, b.c5, b.c6, b.c7, b.c8
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 SELECT * FROM ft2 a, ft2 b
@@ -1070,7 +1048,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
          ->  Foreign Scan on public.ft2
                Output: c1, c2, c3, c4, c5, c6, c7, c8, random()
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -1085,7 +1062,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.ft2
          Output: c1, c2, c3, c4, c5, c6, c7, c8, c3
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Postgres query optimizer
 (7 rows)
 
 -- user-defined operator/function
@@ -1103,14 +1079,13 @@ CREATE OPERATOR === (
 -- built-in operators and functions can be shipped for remote execution
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = abs(t1.c2);
-                                QUERY PLAN
+                                QUERY PLAN                                
 --------------------------------------------------------------------------
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
          Output: c3
          Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" = abs(c2)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = abs(t1.c2);
@@ -1121,14 +1096,13 @@ SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = abs(t1.c2);
 
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = t1.c2;
-                             QUERY PLAN
+                             QUERY PLAN                              
 ---------------------------------------------------------------------
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
          Output: c3
          Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" = c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = t1.c2;
@@ -1140,7 +1114,7 @@ SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = t1.c2;
 -- by default, user-defined ones cannot
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
-                        QUERY PLAN
+                        QUERY PLAN                         
 -----------------------------------------------------------
  Aggregate
    Output: count(c3)
@@ -1148,7 +1122,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
          Output: c3
          Filter: (t1.c1 = postgres_fdw_abs(t1.c2))
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
@@ -1159,7 +1132,7 @@ SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
 
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 === t1.c2;
-                        QUERY PLAN
+                        QUERY PLAN                         
 -----------------------------------------------------------
  Aggregate
    Output: count(c3)
@@ -1167,7 +1140,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
          Output: c3
          Filter: (t1.c1 === t1.c2)
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 === t1.c2;
@@ -1190,7 +1162,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
                Output: c1, c2, c3, c4, c5, c6, c7, c8
                Filter: (t1.c1 === t1.c2)
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.c1 === t1.c2 order by t1.c2 limit 1;
@@ -1206,14 +1177,13 @@ ALTER SERVER pgserver OPTIONS (ADD extensions 'postgres_fdw');
 -- ... now they can be shipped
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
-                                          QUERY PLAN
+                                          QUERY PLAN                                          
 ----------------------------------------------------------------------------------------------
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
          Output: c3
          Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" = public.postgres_fdw_abs(c2)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
@@ -1224,14 +1194,13 @@ SELECT count(c3) FROM ft1 t1 WHERE t1.c1 = postgres_fdw_abs(t1.c2);
 
 EXPLAIN (VERBOSE, COSTS OFF)
   SELECT count(c3) FROM ft1 t1 WHERE t1.c1 === t1.c2;
-                                       QUERY PLAN
+                                       QUERY PLAN                                       
 ----------------------------------------------------------------------------------------
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
          Output: c3
          Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" OPERATOR(public.===) c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(c3) FROM ft1 t1 WHERE t1.c1 === t1.c2;
@@ -1253,7 +1222,6 @@ EXPLAIN (VERBOSE, COSTS OFF)
          ->  Foreign Scan on public.ft1 t1
                Output: c1, c2, c3, c4, c5, c6, c7, c8
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" OPERATOR(public.===) c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.c1 === t1.c2 order by t1.c2 limit 1;
@@ -1275,7 +1243,6 @@ WHERE c1 = 642 AND length(to_tsvector('custom_search'::regconfig, c3)) > 0;
  Foreign Scan on public.ft1
    Output: c1, to_tsvector('custom_search'::regconfig, c3)
    Remote SQL: SELECT "C 1", c3 FROM "S 1"."T 1" WHERE ((("C 1" = 642) AND (length(to_tsvector('public.custom_search'::regconfig, c3)) > 0)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 SELECT c1, to_tsvector('custom_search'::regconfig, c3) FROM ft1
@@ -1315,7 +1282,6 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10;
@@ -1364,7 +1330,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) JOIN ft4 t
                                        ->  Foreign Scan on public.ft2 t2
                                              Output: t2.c1, t2.c2
                                              Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (27 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) JOIN ft4 t3 ON (t3.c1 = t1.c1) ORDER BY t1.c3, t1.c1 OFFSET 10 LIMIT 10;
@@ -1403,7 +1368,6 @@ SELECT t1.c1, t2.c1 FROM ft4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.
                      ->  Foreign Scan on public.ft5 t2
                            Output: t2.c1
                            Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (17 rows)
 
 SELECT t1.c1, t2.c1 FROM ft4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -1447,7 +1411,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT 
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1, t2.c2
                                  Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -1483,7 +1446,6 @@ SELECT t1.c1, t1.c2, t2.c1, t2.c2 FROM ft4 t1 LEFT JOIN (SELECT * FROM ft5 WHERE
          ->  Foreign Scan on public.ft5
                Output: ft5.c1, ft5.c2
                Remote SQL: SELECT c1, c2 FROM "S 1"."T 4" WHERE ((c1 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 SELECT t1.c1, t1.c2, t2.c1, t2.c2 FROM ft4 t1 LEFT JOIN (SELECT * FROM ft5 WHERE c1 < 10) t2 ON (t1.c1 = t2.c1) WHERE t1.c1 < 10;
@@ -1516,7 +1478,6 @@ SELECT t1.c1, t1.c2, t2.c1, t2.c2 FROM ft4 t1 LEFT JOIN (SELECT * FROM ft5 WHERE
                ->  Foreign Scan on public.ft5
                      Output: ft5.c1, ft5.c2
                      Remote SQL: SELECT c1, c2 FROM "S 1"."T 4" WHERE ((c1 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 SELECT t1.c1, t1.c2, t2.c1, t2.c2 FROM ft4 t1 LEFT JOIN (SELECT * FROM ft5 WHERE c1 < 10) t2 ON (t1.c1 = t2.c1)
@@ -1550,7 +1511,6 @@ SELECT t1.c1, t2.c1 FROM ft5 t1 RIGHT JOIN ft4 t2 ON (t1.c1 = t2.c1) ORDER BY t2
                      ->  Foreign Scan on public.ft5 t1
                            Output: t1.c1
                            Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (17 rows)
 
 SELECT t1.c1, t2.c1 FROM ft5 t1 RIGHT JOIN ft4 t2 ON (t1.c1 = t2.c1) ORDER BY t2.c1, t1.c1 OFFSET 10 LIMIT 10;
@@ -1594,7 +1554,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGH
                            ->  Foreign Scan on public.ft2 t1
                                  Output: t1.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -1633,7 +1592,6 @@ SELECT t1.c1, t2.c1 FROM ft4 t1 FULL JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.
                      ->  Foreign Scan on public.ft5 t2
                            Output: t2.c1
                            Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (17 rows)
 
 SELECT t1.c1, t2.c1 FROM ft4 t1 FULL JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 45 LIMIT 10;
@@ -1675,7 +1633,6 @@ SELECT t1.c1, t2.c1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1 FULL
                ->  Foreign Scan on public.ft4
                      Output: ft4.c1
                      Remote SQL: SELECT c1 FROM "S 1"."T 3" WHERE (((c1 >= 50) AND (c1 <= 60)))
- Optimizer: GPORCA
 (19 rows)
 
 SELECT t1.c1, t2.c1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1 FULL JOIN (SELECT c1 FROM ft5 WHERE c1 between 50 and 60) t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1;
@@ -1701,7 +1658,6 @@ DETAIL:  Falling back to Postgres-based planner because no plan has been compute
    Output: 1
    Relations: (public.ft4) FULL JOIN (public.ft5)
    Remote SQL: SELECT NULL FROM ((SELECT NULL FROM "S 1"."T 3" WHERE ((c1 >= 50)) AND ((c1 <= 60))) s4 FULL JOIN (SELECT NULL FROM "S 1"."T 4" WHERE ((c1 >= 50)) AND ((c1 <= 60))) s5 ON (TRUE)) LIMIT 10::bigint OFFSET 10::bigint
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT 1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1 FULL JOIN (SELECT c1 FROM ft5 WHERE c1 between 50 and 60) t2 ON (TRUE) OFFSET 10 LIMIT 10;
@@ -1749,7 +1705,6 @@ SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1
                ->  Foreign Scan on public.ft4
                      Output: ft4.c1
                      Remote SQL: SELECT c1 FROM "S 1"."T 3" WHERE (((c1 >= 50) AND (c1 <= 60)))
- Optimizer: GPORCA
 (23 rows)
 
 SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1 FULL JOIN (SELECT t2.c1, t3.c1 FROM ft4 t2 LEFT JOIN ft5 t3 ON (t2.c1 = t3.c1) WHERE (t2.c1 between 50 and 60)) ss(a, b) ON (t1.c1 = ss.a) ORDER BY t1.c1, ss.a, ss.b;
@@ -1797,7 +1752,6 @@ SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1
                ->  Foreign Scan on public.ft4 ft4_1
                      Output: ft4_1.c1
                      Remote SQL: SELECT c1 FROM "S 1"."T 3" WHERE (((c1 >= 50) AND (c1 <= 60)))
- Optimizer: GPORCA
 (30 rows)
 
 SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t1 FULL JOIN (SELECT t2.c1, t3.c1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t2 FULL JOIN (SELECT c1 FROM ft5 WHERE c1 between 50 and 60) t3 ON (t2.c1 = t3.c1) WHERE t2.c1 IS NULL OR t2.c1 IS NOT NULL) ss(a, b) ON (t1.c1 = ss.a) ORDER BY t1.c1, ss.a, ss.b;
@@ -1858,7 +1812,6 @@ SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM "S 1"."T 3" WHERE c1 = 50) t1 INNE
                            ->  Index Scan using t3_pkey on "S 1"."T 3"
                                  Output: "T 3".c1
                                  Index Cond: ("T 3".c1 = 50)
- Optimizer: GPORCA
 (41 rows)
 
 SELECT t1.c1, ss.a, ss.b FROM (SELECT c1 FROM "S 1"."T 3" WHERE c1 = 50) t1 INNER JOIN (SELECT t2.c1, t3.c1 FROM (SELECT c1 FROM ft4 WHERE c1 between 50 and 60) t2 FULL JOIN (SELECT c1 FROM ft5 WHERE c1 between 50 and 60) t3 ON (t2.c1 = t3.c1) WHERE t2.c1 IS NULL OR t2.c1 IS NOT NULL) ss(a, b) ON (TRUE) ORDER BY t1.c1, ss.a, ss.b FOR UPDATE OF t1;
@@ -1903,7 +1856,6 @@ SELECT t1.c1, t2.c1, t3.c1 FROM ft4 t1 INNER JOIN ft5 t2 ON (t1.c1 = t2.c1 + 1 a
                                  ->  Foreign Scan on public.ft4 t1
                                        Output: t1.c1
                                        Remote SQL: SELECT c1 FROM "S 1"."T 3" WHERE (((c1 >= 50) AND (c1 <= 60)))
- Optimizer: GPORCA
 (25 rows)
 
 SELECT t1.c1, t2.c1, t3.c1 FROM ft4 t1 INNER JOIN ft5 t2 ON (t1.c1 = t2.c1 + 1 and t1.c1 between 50 and 60) FULL JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c1, t3.c1 LIMIT 10;
@@ -1951,7 +1903,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL 
                            ->  Foreign Scan on public.ft2 t1
                                  Output: t1.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: GPORCA
 (26 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c2, t3.c3 OFFSET 10 LIMIT 10;
@@ -1999,7 +1950,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT
                            ->  Foreign Scan on public.ft2 t1
                                  Output: t1.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: GPORCA
 (26 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c2, t3.c3 OFFSET 10 LIMIT 10;
@@ -2043,7 +1993,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL
                            ->  Foreign Scan on public.ft2 t1
                                  Output: t1.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: GPORCA
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c2, t3.c3 OFFSET 10 LIMIT 10;
@@ -2091,7 +2040,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT 
                            ->  Foreign Scan on public.ft2 t1
                                  Output: t1.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: GPORCA
 (26 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c2, t3.c3 OFFSET 10 LIMIT 10;
@@ -2135,7 +2083,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL 
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1, t2.c2
                                  Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: GPORCA
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) FULL JOIN ft4 t3 ON (t2.c1 = t3.c1) ORDER BY t1.c1, t2.c2, t3.c3 OFFSET 10 LIMIT 10;
@@ -2179,7 +2126,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT
                ->  Foreign Scan on public.ft2 t1
                      Output: t1.c1
                      Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 RIGHT JOIN ft2 t2 ON (t1.c1 = t2.c1) LEFT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -2223,7 +2169,6 @@ SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1, t2.c2
                                  Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 SELECT t1.c1, t2.c2, t3.c3 FROM ft2 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) RIGHT JOIN ft4 t3 ON (t2.c1 = t3.c1) OFFSET 10 LIMIT 10;
@@ -2265,7 +2210,6 @@ SELECT t1.c1, t2.c1 FROM ft4 t1 FULL JOIN ft5 t2 ON (t1.c1 = t2.c1) WHERE (t1.c1
                            ->  Foreign Scan on public.ft5 t2
                                  Output: t2.c1
                                  Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (20 rows)
 
 SELECT t1.c1, t2.c1 FROM ft4 t1 FULL JOIN ft5 t2 ON (t1.c1 = t2.c1) WHERE (t1.c1 = t2.c1 OR t1.c1 IS NULL) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -2304,7 +2248,6 @@ SELECT t1.c1, t2.c2, t1.c3 FROM ft1 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE
                      ->  Foreign Scan on public.ft2 t2
                            Output: t2.c1, t2.c2
                            Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: GPORCA
 (17 rows)
 
 ALTER SERVER pgserver OPTIONS (DROP extensions);
@@ -2329,7 +2272,6 @@ SELECT t1.c1, t2.c2, t1.c3 FROM ft1 t1 FULL JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE
                      ->  Foreign Scan on public.ft2 t2
                            Output: t2.c1, t2.c2
                            Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: GPORCA
 (17 rows)
 
 ALTER SERVER pgserver OPTIONS (ADD extensions 'postgres_fdw');
@@ -2345,7 +2287,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
    Relations: (public.ft1 t1) INNER JOIN (public.ft2 t2)
    Remote SQL: SELECT r1."C 1", r2."C 1", r1.c3, CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8) END, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2."C 1", r2.c2, r2.c3, r2.c4, r2.c5, r2.c6, r2.c7, r2.c8) END FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")))) ORDER BY r1.c3 ASC NULLS LAST, r1."C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint FOR UPDATE OF r1
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10 FOR UPDATE OF t1;
@@ -2375,7 +2316,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
    Relations: (public.ft1 t1) INNER JOIN (public.ft2 t2)
    Remote SQL: SELECT r1."C 1", r2."C 1", r1.c3, CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8) END, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2."C 1", r2.c2, r2.c3, r2.c4, r2.c5, r2.c6, r2.c7, r2.c8) END FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")))) ORDER BY r1.c3 ASC NULLS LAST, r1."C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint FOR UPDATE OF r1 FOR UPDATE OF r2
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10 FOR UPDATE;
@@ -2406,7 +2346,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
    Relations: (public.ft1 t1) INNER JOIN (public.ft2 t2)
    Remote SQL: SELECT r1."C 1", r2."C 1", r1.c3, CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8) END, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2."C 1", r2.c2, r2.c3, r2.c4, r2.c5, r2.c6, r2.c7, r2.c8) END FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")))) ORDER BY r1.c3 ASC NULLS LAST, r1."C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint FOR SHARE OF r1
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10 FOR SHARE OF t1;
@@ -2436,7 +2375,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: t1.c1, t2.c1, t1.c3, t1.*, t2.*
    Relations: (public.ft1 t1) INNER JOIN (public.ft2 t2)
    Remote SQL: SELECT r1."C 1", r2."C 1", r1.c3, CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8) END, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2."C 1", r2.c2, r2.c3, r2.c4, r2.c5, r2.c6, r2.c7, r2.c8) END FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")))) ORDER BY r1.c3 ASC NULLS LAST, r1."C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint FOR SHARE OF r1 FOR SHARE OF r2
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10 FOR SHARE;
@@ -2482,7 +2420,6 @@ WITH t (c1_1, c1_3, c2_1) AS MATERIALIZED (SELECT t1.c1, t1.c3, t2.c1 FROM ft1 t
                                  ->  Foreign Scan on public.ft2 t2
                                        Output: t2.c1
                                        Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 WITH t (c1_1, c1_3, c2_1) AS MATERIALIZED (SELECT t1.c1, t1.c3, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1)) SELECT c1_1, c2_1 FROM t ORDER BY c1_3, c1_1 OFFSET 100 LIMIT 10;
@@ -2511,7 +2448,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: t1.ctid, t1.*, t2.*, t1.c1, t1.c3
    Relations: (public.ft1 t1) INNER JOIN (public.ft2 t2)
    Remote SQL: SELECT r1.ctid, CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8) END, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2."C 1", r2.c2, r2.c3, r2.c4, r2.c5, r2.c6, r2.c7, r2.c8) END, r1."C 1", r1.c3 FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")))) ORDER BY r1.c3 ASC NULLS LAST, r1."C 1" ASC NULLS LAST LIMIT 10::bigint OFFSET 100::bigint
- Optimizer: Postgres query optimizer
 (5 rows)
 
 -- SEMI JOIN, not pushed down
@@ -2537,8 +2473,6 @@ SELECT t1.c1 FROM ft1 t1 WHERE EXISTS (SELECT 1 FROM ft2 t2 WHERE t1.c1 = t2.c1)
                      ->  Foreign Scan on public.ft2 t2
                            Output: 1, t2.c1
                            Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (18 rows)
 
 SELECT t1.c1 FROM ft1 t1 WHERE EXISTS (SELECT 1 FROM ft2 t2 WHERE t1.c1 = t2.c1) ORDER BY t1.c1 OFFSET 100 LIMIT 10;
@@ -2577,8 +2511,6 @@ SELECT t1.c1 FROM ft1 t1 WHERE NOT EXISTS (SELECT 1 FROM ft2 t2 WHERE t1.c1 = t2
                      ->  Foreign Scan on public.ft2 t2
                            Output: 1, t2.c2
                            Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (18 rows)
 
 SELECT t1.c1 FROM ft1 t1 WHERE NOT EXISTS (SELECT 1 FROM ft2 t2 WHERE t1.c1 = t2.c2) ORDER BY t1.c1 OFFSET 100 LIMIT 10;
@@ -2617,8 +2549,6 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 CROSS JOIN ft2 t2 ORDER BY t1.c1, t2.c1 OFFSET 1
                      ->  Foreign Scan on public.ft2 t2
                            Output: t2.c1
                            Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (18 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 CROSS JOIN ft2 t2 ORDER BY t1.c1, t2.c1 OFFSET 100 LIMIT 10;
@@ -2657,8 +2587,6 @@ SELECT t1.c1, t2.c1 FROM ft5 t1 JOIN ft6 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t
                      ->  Foreign Scan on public.ft6 t2
                            Output: t2.c1
                            Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (18 rows)
 
 SELECT t1.c1, t2.c1 FROM ft5 t1 JOIN ft6 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 100 LIMIT 10;
@@ -2688,8 +2616,6 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 LEFT JOIN ft2 t2 ON (t1.c8 = t2.c8) ORDER BY t1.
                      ->  Foreign Scan on public.ft2 t2
                            Output: t2.c1, t2.c8
                            Remote SQL: SELECT "C 1", c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (18 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 LEFT JOIN ft2 t2 ON (t1.c8 = t2.c8) ORDER BY t1.c1, t2.c1 OFFSET 100 LIMIT 10;
@@ -2731,8 +2657,6 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1
                                  Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (21 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 = 'foo' ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10;
@@ -2756,8 +2680,8 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 LEFT JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 
 -- into one of the joining sides.
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 = t2.c8 ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Result
    Output: t1.c1, t2.c1
    ->  Limit
@@ -2776,8 +2700,6 @@ SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 = t2.
                            ->  Foreign Scan on public.ft2 t2
                                  Output: t2.c1, t2.c8
                                  Remote SQL: SELECT "C 1", c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (20 rows)
 
 SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) WHERE t1.c8 = t2.c8 ORDER BY t1.c3, t1.c1 OFFSET 100 LIMIT 10;
@@ -2834,8 +2756,6 @@ SELECT t1c1, avg(t1c1 + t2c1) FROM (SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 
                                        ->  Foreign Scan on public.ft2 t2_1
                                              Output: t2_1.c1
                                              Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_mergejoin = 'on'
 (36 rows)
 
 SELECT t1c1, avg(t1c1 + t2c1) FROM (SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1) UNION SELECT t1.c1, t2.c1 FROM ft1 t1 JOIN ft2 t2 ON (t1.c1 = t2.c1)) AS t (t1c1, t2c1) GROUP BY t1c1 ORDER BY t1c1 OFFSET 100 LIMIT 10;
@@ -2878,8 +2798,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                            Output: t2.c1, t3.c1
                            Relations: (public.ft1 t2) INNER JOIN (public.ft2 t3)
                            Remote SQL: SELECT r1."C 1", r2."C 1" FROM ("S 1"."T 1" r1 INNER JOIN "S 1"."T 1" r2 ON (((r1."C 1" = r2."C 1")) AND ((r1.c2 = $1::integer))))
- Optimizer: Postgres query optimizer
- Settings: enable_mergejoin = 'on'
 (20 rows)
 
 SELECT t1."C 1" FROM "S 1"."T 1" t1, LATERAL (SELECT DISTINCT t2.c1, t3.c1 FROM ft1 t2, ft2 t3 WHERE t2.c1 = t3.c1 AND t2.c2 = t1.c2) q ORDER BY t1."C 1" OFFSET 10 LIMIT 10;
@@ -2921,7 +2839,6 @@ SELECT q.a, ft2.c1 FROM (SELECT 13 FROM ft1 WHERE c1 = 13) q(a) RIGHT JOIN ft2 O
                ->  Foreign Scan on public.ft1
                      Output: 13
                      Remote SQL: SELECT NULL FROM "S 1"."T 1" WHERE (("C 1" = 13))
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 SELECT q.a, ft2.c1 FROM (SELECT 13 FROM ft1 WHERE c1 = 13) q(a) RIGHT JOIN ft2 ON (q.a = ft2.c1) WHERE ft2.c1 BETWEEN 10 AND 15;
@@ -2959,7 +2876,6 @@ SELECT ft4.c1, q.* FROM ft4 LEFT JOIN (SELECT 13, ft1.c1, ft2.c1 FROM ft1 RIGHT 
                      ->  Foreign Scan on public.ft1
                            Output: ft1.c1
                            Remote SQL: SELECT "C 1" FROM "S 1"."T 1" WHERE (("C 1" = 12))
- Optimizer: Pivotal Optimizer (GPORCA)
 (20 rows)
 
 SELECT ft4.c1, q.* FROM ft4 LEFT JOIN (SELECT 13, ft1.c1, ft2.c1 FROM ft1 RIGHT JOIN ft2 ON (ft1.c1 = ft2.c1) WHERE ft1.c1 = 12) q(a, b, c) ON (ft4.c1 = q.b) WHERE ft4.c1 BETWEEN 10 AND 15;
@@ -2984,7 +2900,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: ft5.*, ft5.c1, ft5.c2, ft5.c3, ft4.c1, ft4.c2
    Relations: (public.ft5) INNER JOIN (public.ft4)
    Remote SQL: SELECT CASE WHEN (r1.*)::text IS NOT NULL THEN ROW(r1.c1, r1.c2, r1.c3) END, r1.c1, r1.c2, r1.c3, r2.c1, r2.c2 FROM ("S 1"."T 4" r1 INNER JOIN "S 1"."T 3" r2 ON (((r1.c1 = r2.c1)) AND ((r2.c1 >= 10)) AND ((r2.c1 <= 30)) AND ((r1.c1 >= 10)) AND ((r1.c1 <= 30)))) ORDER BY r1.c1 ASC NULLS LAST
- Optimizer: Postgres query optimizer
 (5 rows)
 
 SELECT ft5, ft5.c1, ft5.c2, ft5.c3, ft4.c1, ft4.c2 FROM ft5 left join ft4 on ft5.c1 = ft4.c1 WHERE ft4.c1 BETWEEN 10 and 30 ORDER BY ft5.c1, ft4.c1;
@@ -3069,8 +2984,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                        Remote SQL: SELECT c1, c2, c3 FROM "S 1"."T 4" FOR UPDATE
          ->  Index Scan using local_tbl_pkey on public.local_tbl
                Output: local_tbl.c1, local_tbl.c2, local_tbl.c3, local_tbl.ctid
- Optimizer: Postgres query optimizer
- Settings: enable_hashjoin = 'off', enable_mergejoin = 'on'
 (52 rows)
 
 SELECT * FROM ft1, ft2, ft4, ft5, local_tbl WHERE ft1.c1 = ft2.c1 AND ft1.c2 = ft4.c1
@@ -3127,7 +3040,6 @@ SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN v5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1
                            ->  Foreign Scan on public.ft5
                                  Output: ft5.c1, ft5.c2
                                  Remote SQL: SELECT c1, c2 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN v5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -3168,7 +3080,6 @@ SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN v5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1
                            ->  Foreign Scan on public.ft5
                                  Output: ft5.c1, ft5.c2
                                  Remote SQL: SELECT c1, c2 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN v5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -3208,7 +3119,6 @@ SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c
                            ->  Foreign Scan on public.ft5 t2
                                  Output: t2.c1, t2.c2
                                  Remote SQL: SELECT c1, c2 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -3249,7 +3159,6 @@ SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c
                            ->  Foreign Scan on public.ft5 t2
                                  Output: t2.c1, t2.c2
                                  Remote SQL: SELECT c1, c2 FROM "S 1"."T 4"
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT t1.c1, t2.c2 FROM v4 t1 LEFT JOIN ft5 t2 ON (t1.c1 = t2.c1) ORDER BY t1.c1, t2.c1 OFFSET 10 LIMIT 10;
@@ -3290,7 +3199,6 @@ select count(c6), sum(c1), avg(c1), min(c2), max(c1), stddev(c2), sum(c1) * (ran
                ->  Foreign Scan on public.ft1
                      Output: c1, c2, c6
                      Remote SQL: SELECT "C 1", c2, c6 FROM "S 1"."T 1" WHERE ((c2 < 5))
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select count(c6), sum(c1), avg(c1), min(c2), max(c1), stddev(c2), sum(c1) * (random() <= 1)::int as sum2 from ft1 where c2 < 5 group by c2 order by 1, 2;
@@ -3320,7 +3228,6 @@ select count(c6), sum(c1), avg(c1), min(c2), max(c1), stddev(c2), sum(c1) * (ran
                      ->  Foreign Scan on public.ft1
                            Output: c1, c2, c6
                            Remote SQL: SELECT "C 1", c2, c6 FROM "S 1"."T 1" WHERE ((c2 < 5))
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select count(c6), sum(c1), avg(c1), min(c2), max(c1), stddev(c2), sum(c1) * (random() <= 1)::int as sum2 from ft1 where c2 < 5 group by c2 order by 1, 2 limit 1;
@@ -3332,20 +3239,19 @@ select count(c6), sum(c1), avg(c1), min(c2), max(c1), stddev(c2), sum(c1) * (ran
 -- Aggregate is not pushed down as aggregation contains random()
 explain (verbose, costs off)
 select sum(c1 * (random() <= 1)::int) as sum, avg(c1) from ft1;
-                                QUERY PLAN
+                                QUERY PLAN                                
 --------------------------------------------------------------------------
  Aggregate
    Output: sum((c1 * int4((random() <= '1'::double precision)))), avg(c1)
    ->  Foreign Scan on public.ft1
          Output: c1
          Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 -- Aggregate over join query
 explain (verbose, costs off)
 select count(*), sum(t1.c1), avg(t2.c1) from ft1 t1 inner join ft1 t2 on (t1.c2 = t2.c2) where t1.c2 = 6;
-                                     QUERY PLAN
+                                     QUERY PLAN                                     
 ------------------------------------------------------------------------------------
  Aggregate
    Output: count(), sum(t1.c1), avg(t2.c1)
@@ -3360,7 +3266,6 @@ select count(*), sum(t1.c1), avg(t2.c1) from ft1 t1 inner join ft1 t2 on (t1.c2 
                ->  Foreign Scan on public.ft1 t2
                      Output: t2.c1, t2.c2
                      Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE ((c2 = 6))
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select count(*), sum(t1.c1), avg(t2.c1) from ft1 t1 inner join ft1 t2 on (t1.c2 = t2.c2) where t1.c2 = 6;
@@ -3372,8 +3277,8 @@ select count(*), sum(t1.c1), avg(t2.c1) from ft1 t1 inner join ft1 t2 on (t1.c2 
 -- Not pushed down due to local conditions present in underneath input rel
 explain (verbose, costs off)
 select sum(t1.c1), count(t2.c1) from ft1 t1 inner join ft2 t2 on (t1.c1 = t2.c1) where ((t1.c1 * t2.c1)/(t1.c1 * t2.c1)) * random() <= 1;
-                                                        QUERY PLAN
---------------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: sum(t1.c1), count(t2.c1)
    ->  Hash Join
@@ -3388,7 +3293,6 @@ select sum(t1.c1), count(t2.c1) from ft1 t1 inner join ft2 t2 on (t1.c1 = t2.c1)
                ->  Foreign Scan on public.ft2 t2
                      Output: t2.c1
                      Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 -- GROUP BY clause having expressions
@@ -3407,7 +3311,6 @@ select c2/2, sum(c2) * (c2/2) from ft1 group by c2/2 order by c2/2;
                ->  Foreign Scan on public.ft1
                      Output: (c2 / 2), c2
                      Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select c2/2, sum(c2) * (c2/2) from ft1 group by c2/2 order by c2/2;
@@ -3423,7 +3326,7 @@ select c2/2, sum(c2) * (c2/2) from ft1 group by c2/2 order by c2/2;
 -- Aggregates in subquery are pushed down.
 explain (verbose, costs off)
 select count(x.a), sum(x.a) from (select c2 a, sum(c1) b from ft1 group by c2, sqrt(c1) order by 1, 2) x;
-                         QUERY PLAN
+                         QUERY PLAN                          
 -------------------------------------------------------------
  Aggregate
    Output: count(c2), sum(c2)
@@ -3433,7 +3336,6 @@ select count(x.a), sum(x.a) from (select c2 a, sum(c1) b from ft1 group by c2, s
          ->  Foreign Scan on public.ft1
                Output: sqrt((c1)::double precision), c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 select count(x.a), sum(x.a) from (select c2 a, sum(c1) b from ft1 group by c2, sqrt(c1) order by 1, 2) x;
@@ -3456,7 +3358,6 @@ select c2 * (random() <= 1)::int as sum1, sum(c1) * c2 as sum2 from ft1 group by
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select c2 * (random() <= 1)::int as sum1, sum(c1) * c2 as sum2 from ft1 group by c2 order by 1, 2;
@@ -3477,7 +3378,7 @@ select c2 * (random() <= 1)::int as sum1, sum(c1) * c2 as sum2 from ft1 group by
 -- Aggregate with unshippable GROUP BY clause are not pushed
 explain (verbose, costs off)
 select c2 * (random() <= 1)::int as c2 from ft2 group by c2 * (random() <= 1)::int order by 1;
-                                QUERY PLAN
+                                QUERY PLAN                                
 --------------------------------------------------------------------------
  GroupAggregate
    Output: ((c2 * int4((random() <= '1'::double precision))))
@@ -3488,7 +3389,6 @@ select c2 * (random() <= 1)::int as c2 from ft2 group by c2 * (random() <= 1)::i
          ->  Foreign Scan on public.ft2
                Output: (c2 * int4((random() <= '1'::double precision)))
                Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 -- GROUP BY clause in various forms, cardinal, alias and constant expression
@@ -3507,7 +3407,6 @@ select count(c2) w, c2 x, 5 y, 7.0 z from ft1 group by 2, y, 9.0::int order by 2
                ->  Foreign Scan on public.ft1
                      Output: 5, 9, c2
                      Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select count(c2) w, c2 x, 5 y, 7.0 z from ft1 group by 2, y, 9.0::int order by 2;
@@ -3542,7 +3441,6 @@ select c2, c2 from ft1 where c2 > 6 group by 1, 2 order by sum(c1);
                ->  Foreign Scan on public.ft1
                      Output: c1, c2
                      Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE ((c2 > 6))
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select c2, c2 from ft1 where c2 > 6 group by 1, 2 order by sum(c1);
@@ -3573,7 +3471,6 @@ select c2, sum(c1) from ft2 group by c2 having avg(c1) < 500 and sum(c1) < 49800
                      ->  Foreign Scan on public.ft2
                            Output: c1, c2
                            Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (16 rows)
 
 select c2, sum(c1) from ft2 group by c2 having avg(c1) < 500 and sum(c1) < 49800 order by c2;
@@ -3586,7 +3483,7 @@ select c2, sum(c1) from ft2 group by c2 having avg(c1) < 500 and sum(c1) < 49800
 -- Unshippable HAVING clause will be evaluated locally, and other qual in HAVING clause is pushed down
 explain (verbose, costs off)
 select count(*) from (select c5, count(c1) from ft1 group by c5, sqrt(c2) having (avg(c1) / avg(c1)) * random() <= 1 and avg(c1) < 500) x;
-                                                 QUERY PLAN
+                                                 QUERY PLAN                                                  
 -------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count()
@@ -3601,7 +3498,6 @@ select count(*) from (select c5, count(c1) from ft1 group by c5, sqrt(c2) having
                      ->  Foreign Scan on public.ft1
                            Output: sqrt((c2)::double precision), c1, c5
                            Remote SQL: SELECT "C 1", c2, c5 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select count(*) from (select c5, count(c1) from ft1 group by c5, sqrt(c2) having (avg(c1) / avg(c1)) * random() <= 1 and avg(c1) < 500) x;
@@ -3627,7 +3523,6 @@ select sum(c1) from ft1 group by c2 having avg(c1 * (random() <= 1)::int) > 100 
                ->  Foreign Scan on public.ft1
                      Output: c1, c2
                      Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 -- Remote aggregate in combination with a local Param (for the output
@@ -3645,7 +3540,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    InitPlan 1 (returns $0)
      ->  Seq Scan on pg_catalog.pg_enum
            Output: 1
- Optimizer: Postgres query optimizer
 (8 rows)
 
 select exists(select 1 from pg_enum), sum(c1) from ft1;
@@ -3671,7 +3565,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.ft1
          Output: $0, ft1.c1
          Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Postgres query optimizer
 (10 rows)
 
 select exists(select 1 from pg_enum), sum(c1) from ft1 group by 1;
@@ -3694,7 +3587,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (array_agg(c1 ORDER BY c1)), c2
    Relations: Aggregate on (public.ft1)
    Remote SQL: SELECT array_agg("C 1" ORDER BY "C 1" ASC NULLS LAST), c2 FROM "S 1"."T 1" WHERE (("C 1" < 100)) GROUP BY 2 ORDER BY array_agg("C 1" ORDER BY "C 1" ASC NULLS LAST) ASC NULLS LAST
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select array_agg(c1 order by c1) from ft1 where c1 < 100 group by c2 order by 1;
@@ -3724,7 +3616,6 @@ select array_agg(c5 order by c1 desc) from ft2 where c2 = 6 and c1 < 50;
    ->  Foreign Scan on public.ft2
          Output: c1, c5
          Remote SQL: SELECT "C 1", c5 FROM "S 1"."T 1" WHERE (((c2 = 6) AND ("C 1" < 50)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 select array_agg(c5 order by c1 desc) from ft2 where c2 = 6 and c1 < 50;
@@ -3736,8 +3627,8 @@ select array_agg(c5 order by c1 desc) from ft2 where c2 = 6 and c1 < 50;
 -- DISTINCT within aggregate
 explain (verbose, costs off)
 select array_agg(distinct (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: (array_agg(DISTINCT (t1.c1 % 5)))
    ->  Sort
@@ -3763,7 +3654,6 @@ select array_agg(distinct (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2
                                        ->  Foreign Scan on public.ft5 t2
                                              Output: t2.c1
                                              Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (26 rows)
 
 select array_agg(distinct (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
@@ -3776,8 +3666,8 @@ select array_agg(distinct (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2
 -- DISTINCT combined with ORDER BY within aggregate
 explain (verbose, costs off)
 select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: (array_agg(DISTINCT (t1.c1 % 5) ORDER BY (t1.c1 % 5)))
    ->  Sort
@@ -3803,7 +3693,6 @@ select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5) from ft4 t1 full join ft
                                        ->  Foreign Scan on public.ft5 t2
                                              Output: t2.c1
                                              Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (26 rows)
 
 select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
@@ -3815,8 +3704,8 @@ select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5) from ft4 t1 full join ft
 
 explain (verbose, costs off)
 select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5 desc nulls last) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: (array_agg(DISTINCT (t1.c1 % 5) ORDER BY (t1.c1 % 5) DESC NULLS LAST))
    ->  Sort
@@ -3842,7 +3731,6 @@ select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5 desc nulls last) from ft4
                                        ->  Foreign Scan on public.ft5 t2
                                              Output: t2.c1
                                              Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (26 rows)
 
 select array_agg(distinct (t1.c1)%5 order by (t1.c1)%5 desc nulls last) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) where t1.c1 < 20 or (t1.c1 is null and t2.c1 < 5) group by (t2.c1)%3 order by 1;
@@ -3863,7 +3751,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (sum(c1) FILTER (WHERE ((c1 < 100) AND (c2 > 5)))), c2
    Relations: Aggregate on (public.ft1)
    Remote SQL: SELECT sum("C 1") FILTER (WHERE (("C 1" < 100) AND (c2 > 5))), c2 FROM "S 1"."T 1" GROUP BY 2 ORDER BY sum("C 1") FILTER (WHERE (("C 1" < 100) AND (c2 > 5))) ASC NULLS LAST
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select sum(c1) filter (where c1 < 100 and c2 > 5) from ft1 group by c2 order by 1 nulls last;
@@ -3894,7 +3781,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (sum((c1 % 3))), (sum(DISTINCT (c1 % 3) ORDER BY (c1 % 3)) FILTER (WHERE ((c1 % 3) < 2))), c2
    Relations: Aggregate on (public.ft1)
    Remote SQL: SELECT sum(("C 1" % 3)), sum(DISTINCT ("C 1" % 3) ORDER BY (("C 1" % 3)) ASC NULLS LAST) FILTER (WHERE (("C 1" % 3) < 2)), c2 FROM "S 1"."T 1" WHERE ((c2 = 6)) GROUP BY 3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select sum(c1%3), sum(distinct c1%3 order by c1%3) filter (where c1%3 < 2), c2 from ft1 where c2 = 6 group by c2;
@@ -3926,7 +3812,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                  ->  Foreign Scan on public.ft1 t1
                        Output: (count(*) FILTER (WHERE ((t2.c2 = 6) AND (t2.c1 < 10))))
                        Remote SQL: SELECT NULL FROM "S 1"."T 1" WHERE (("C 1" = 6))
- Optimizer: Postgres query optimizer
 (15 rows)
 
 select distinct (select count(*) filter (where t2.c2 = 6 and t2.c1 < 10) from ft1 t1 where t1.c1 = 6) from ft2 t2 where t2.c2 % 6 = 0 order by 1;
@@ -3958,7 +3843,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                        Output: (count(t1.c1) FILTER (WHERE ((t2.c2 = 6) AND (t2.c1 < 10))))
                        Relations: Aggregate on (public.ft1 t1)
                        Remote SQL: SELECT count("C 1") FILTER (WHERE (($1::integer = 6) AND ($2::integer < 10))) FROM "S 1"."T 1" WHERE (("C 1" = 6))
- Optimizer: Postgres query optimizer
 (15 rows)
 
 select distinct (select count(t1.c1) filter (where t2.c2 = 6 and t2.c1 < 10) from ft1 t1 where t1.c1 = 6) from ft2 t2 where t2.c2 % 6 = 0 order by 1;
@@ -3986,7 +3870,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Postgres query optimizer
 (10 rows)
 
 explain (verbose, costs off)
@@ -4004,7 +3887,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
      ->  Foreign Scan on public.ft1 ft1_1
            Output: ft1_1.c2
            Remote SQL: SELECT c2 FROM "S 1"."T 1" WHERE ((c2 < 5))
- Optimizer: Postgres query optimizer
 (10 rows)
 
 -- Ordered-sets within aggregate
@@ -4027,7 +3909,6 @@ select c2, rank('10'::varchar) within group (order by c6), percentile_cont(c2/10
                      ->  Foreign Scan on public.ft1
                            Output: c1, c2, c6
                            Remote SQL: SELECT "C 1", c2, c6 FROM "S 1"."T 1" WHERE ((c2 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (16 rows)
 
 select c2, rank('10'::varchar) within group (order by c6), percentile_cont(c2/10::numeric) within group (order by c1) from ft1 where c2 < 10 group by c2 having percentile_cont(c2/10::numeric) within group (order by c1) < 500 order by c2;
@@ -4054,7 +3935,6 @@ select c1, rank(c1, c2) within group (order by c1, c2) from ft1 group by c1, c2 
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE (("C 1" = 6))
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select c1, rank(c1, c2) within group (order by c1, c2) from ft1 group by c1, c2 having c1 = 6 order by 1;
@@ -4086,8 +3966,6 @@ select c2, least_agg(c1) from ft1 group by c2 order by c2;
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashagg = 'off'
 (11 rows)
 
 -- Add function and aggregate into extension
@@ -4108,8 +3986,6 @@ select c2, least_agg(c1) from ft1 where c2 < 100 group by c2 order by c2;
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE ((c2 < 100))
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashagg = 'off'
 (11 rows)
 
 select c2, least_agg(c1) from ft1 where c2 < 100 group by c2 order by c2;
@@ -4145,8 +4021,6 @@ select c2, least_agg(c1) from ft1 group by c2 order by c2;
          ->  Foreign Scan on public.ft1
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_hashagg = 'off'
 (11 rows)
 
 -- Cleanup
@@ -4196,7 +4070,6 @@ select array_agg(c1 order by c1 using operator(public.<^)) from ft2 where c2 = 6
          ->  Foreign Scan on public.ft2
                Output: c1, c2
                Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE (((c2 = 6) AND ("C 1" < 100)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 -- This should not be pushed either.
@@ -4210,7 +4083,6 @@ select * from ft2 order by c1 using operator(public.<^);
    ->  Foreign Scan on public.ft2
          Output: c1, c2, c3, c4, c5, c6, c7, c8
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 -- Update local stats on ft2
@@ -4234,7 +4106,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (array_agg(c1 ORDER BY c1 USING <^ NULLS LAST)), c2
    Relations: Aggregate on (public.ft2)
    Remote SQL: SELECT array_agg("C 1" ORDER BY "C 1" USING OPERATOR(public.<^) NULLS LAST), c2 FROM "S 1"."T 1" WHERE (("C 1" < 100)) AND ((c2 = 6)) GROUP BY 2
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select array_agg(c1 order by c1 using operator(public.<^)) from ft2 where c2 = 6 and c1 < 100 group by c2;
@@ -4256,7 +4127,6 @@ select * from ft2 order by c1 using operator(public.<^);
    ->  Foreign Scan on public.ft2
          Output: c1, c2, c3, c4, c5, c6, c7, c8
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 -- Remove from extension
@@ -4280,7 +4150,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.ft2
          Output: c1, c2
          Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE (("C 1" < 100)) AND ((c2 = 6))
- Optimizer: Postgres query optimizer
 (7 rows)
 
 -- Cleanup
@@ -4294,8 +4163,8 @@ drop operator public.<^(int, int);
 -- the aggregate cannot be pushed down to foreign server.
 explain (verbose, costs off)
 select count(t1.c3) from ft2 t1 left join ft2 t2 on (t1.c1 = random() * t2.c2);
-                                         QUERY PLAN
----------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Aggregate
    Output: count(t1.c3)
    ->  Hash Left Join
@@ -4309,7 +4178,6 @@ select count(t1.c3) from ft2 t1 left join ft2 t2 on (t1.c1 = random() * t2.c2);
                ->  Foreign Scan on public.ft2 t2
                      Output: t2.c2
                      Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 -- Subquery in FROM clause having aggregate
@@ -4337,7 +4205,6 @@ select count(*), x.b from ft1, (select c2 a, sum(c1) b from ft1 group by c2) x w
                            ->  Foreign Scan on public.ft1 ft1_1
                                  Output: ft1_1.c1, ft1_1.c2
                                  Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (21 rows)
 
 select count(*), x.b from ft1, (select c2 a, sum(c1) b from ft1 group by c2) x where ft1.c2 = x.a group by x.b order by 1, 2;
@@ -4358,8 +4225,8 @@ select count(*), x.b from ft1, (select c2 a, sum(c1) b from ft1 group by c2) x w
 -- FULL join with IS NULL check in HAVING
 explain (verbose, costs off)
 select avg(t1.c1), sum(t2.c1) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) group by t2.c1 having (avg(t1.c1) is null and sum(t2.c1) < 10) or sum(t2.c1) is null order by 1 nulls last, 2;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Sort
    Output: (avg(t1.c1)), (sum(t2.c1))
    Sort Key: (avg(t1.c1)), (sum(t2.c1))
@@ -4380,7 +4247,6 @@ select avg(t1.c1), sum(t2.c1) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) gr
                            ->  Foreign Scan on public.ft5 t2
                                  Output: t2.c1
                                  Remote SQL: SELECT c1 FROM "S 1"."T 4"
- Optimizer: GPORCA
 (21 rows)
 
 select avg(t1.c1), sum(t2.c1) from ft4 t1 full join ft5 t2 on (t1.c1 = t2.c1) group by t2.c1 having (avg(t1.c1) is null and sum(t2.c1) < 10) or sum(t2.c1) is null order by 1 nulls last, 2;
@@ -4414,7 +4280,6 @@ select count(*), sum(t1.c1), avg(t2.c1) from (select c1 from ft4 where c1 betwee
                ->  Foreign Scan on public.ft4
                      Output: ft4.c1
                      Remote SQL: SELECT c1 FROM "S 1"."T 3" WHERE (((c1 >= 50) AND (c1 <= 60)))
- Optimizer: GPORCA
 (18 rows)
 
 select count(*), sum(t1.c1), avg(t2.c1) from (select c1 from ft4 where c1 between 50 and 60) t1 full join (select c1 from ft5 where c1 between 50 and 60) t2 on (t1.c1 = t2.c1);
@@ -4437,7 +4302,6 @@ select sum(c2) * (random() <= 1)::int as sum from ft1 order by 1;
          ->  Foreign Scan on public.ft1
                Output: c2
                Remote SQL: SELECT c2 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 select sum(c2) * (random() <= 1)::int as sum from ft1 order by 1;
@@ -4455,27 +4319,27 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                                  QUERY PLAN                                                 
 ------------------------------------------------------------------------------------------------------------
  Sort
-   Output: t1.c2, qry.sum
-   Sort Key: t1.c2
+   Output: vector_region.c1, qry.sum
+   Sort Key: vector_region.c1
    ->  Nested Loop
-         Output: t1.c2, qry.sum
+         Output: vector_region.c1, qry.sum
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: t1.c2, t1."C 1"
-               ->  Seq Scan on "S 1"."T 1" t1
-                     Output: t1.c2, t1."C 1"
-                     Filter: ((t1.c2 < 3) AND (t1."C 1" < 100))
+               Output: vector_region.c1, vector_region.c2
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1, vector_region.c2
+                     ->  Seq Scan on "S 1"."T 1" t1
+                           Output: t1.c2, t1."C 1"
+                           Filter: ((t1.c2 < 3) AND (t1."C 1" < 100))
          ->  Materialize
                Output: qry.sum, t2.c1
                ->  Subquery Scan on qry
                      Output: qry.sum, t2.c1
-                     Filter: ((t1.c2 * 2) = qry.sum)
+                     Filter: ((vector_region.c1 * 2) = qry.sum)
                      ->  Foreign Scan
-                           Output: (sum((t2.c1 + t1."C 1"))), t2.c1
+                           Output: (sum((t2.c1 + vector_region.c2))), t2.c1
                            Relations: Aggregate on (public.ft2 t2)
                            Remote SQL: SELECT sum(("C 1" + $1::integer)), "C 1" FROM "S 1"."T 1" GROUP BY 2
- Optimizer: Postgres query optimizer
- Settings: enable_hashagg = 'off'
-(21 rows)
+(23 rows)
 
 select c2, sum from "S 1"."T 1" t1, lateral (select sum(t2.c1 + t1."C 1") sum from ft2 t2 group by t2.c1) qry where t1.c2 * 2 = qry.sum and t1.c2 < 3 and t1."C 1" < 100 order by 1;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -4524,7 +4388,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Foreign Scan on public.ft2 ref_3
                Output: ref_3.c3
                Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE ((c3 = '00001'::text))
- Optimizer: Postgres query optimizer
 (21 rows)
 
 SELECT ref_0.c2, subq_1.*
@@ -4556,7 +4419,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -- Check with placeHolderVars
 explain (verbose, costs off)
 select sum(q.a), count(q.b) from ft4 left join (select 13, avg(ft1.c1), sum(ft2.c1) from ft1 right join ft2 on (ft1.c1 = ft2.c1)) q(a, b, c) on (ft4.c1 <= q.b);
-                                   QUERY PLAN
+                                   QUERY PLAN                                    
 ---------------------------------------------------------------------------------
  Aggregate
    Output: sum((13)), count((avg(ft1.c1)))
@@ -4581,7 +4444,6 @@ select sum(q.a), count(q.b) from ft4 left join (select 13, avg(ft1.c1), sum(ft2.
                                  ->  Foreign Scan on public.ft1
                                        Output: ft1.c1
                                        Remote SQL: SELECT "C 1" FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (24 rows)
 
 select sum(q.a), count(q.b) from ft4 left join (select 13, avg(ft1.c1), sum(ft2.c1) from ft1 right join ft2 on (ft1.c1 = ft2.c1)) q(a, b, c) on (ft4.c1 <= q.b);
@@ -4616,7 +4478,6 @@ select c2, sum(c1) from ft1 where c2 < 3 group by rollup(c2) order by 1 nulls la
                      Output: NULL::integer, sum(share0_ref3.c1)
                      ->  Shared Scan (share slice:id 0:0)
                            Output: share0_ref3.c2, share0_ref3.c1
- Optimizer: Pivotal Optimizer (GPORCA)
 (21 rows)
 
 select c2, sum(c1) from ft1 where c2 < 3 group by rollup(c2) order by 1 nulls last;
@@ -4652,7 +4513,6 @@ select c2, sum(c1) from ft1 where c2 < 3 group by cube(c2) order by 1 nulls last
                      Output: NULL::integer, sum(share0_ref3.c1)
                      ->  Shared Scan (share slice:id 0:0)
                            Output: share0_ref3.c2, share0_ref3.c1
- Optimizer: Pivotal Optimizer (GPORCA)
 (21 rows)
 
 select c2, sum(c1) from ft1 where c2 < 3 group by cube(c2) order by 1 nulls last;
@@ -4689,7 +4549,6 @@ select c2, c6, sum(c1) from ft1 where c2 < 3 group by grouping sets(c2, c6) orde
                      Group Key: share0_ref3.c2
                      ->  Shared Scan (share slice:id 0:0)
                            Output: share0_ref3.c2, share0_ref3.c6, share0_ref3.c1
- Optimizer: Pivotal Optimizer (GPORCA)
 (22 rows)
 
 select c2, c6, sum(c1) from ft1 where c2 < 3 group by grouping sets(c2, c6) order by 1 nulls last, 2 nulls last;
@@ -4718,7 +4577,6 @@ select c2, sum(c1), grouping(c2) from ft1 where c2 < 3 group by c2 order by 1 nu
                ->  Foreign Scan on public.ft1
                      Output: c1, c2
                      Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE ((c2 < 3))
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select c2, sum(c1), grouping(c2) from ft1 where c2 < 3 group by c2 order by 1 nulls last;
@@ -4746,7 +4604,6 @@ select distinct sum(c1)/1000 s from ft2 where c2 < 6 group by c2 order by 1;
                ->  Foreign Scan on public.ft2
                      Output: c1, c2
                      Remote SQL: SELECT "C 1", c2 FROM "S 1"."T 1" WHERE ((c2 < 6))
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select distinct sum(c1)/1000 s from ft2 where c2 < 6 group by c2 order by 1;
@@ -4778,7 +4635,6 @@ select c2, sum(c2), count(c2) over (partition by c2%2) from ft2 where c2 < 10 gr
                            ->  Foreign Scan on public.ft2
                                  Output: c2
                                  Remote SQL: SELECT c2 FROM "S 1"."T 1" WHERE ((c2 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (18 rows)
 
 select c2, sum(c2), count(c2) over (partition by c2%2) from ft2 where c2 < 10 group by c2 order by 1;
@@ -4818,7 +4674,6 @@ select c2, array_agg(c2) over (partition by c2%2 order by c2 desc) from ft1 wher
                            ->  Foreign Scan on public.ft1
                                  Output: c2
                                  Remote SQL: SELECT c2 FROM "S 1"."T 1" WHERE ((c2 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 select c2, array_agg(c2) over (partition by c2%2 order by c2 desc) from ft1 where c2 < 10 group by c2 order by 1;
@@ -4858,7 +4713,6 @@ select c2, array_agg(c2) over (partition by c2%2 order by c2 range between curre
                            ->  Foreign Scan on public.ft1
                                  Output: c2
                                  Remote SQL: SELECT c2 FROM "S 1"."T 1" WHERE ((c2 < 10))
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 select c2, array_agg(c2) over (partition by c2%2 order by c2 range between current row and unbounded following) from ft1 where c2 < 10 group by c2 order by 1;
@@ -4882,8 +4736,8 @@ select c2, array_agg(c2) over (partition by c2%2 order by c2 range between curre
 -- simple join
 PREPARE st1(int, int) AS SELECT t1.c3, t2.c3 FROM ft1 t1, ft2 t2 WHERE t1.c1 = $1 AND t2.c1 = $2;
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st1(1, 2);
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Nested Loop
    Output: t1.c3, t2.c3
    Join Filter: true
@@ -4895,7 +4749,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st1(1, 2);
          ->  Foreign Scan on public.ft2 t2
                Output: t2.c3
                Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" = 2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 EXECUTE st1(1, 1);
@@ -4930,7 +4783,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st2(10, 20);
                      Output: t2.c3
                      Filter: ((t2.c1 > 10) AND (date(t2.c4) = '01-17-1970'::date))
                      Remote SQL: SELECT "C 1", c3, c4 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (16 rows)
 
 EXECUTE st2(10, 20);
@@ -4964,7 +4816,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st3(10, 20);
                ->  Foreign Scan on public.ft2 t2
                      Output: t2.c3
                      Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE ((("C 1" > 10) AND (date(c5) = '1970-01-17'::date)))
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 EXECUTE st3(10, 20);
@@ -4986,7 +4837,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
@@ -4995,7 +4845,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
@@ -5004,7 +4853,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
@@ -5013,7 +4861,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
@@ -5022,17 +4869,15 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 -- once we try it enough times, should switch to generic plan
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st4(1);
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = $1::integer))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 -- value of $1 should not be sent to remote
@@ -5044,7 +4889,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = 'foo'::user_enum) AND (t1.c1 = 1))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
@@ -5054,7 +4898,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = 'foo'::user_enum) AND (t1.c1 = 1))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
@@ -5064,7 +4907,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = 'foo'::user_enum) AND (t1.c1 = 1))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
@@ -5074,7 +4916,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = 'foo'::user_enum) AND (t1.c1 = 1))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
@@ -5084,7 +4925,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = 'foo'::user_enum) AND (t1.c1 = 1))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
@@ -5094,7 +4934,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st5('foo', 1);
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Filter: ((t1.c8 = $1) AND (t1.c1 = $2))
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (5 rows)
 
 EXECUTE st5('foo', 1);
@@ -5111,7 +4950,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st6;
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (("C 1" = c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 PREPARE st7 AS INSERT INTO ft1 (c1,c2,c3) VALUES (1001,101,'foo');
@@ -5124,7 +4962,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO "S 1"."T 1"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
    ->  Result
          Output: NULL::integer, 1001, 101, 'foo'::text, NULL::timestamp with time zone, NULL::timestamp without time zone, NULL::character varying, 'ft1       '::character(10), NULL::user_enum
- Optimizer: Postgres query optimizer
 (5 rows)
 
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'ALTER TABLE "S 1"."T 1" RENAME TO "T 0"';
@@ -5136,7 +4973,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st6;
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 0" WHERE (("C 1" = c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 EXECUTE st6;
@@ -5162,7 +4998,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO "S 1"."T 0"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
    ->  Result
          Output: NULL::integer, 1001, 101, 'foo'::text, NULL::timestamp with time zone, NULL::timestamp without time zone, NULL::character varying, 'ft1       '::character(10), NULL::user_enum
- Optimizer: Postgres query optimizer
 (5 rows)
 
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'ALTER TABLE "S 1"."T 0" RENAME TO "T 1"';
@@ -5170,19 +5005,18 @@ ALTER TABLE
 ALTER FOREIGN TABLE ft1 OPTIONS (SET table_name 'T 1');
 PREPARE st8 AS SELECT count(c3) FROM ft1 t1 WHERE t1.c1 === t1.c2;
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st8;
-                                       QUERY PLAN
+                                       QUERY PLAN                                       
 ----------------------------------------------------------------------------------------
  Aggregate
    Output: count(c3)
    ->  Foreign Scan on public.ft1 t1
          Output: c3
          Remote SQL: SELECT c3 FROM "S 1"."T 1" WHERE (("C 1" OPERATOR(public.===) c2))
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 ALTER SERVER pgserver OPTIONS (DROP extensions);
 EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st8;
-                        QUERY PLAN
+                        QUERY PLAN                         
 -----------------------------------------------------------
  Aggregate
    Output: count(c3)
@@ -5190,7 +5024,6 @@ EXPLAIN (VERBOSE, COSTS OFF) EXECUTE st8;
          Output: c3
          Filter: (t1.c1 === t1.c2)
          Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 EXECUTE st8;
@@ -5220,7 +5053,6 @@ SELECT * FROM ft1 t1 WHERE t1.tableoid = 'pg_class'::regclass LIMIT 1;
          Output: c1, c2, c3, c4, c5, c6, c7, c8
          Filter: (t1.tableoid = '1259'::oid)
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.tableoid = 'ft1'::regclass LIMIT 1;
@@ -5238,7 +5070,6 @@ SELECT tableoid::regclass, * FROM ft1 t1 LIMIT 1;
    ->  Foreign Scan on public.ft1 t1
          Output: tableoid, c1, c2, c3, c4, c5, c6, c7, c8
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT tableoid::regclass, * FROM ft1 t1 LIMIT 1;
@@ -5254,7 +5085,6 @@ SELECT * FROM ft1 t1 WHERE t1.ctid = '(0,2)';
  Foreign Scan on public.ft1 t1
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE ((ctid = '(0,2)'::tid))
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 SELECT * FROM ft1 t1 WHERE t1.ctid = '(0,2)';
@@ -5272,7 +5102,6 @@ SELECT ctid, * FROM ft1 t1 LIMIT 1;
    ->  Foreign Scan on public.ft1 t1
          Output: ctid, c1, c2, c3, c4, c5, c6, c7, c8
          Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8, ctid FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT ctid, * FROM ft1 t1 LIMIT 1;
@@ -5316,11 +5145,8 @@ ERROR:  REINDEX CONCURRENTLY is not supported
 DROP FOREIGN TABLE reindex_foreign;
 -- partitions and foreign tables
 CREATE TABLE reind_fdw_parent (c1 int) PARTITION BY RANGE (c1);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE reind_fdw_0_10 PARTITION OF reind_fdw_parent
   FOR VALUES FROM (0) TO (10);
-NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE FOREIGN TABLE reind_fdw_10_20 PARTITION OF reind_fdw_parent
   FOR VALUES FROM (10) TO (20)
   SERVER pgserver OPTIONS (table_name 'reind_local_10_20');
@@ -5335,23 +5161,18 @@ DROP TABLE reind_fdw_parent;
 ALTER FOREIGN TABLE ft1 ALTER COLUMN c8 TYPE int;
 SELECT * FROM ft1 ftx(x1,x2,x3,x4,x5,x6,x7,x8) WHERE x1 = 1;  -- ERROR
 ERROR:  invalid input syntax for type integer: "foo"
-CONTEXT:  column "c8" of foreign table "ftx"
 SELECT ftx.x1, ft2.c2, ftx.x8 FROM ft1 ftx(x1,x2,x3,x4,x5,x6,x7,x8), ft2
   WHERE ftx.x1 = ft2.c1 AND ftx.x1 = 1; -- ERROR
 ERROR:  invalid input syntax for type integer: "foo"
-CONTEXT:  column "c8" of foreign table "ftx"
 SELECT ftx.x1, ft2.c2, ftx FROM ft1 ftx(x1,x2,x3,x4,x5,x6,x7,x8), ft2
   WHERE ftx.x1 = ft2.c1 AND ftx.x1 = 1; -- ERROR
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Whole-row variable
 ERROR:  invalid input syntax for type integer: "foo"
-CONTEXT:  whole-row reference to foreign table "ftx"
 SELECT sum(c2), array_agg(c8) FROM ft1 GROUP BY c8; -- ERROR
 ERROR:  invalid input syntax for type integer: "foo"
-CONTEXT:  column "c8" of foreign table "ft1"
 ANALYZE ft1; -- ERROR
 ERROR:  invalid input syntax for type integer: "foo"
-CONTEXT:  column "c8" of foreign table "ft1"
 ALTER FOREIGN TABLE ft1 ALTER COLUMN c8 TYPE user_enum;
 -- ===================================================================
 -- subtransaction
@@ -5380,7 +5201,6 @@ FETCH c;
 SAVEPOINT s;
 SELECT * FROM ft1 WHERE 1 / (c1 - 1) > 0;  -- ERROR
 ERROR:  division by zero
-CONTEXT:  remote SQL command: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1" WHERE (((1 / ("C 1" - 1)) > 0))
 ROLLBACK TO s;
 FETCH c;
  c1 | c2 |  c3   |              c4              |            c5            | c6 |     c7     | c8  
@@ -5416,7 +5236,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft3
    Output: f1, f2, f3
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3 WHERE ((f1 = 'foo'::text))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 explain (verbose, costs off) select * from ft3 where f1 COLLATE "C" = 'foo';
@@ -5427,7 +5246,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft3
    Output: f1, f2, f3
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3 WHERE ((f1 = 'foo'::text))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 explain (verbose, costs off) select * from ft3 where f2 = 'foo';
@@ -5438,7 +5256,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft3
    Output: f1, f2, f3
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3 WHERE ((f2 = 'foo'::text))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 explain (verbose, costs off) select * from ft3 where f3 = 'foo';
@@ -5449,33 +5266,33 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Foreign Scan on public.ft3
    Output: f1, f2, f3
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3 WHERE ((f3 = 'foo'::text))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 explain (verbose, costs off) select * from ft3 f, loct3 l
   where f.f3 = l.f3 and l.f1 = 'foo';
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-default collation
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
-   ->  Hash Join
-         Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
-         Hash Cond: ((l.f3)::text = (f.f3)::text)
-         ->  Seq Scan on public.loct3 l
-               Output: l.f1, l.f2, l.f3
-               Filter: (l.f1 = 'foo'::text)
-         ->  Hash
-               Output: f.f1, f.f2, f.f3
-               ->  Redistribute Motion 1:3  (slice2)
+   Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+         ->  Hash Join
+               Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
+               Hash Cond: ((l.f3)::text = (f.f3)::text)
+               ->  Seq Scan on public.loct3 l
+                     Output: l.f1, l.f2, l.f3
+                     Filter: (l.f1 = 'foo'::text)
+               ->  Hash
                      Output: f.f1, f.f2, f.f3
-                     Hash Key: 'foo'::text COLLATE "C"
-                     ->  Foreign Scan on public.ft3 f
+                     ->  Redistribute Motion 1:3  (slice2)
                            Output: f.f1, f.f2, f.f3
-                           Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
-(17 rows)
+                           Hash Key: 'foo'::text COLLATE "C"
+                           ->  Foreign Scan on public.ft3 f
+                                 Output: f.f1, f.f2, f.f3
+                                 Remote SQL: SELECT f1, f2, f3 FROM public.loct3
+(19 rows)
 
 -- can't be sent to remote
 explain (verbose, costs off) select * from ft3 where f1 COLLATE "POSIX" = 'foo';
@@ -5487,7 +5304,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: f1, f2, f3
    Filter: ((ft3.f1)::text = 'foo'::text)
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 explain (verbose, costs off) select * from ft3 where f1 = 'foo' COLLATE "C";
@@ -5499,7 +5315,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: f1, f2, f3
    Filter: (ft3.f1 = 'foo'::text COLLATE "C")
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 explain (verbose, costs off) select * from ft3 where f2 COLLATE "C" = 'foo';
@@ -5511,7 +5326,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: f1, f2, f3
    Filter: ((ft3.f2)::text = 'foo'::text)
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 explain (verbose, costs off) select * from ft3 where f2 = 'foo' COLLATE "C";
@@ -5523,33 +5337,33 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: f1, f2, f3
    Filter: (ft3.f2 = 'foo'::text COLLATE "C")
    Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 explain (verbose, costs off) select * from ft3 f, loct3 l
   where f.f3 = l.f3 COLLATE "POSIX" and l.f1 = 'foo';
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-default collation
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
-   ->  Hash Join
-         Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
-         Hash Cond: ((l.f3)::text = (f.f3)::text)
-         ->  Seq Scan on public.loct3 l
-               Output: l.f1, l.f2, l.f3
-               Filter: (l.f1 = 'foo'::text)
-         ->  Hash
-               Output: f.f1, f.f2, f.f3
-               ->  Redistribute Motion 1:3  (slice2)
+   Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.f1, vector_region.f2, vector_region.f3, vector_region.f1_1, vector_region.f2_1, vector_region.f3_1
+         ->  Hash Join
+               Output: f.f1, f.f2, f.f3, l.f1, l.f2, l.f3
+               Hash Cond: ((l.f3)::text = (f.f3)::text)
+               ->  Seq Scan on public.loct3 l
+                     Output: l.f1, l.f2, l.f3
+                     Filter: (l.f1 = 'foo'::text)
+               ->  Hash
                      Output: f.f1, f.f2, f.f3
-                     Hash Key: 'foo'::text COLLATE "C"
-                     ->  Foreign Scan on public.ft3 f
+                     ->  Redistribute Motion 1:3  (slice2)
                            Output: f.f1, f.f2, f.f3
-                           Remote SQL: SELECT f1, f2, f3 FROM public.loct3
- Optimizer: Postgres query optimizer
-(17 rows)
+                           Hash Key: 'foo'::text COLLATE "C"
+                           ->  Foreign Scan on public.ft3 f
+                                 Output: f.f1, f.f2, f.f3
+                                 Remote SQL: SELECT f1, f2, f3 FROM public.loct3
+(19 rows)
 
 -- ===================================================================
 -- test writable foreign table stuff
@@ -5567,7 +5381,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Foreign Scan on public.ft2 ft2_1
                Output: (ft2_1.c1 + 1000), (ft2_1.c2 + 100), (ft2_1.c3 || ft2_1.c3)
                Remote SQL: SELECT "C 1", c2, c3 FROM "S 1"."T 1" LIMIT 20::bigint
- Optimizer: Postgres query optimizer
 (8 rows)
 
 INSERT INTO ft2 (c1,c2,c3) SELECT c1+1000,c2+100, c3 || c3 FROM ft2 LIMIT 20;
@@ -5596,7 +5409,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.ft2
    ->  Foreign Update on public.ft2
          Remote SQL: UPDATE "S 1"."T 1" SET c2 = (c2 + 300), c3 = (c3 || '_update3'::text) WHERE ((("C 1" % 10) = 3))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 UPDATE ft2 SET c2 = c2 + 300, c3 = c3 || '_update3' WHERE c1 % 10 = 3;
@@ -5612,7 +5424,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: c1, c2, c3, c4, c5, c6, c7, c8
    ->  Foreign Update on public.ft2
          Remote SQL: UPDATE "S 1"."T 1" SET c2 = (c2 + 400), c3 = (c3 || '_update7'::text) WHERE ((("C 1" % 10) = 7)) RETURNING "C 1", c2, c3, c4, c5, c6, c7, c8
- Optimizer: Postgres query optimizer
 (5 rows)
 
 UPDATE ft2 SET c2 = c2 + 400, c3 = c3 || '_update7' WHERE c1 % 10 = 7 RETURNING *;
@@ -5734,7 +5545,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.ft2
    ->  Foreign Update
          Remote SQL: UPDATE "S 1"."T 1" r1 SET c2 = (r1.c2 + 500), c3 = (r1.c3 || '_update9'::text), c7 = 'ft2       '::character(10) FROM "S 1"."T 1" r2 WHERE ((r1.c2 = r2."C 1")) AND (((r2."C 1" % 10) = 9))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 UPDATE ft2 SET c2 = ft2.c2 + 500, c3 = ft2.c3 || '_update9', c7 = DEFAULT
@@ -5751,7 +5561,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: c1, c4
    ->  Foreign Delete on public.ft2
          Remote SQL: DELETE FROM "S 1"."T 1" WHERE ((("C 1" % 10) = 5)) RETURNING "C 1", c4
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DELETE FROM ft2 WHERE c1 % 10 = 5 RETURNING c1, c4;
@@ -5873,7 +5682,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.ft2
    ->  Foreign Delete
          Remote SQL: DELETE FROM "S 1"."T 1" r1 USING "S 1"."T 1" r2 WHERE ((r1.c2 = r2."C 1")) AND (((r2."C 1" % 10) = 2))
- Optimizer: Postgres query optimizer
 (4 rows)
 
 DELETE FROM ft2 USING ft1 WHERE ft1.c1 = ft2.c2 AND ft1.c1 % 10 = 2;
@@ -6714,7 +6522,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO "S 1"."T 1"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
    ->  Result
          Output: 1200, 999, NULL::integer, 'foo'::text, NULL::timestamp with time zone, NULL::timestamp without time zone, NULL::character varying, 'ft2       '::character(10), NULL::user_enum
- Optimizer: Postgres query optimizer
 (6 rows)
 
 INSERT INTO ft2 (c1,c2,c3) VALUES (1200,999,'foo') RETURNING tableoid::regclass;
@@ -6735,7 +6542,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (tableoid)::regclass
    ->  Foreign Update on public.ft2
          Remote SQL: UPDATE "S 1"."T 1" SET c3 = 'bar'::text WHERE (("C 1" = 1200))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 UPDATE ft2 SET c3 = 'bar' WHERE c1 = 1200 RETURNING tableoid::regclass;
@@ -6756,7 +6562,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: (tableoid)::regclass
    ->  Foreign Delete on public.ft2
          Remote SQL: DELETE FROM "S 1"."T 1" WHERE (("C 1" = 1200))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DELETE FROM ft2 WHERE c1 = 1200 RETURNING tableoid::regclass;
@@ -6785,7 +6590,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: ft2.*, ft2.c1, ft2.c2, ft2.c3, ft2.c4, ft2.c5, ft2.c6, ft2.c7, ft2.c8, ft4.*, ft4.c1, ft4.c2, ft4.c3
    ->  Foreign Update
          Remote SQL: UPDATE "S 1"."T 1" r1 SET c3 = 'foo'::text FROM ("S 1"."T 3" r2 INNER JOIN "S 1"."T 4" r3 ON (TRUE)) WHERE ((r2.c1 = r3.c1)) AND ((r1.c2 = r2.c1)) AND ((r1."C 1" > 1200)) RETURNING r1."C 1", r1.c2, r1.c3, r1.c4, r1.c5, r1.c6, r1.c7, r1.c8, CASE WHEN (r2.*)::text IS NOT NULL THEN ROW(r2.c1, r2.c2, r2.c3) END, r2.c1, r2.c2, r2.c3
- Optimizer: Postgres query optimizer
 (5 rows)
 
 UPDATE ft2 SET c3 = 'foo'
@@ -6827,7 +6631,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Output: 100
    ->  Foreign Delete
          Remote SQL: DELETE FROM "S 1"."T 1" r1 USING ("S 1"."T 3" r2 LEFT JOIN "S 1"."T 4" r3 ON (((r2.c1 = r3.c1)))) WHERE ((r1.c2 = r2.c1)) AND ((r1."C 1" > 1200)) AND (((r1."C 1" % 10) = 0))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DELETE FROM ft2
@@ -6874,7 +6677,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
            ->  Foreign Scan on public.ft2 src
                  Output: (src.c2 * 10), src.c7
                  Remote SQL: SELECT c2, c7 FROM "S 1"."T 1" WHERE (($1::integer = "C 1"))
- Optimizer: Postgres query optimizer
 (10 rows)
 
 UPDATE ft2 AS target SET (c2, c7) = (
@@ -6911,7 +6713,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          Output: c1, c2, NULL::integer, 'bar'::text, c4, c5, c6, c7, c8, ctid
          Filter: (postgres_fdw_abs(ft2.c1) > 2000)
          Remote SQL: SELECT "C 1", c2, c4, c5, c6, c7, c8, ctid FROM "S 1"."T 1" FOR UPDATE
- Optimizer: Postgres query optimizer
 (8 rows)
 
 UPDATE ft2 SET c3 = 'bar' WHERE postgres_fdw_abs(c1) > 2000 RETURNING *;
@@ -6966,7 +6767,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                ->  Foreign Scan on public.ft5
                      Output: ft5.*, ft5.c1, ft5.c2, ft5.c3
                      Remote SQL: SELECT c1, c2, c3 FROM "S 1"."T 4"
- Optimizer: Postgres query optimizer
 (27 rows)
 
 UPDATE ft2 SET c3 = 'baz'
@@ -7015,7 +6815,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Foreign Scan on public.ft5
                            Output: ft5.*, ft5.c1
                            Remote SQL: SELECT c1, c2, c3 FROM "S 1"."T 4"
- Optimizer: Postgres query optimizer
 (27 rows)
 
 DELETE FROM ft2
@@ -7178,7 +6977,6 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
 ERROR:  duplicate key value violates unique constraint "t1_pkey"
 DETAIL:  Key ("C 1")=(11) already exists.
-CONTEXT:  remote SQL command: INSERT INTO "S 1"."T 1"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 INSERT INTO ft1(c1, c2) VALUES(11, 12) ON CONFLICT DO NOTHING; -- works
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ON CONFLICT clause
@@ -7195,13 +6993,11 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
 ERROR:  new row for relation "T 1" violates check constraint "c2positive"
 DETAIL:  Failing row contains (1111, -2, null, null, null, null, ft1       , null).
-CONTEXT:  remote SQL command: INSERT INTO "S 1"."T 1"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 UPDATE ft1 SET c2 = -c2 WHERE c1 = 1;  -- c2positive
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Updates with foreign tables
 ERROR:  new row for relation "T 1" violates check constraint "c2positive"
 DETAIL:  Failing row contains (1, -1, 00001_trig_update, 1970-01-02 08:00:00+00, 1970-01-02 00:00:00, 1, 1         , foo).
-CONTEXT:  remote SQL command: UPDATE "S 1"."T 1" SET c2 = (- c2) WHERE (("C 1" = 1))
 -- Test savepoint/rollback behavior
 select c2, count(*) from ft2 where c2 < 500 group by 1 order by 1;
  c2  | count 
@@ -7369,7 +7165,6 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Updates with foreign tables
 ERROR:  new row for relation "T 1" violates check constraint "c2positive"
 DETAIL:  Failing row contains (10, -2, 00010_trig_update_trig_update, 1970-01-11 08:00:00+00, 1970-01-11 00:00:00, 0, 0         , foo).
-CONTEXT:  remote SQL command: UPDATE "S 1"."T 1" SET c2 = (-2) WHERE ((c2 = 42)) AND (("C 1" = 10))
 rollback to savepoint s3;
 select c2, count(*) from ft2 where c2 < 500 group by 1 order by 1;
  c2  | count 
@@ -7481,7 +7276,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 ORDER BY c6 DESC NULLS LAST, c1 O
          ->  Foreign Scan on public.ft1
                Output: c1, c2, c3, c4, c5, c6, c7, c8
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 SELECT * FROM ft1 ORDER BY c6 DESC NULLS LAST, c1 OFFSET 795  LIMIT 10;
@@ -7511,7 +7305,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 ORDER BY c6 DESC NULLS FIRST, c1 
          ->  Foreign Scan on public.ft1
                Output: c1, c2, c3, c4, c5, c6, c7, c8
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 SELECT * FROM ft1 ORDER BY c6 DESC NULLS FIRST, c1 OFFSET 15 LIMIT 10;
@@ -7541,7 +7334,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT * FROM ft1 ORDER BY c6 ASC NULLS FIRST, c1 O
          ->  Foreign Scan on public.ft1
                Output: c1, c2, c3, c4, c5, c6, c7, c8
                Remote SQL: SELECT "C 1", c2, c3, c4, c5, c6, c7, c8 FROM "S 1"."T 1"
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 SELECT * FROM ft1 ORDER BY c6 ASC NULLS FIRST, c1 OFFSET 15 LIMIT 10;
@@ -7573,8 +7365,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM ft1 WHERE c2 < 0;
    ->  Result
          Output: NULL::integer, NULL::tid, NULL::xid, NULL::cid, NULL::xid, NULL::cid, NULL::oid, NULL::integer
          One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 SELECT count(*) FROM ft1 WHERE c2 < 0;
@@ -7592,7 +7382,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM ft1 WHERE c2 < 0;
    ->  Result
          Output: NULL::integer, NULL::tid, NULL::xid, NULL::cid, NULL::xid, NULL::cid, NULL::oid, NULL::integer
          One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(*) FROM ft1 WHERE c2 < 0;
@@ -7609,13 +7398,11 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
 ERROR:  new row for relation "T 1" violates check constraint "c2positive"
 DETAIL:  Failing row contains (1111, -2, null, null, null, null, ft1       , null).
-CONTEXT:  remote SQL command: INSERT INTO "S 1"."T 1"("C 1", c2, c3, c4, c5, c6, c7, c8) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
 UPDATE ft1 SET c2 = -c2 WHERE c1 = 1;  -- c2positive
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Updates with foreign tables
 ERROR:  new row for relation "T 1" violates check constraint "c2positive"
 DETAIL:  Failing row contains (1, -1, 00001_trig_update, 1970-01-02 08:00:00+00, 1970-01-02 00:00:00, 1, 1         , foo).
-CONTEXT:  remote SQL command: UPDATE "S 1"."T 1" SET c2 = (- c2) WHERE (("C 1" = 1))
 ALTER FOREIGN TABLE ft1 DROP CONSTRAINT ft1_c2positive;
 -- But inconsistent check constraints provide inconsistent results
 ALTER FOREIGN TABLE ft1 ADD CONSTRAINT ft1_c2negative CHECK (c2 < 0);
@@ -7627,8 +7414,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM ft1 WHERE c2 >= 0;
    ->  Result
          Output: NULL::integer, NULL::tid, NULL::xid, NULL::cid, NULL::xid, NULL::cid, NULL::oid, NULL::integer
          One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 SELECT count(*) FROM ft1 WHERE c2 >= 0;
@@ -7646,7 +7431,6 @@ EXPLAIN (VERBOSE, COSTS OFF) SELECT count(*) FROM ft1 WHERE c2 >= 0;
    ->  Result
          Output: NULL::integer, NULL::tid, NULL::xid, NULL::cid, NULL::xid, NULL::cid, NULL::oid, NULL::integer
          One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 SELECT count(*) FROM ft1 WHERE c2 >= 0;
@@ -7721,8 +7505,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO public.base_tbl(a, b) VALUES ($1, $2) RETURNING a, b
    ->  Result
          Output: 0, 5
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (6 rows)
 
 INSERT INTO rw_view VALUES (0, 5); -- should fail
@@ -7740,8 +7522,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO public.base_tbl(a, b) VALUES ($1, $2) RETURNING a, b
    ->  Result
          Output: 0, 15
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (6 rows)
 
 INSERT INTO rw_view VALUES (0, 15); -- ok
@@ -7764,8 +7544,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.foreign_tbl
          Output: foreign_tbl.a, (foreign_tbl.b + 5), foreign_tbl.ctid
          Remote SQL: SELECT a, b, ctid FROM public.base_tbl WHERE ((a < b)) FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 UPDATE rw_view SET b = b + 5; -- should fail
@@ -7784,8 +7562,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.foreign_tbl
          Output: foreign_tbl.a, (foreign_tbl.b + 15), foreign_tbl.ctid
          Remote SQL: SELECT a, b, ctid FROM public.base_tbl WHERE ((a < b)) FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 UPDATE rw_view SET b = b + 15; -- ok
@@ -7818,8 +7594,6 @@ CREATE TRIGGER
 CREATE FOREIGN TABLE foreign_tbl (a int, b int)
   SERVER pgserver OPTIONS (table_name 'child_tbl');
 CREATE TABLE parent_tbl (a int, b int) PARTITION BY RANGE(a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE parent_tbl ATTACH PARTITION foreign_tbl FOR VALUES FROM (0) TO (100);
 CREATE VIEW rw_view AS SELECT * FROM parent_tbl
   WHERE a < b WITH CHECK OPTION;
@@ -7859,14 +7633,12 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Insert on public.parent_tbl
    ->  Result
          Output: 0, 5
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 INSERT INTO rw_view VALUES (0, 5); -- should fail
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: View with WITH CHECK OPTION
-ERROR:  new row violates check option for view "rw_view"  (seg1 127.0.0.1:7008 pid=3386)
+ERROR:  new row violates check option for view "rw_view"
 DETAIL:  Failing row contains (10, 5).
 EXPLAIN (VERBOSE, COSTS OFF)
 INSERT INTO rw_view VALUES (0, 15);
@@ -7877,8 +7649,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Insert on public.parent_tbl
    ->  Result
          Output: 0, 15
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 INSERT INTO rw_view VALUES (0, 15); -- ok
@@ -7902,14 +7672,12 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.foreign_tbl
          Output: foreign_tbl.a, (foreign_tbl.b + 5), foreign_tbl.ctid
          Remote SQL: SELECT a, b, ctid FROM public.child_tbl WHERE ((a < b)) FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (8 rows)
 
 UPDATE rw_view SET b = b + 5; -- should fail
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: View with WITH CHECK OPTION
-ERROR:  new row violates check option for view "rw_view"  (seg1 127.0.0.1:7008 pid=3386)
+ERROR:  new row violates check option for view "rw_view"
 DETAIL:  Failing row contains (20, 20).
 EXPLAIN (VERBOSE, COSTS OFF)
 UPDATE rw_view SET b = b + 15;
@@ -7923,8 +7691,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.foreign_tbl
          Output: foreign_tbl.a, (foreign_tbl.b + 15), foreign_tbl.ctid
          Remote SQL: SELECT a, b, ctid FROM public.child_tbl WHERE ((a < b)) FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (8 rows)
 
 -- In greengage, table parent_tbl and foreign_tbl have different data distribution policy.
@@ -8023,8 +7789,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    Remote SQL: INSERT INTO public.gloc1(a, b) VALUES ($1, DEFAULT)
    ->  Values Scan on "*VALUES*"
          Output: "*VALUES*".column1, NULL::integer
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (6 rows)
 
 insert into grem1 (a) values (1), (2);
@@ -8041,8 +7805,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.grem1
          Output: 22, b, ctid
          Remote SQL: SELECT b, ctid FROM public.gloc1 WHERE ((a = 2)) FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 update grem1 set a = 22 where a = 2;
@@ -8363,8 +8125,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.rem1
          Output: 10, f2, ctid, rem1.*, gp_segment_id
          Remote SQL: SELECT f1, f2, ctid FROM public.loc1 FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 UPDATE rem1 set f1 = 10;
@@ -8556,8 +8316,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8569,8 +8327,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 -- DROP TRIGGER trig_stmt_before ON rem1;
@@ -8588,8 +8344,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8601,8 +8355,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 -- DROP TRIGGER trig_stmt_after ON rem1;
@@ -8619,8 +8371,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8632,8 +8382,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 DROP TRIGGER trig_row_before_insert ON rem1;
@@ -8649,8 +8397,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8662,8 +8408,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 DROP TRIGGER trig_row_after_insert ON rem1;
@@ -8682,8 +8426,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.rem1
          Output: f1, ''::text, ctid, rem1.*, gp_segment_id
          Remote SQL: SELECT f1, f2, ctid FROM public.loc1 FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8695,8 +8437,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 DROP TRIGGER trig_row_before_update ON rem1;
@@ -8714,8 +8454,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.rem1
          Output: f1, ''::text, ctid, rem1.*, gp_segment_id
          Remote SQL: SELECT f1, f2, ctid FROM public.loc1 FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8727,8 +8465,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Delete on public.rem1
    ->  Foreign Delete on public.rem1
          Remote SQL: DELETE FROM public.loc1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 DROP TRIGGER trig_row_after_update ON rem1;
@@ -8745,8 +8481,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8760,8 +8494,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.rem1
          Output: ctid, rem1.*, gp_segment_id
          Remote SQL: SELECT f1, f2, ctid FROM public.loc1 FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 DROP TRIGGER trig_row_before_delete ON rem1;
@@ -8777,8 +8509,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Update on public.rem1
    ->  Foreign Update on public.rem1
          Remote SQL: UPDATE public.loc1 SET f2 = ''::text
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (5 rows)
 
 EXPLAIN (verbose, costs off)
@@ -8792,8 +8522,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Foreign Scan on public.rem1
          Output: ctid, rem1.*, gp_segment_id
          Remote SQL: SELECT f1, f2, ctid FROM public.loc1 FOR UPDATE
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (7 rows)
 
 DROP TRIGGER trig_row_after_delete ON rem1;
@@ -8801,8 +8529,6 @@ DROP TRIGGER trig_row_after_delete ON rem1;
 -- test inheritance features
 -- ===================================================================
 CREATE TABLE a (aa TEXT);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'aa' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE a SET (autovacuum_enabled = 'false');
 WARNING:  autovacuum is not supported in Greengage
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'CREATE TABLE loct (aa TEXT, bb TEXT);'
@@ -8836,9 +8562,9 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inherited tables
  tableoid |  aa   
 ----------+-------
- a        | aaa
  a        | aaaa
  a        | aaaaa
+ a        | aaa
  b        | bbb
  b        | bbbb
  b        | bbbbb
@@ -8930,11 +8656,7 @@ CREATE TABLE
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'create table loct2 (f1 int, f2 int, f3 int);'
 CREATE TABLE
 create table loct1 (f1 int, f2 int, f3 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table loct2 (f1 int, f2 int, f3 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'alter table loct1 set (autovacuum_enabled = 'false');'
 ALTER TABLE
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'alter table loct2 set (autovacuum_enabled = 'false');'
@@ -8944,13 +8666,9 @@ WARNING:  autovacuum is not supported in Greengage
 alter table loct2 set (autovacuum_enabled = 'false');
 WARNING:  autovacuum is not supported in Greengage
 create table foo (f1 int, f2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create foreign table foo2 (f3 int) inherits (foo)
   server pgserver options (table_name 'loct1');
 create table bar (f1 int, f2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create foreign table bar2 (f3 int) inherits (bar)
   server pgserver options (table_name 'loct2');
 alter table foo set (autovacuum_enabled = 'false');
@@ -9018,8 +8736,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Foreign Scan on public.foo2
                            Output: foo2.ctid, foo2.f1, foo2.*, foo2.tableoid
                            Remote SQL: SELECT f1, f2, f3, ctid FROM public.loct1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (27 rows)
 
 select * from bar where f1 in (select f1 from foo) for update;
@@ -9064,8 +8780,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Foreign Scan on public.foo2
                            Output: foo2.ctid, foo2.f1, foo2.*, foo2.tableoid
                            Remote SQL: SELECT f1, f2, f3, ctid FROM public.loct1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off'
 (27 rows)
 
 select * from bar where f1 in (select f1 from foo) for share;
@@ -9073,8 +8787,8 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inherited tables
  f1 | f2 
 ----+----
-  2 | 22
   1 | 11
+  2 | 22
   3 | 33
   4 | 44
 (4 rows)
@@ -9183,8 +8897,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                              Remote SQL: SELECT f1, f2 FROM public.loct1 ORDER BY f1 ASC NULLS LAST
                            ->  Index Only Scan using i_loct1_f1 on public.loct1
                                  Output: loct1.f1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off', enable_hashjoin = 'off', enable_mergejoin = 'on'
 (30 rows)
 
 select foo.f1, loct1.f1 from foo join loct1 on (foo.f1 = loct1.f1) order by foo.f2 offset 10 limit 10;
@@ -9240,8 +8952,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                              Remote SQL: SELECT f1, f2 FROM public.loct1 ORDER BY f1 ASC NULLS LAST
                            ->  Index Only Scan using i_loct1_f1 on public.loct1
                                  Output: loct1.f1
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off', enable_hashjoin = 'off', enable_mergejoin = 'on'
 (30 rows)
 
 select foo.f1, loct1.f1 from foo left join loct1 on (foo.f1 = loct1.f1) order by foo.f2 offset 10 limit 10;
@@ -9318,8 +9028,6 @@ drop table loct1;
 drop table loct2;
 -- Test pushing down UPDATE/DELETE joins to the remote server
 create table parent (a int, b text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'create table loct1 (a int, b text);'
 CREATE TABLE
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'create table loct2 (a int, b text);'
@@ -9370,8 +9078,6 @@ drop table parent;
 -- ===================================================================
 -- Test insert tuple routing
 create table itrtest (a int, b text) partition by list (a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'create table loct1 (a int check (a in (1)), b text);'
 CREATE TABLE
 -- create table loct1 (a int check (a in (1)), b text);
@@ -9535,8 +9241,8 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: RETURNING clause
  a |         b         
 ---+-------------------
- 2 | test2 triggered !
  1 | test1 triggered !
+ 2 | test2 triggered !
 (2 rows)
 
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'drop trigger loct1_br_insert_trigger on loct1;'
@@ -9662,8 +9368,6 @@ drop table utrtest;
 */
 -- Test copy tuple routing
 create table ctrtest (a int, b text) partition by list (a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'create table loct1 (a int check (a in (1)), b text);'
 CREATE TABLE
 -- create table loct1 (a int check (a in (1)), b text);
@@ -9742,7 +9446,6 @@ copy rem2 from stdin;
 copy rem2 from stdin; -- ERROR
 ERROR:  new row for relation "loc2" violates check constraint "loc2_f1positive"
 DETAIL:  Failing row contains (-1, xyzzy).
-CONTEXT:  remote SQL command: INSERT INTO public.loc2(f1, f2) VALUES ($1, $2)
 COPY rem2, line 1: "-1	xyzzy"
 select * from rem2;
  f1 | f2  
@@ -9884,8 +9587,8 @@ NOTICE:  NEW: (2,bar)
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-default collation
 NOTICE:  rem2_trig_row_after(23, skidoo) AFTER ROW INSERT ON rem2
-NOTICE:  rem2_trig_row_after(23, skidoo) AFTER ROW INSERT ON rem2
 NOTICE:  NEW: (1,"foo triggered !")
+NOTICE:  rem2_trig_row_after(23, skidoo) AFTER ROW INSERT ON rem2
 NOTICE:  NEW: (2,"bar triggered !")
 select * from rem2;
  f1 |       f2        
@@ -10598,7 +10301,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -- Assorted error cases
 IMPORT FOREIGN SCHEMA import_source FROM SERVER pgserver INTO import_dest4;
 ERROR:  relation "t1" already exists
-CONTEXT:  importing foreign table "t1"
 IMPORT FOREIGN SCHEMA nonesuch FROM SERVER pgserver INTO import_dest4;
 ERROR:  schema "nonesuch" is not present on foreign server "pgserver"
 IMPORT FOREIGN SCHEMA nonesuch FROM SERVER pgserver INTO notthere;
@@ -10627,7 +10329,6 @@ QUERY:  CREATE FOREIGN TABLE t5 (
   "Col" public."Colors" OPTIONS (column_name 'Col')
 ) SERVER pgserver
 OPTIONS (schema_name 'import_source', table_name 't5');
-CONTEXT:  importing foreign table "t5"
 ROLLBACK;
 BEGIN;
 CREATE SERVER fetch101 FOREIGN DATA WRAPPER postgres_fdw OPTIONS( fetch_size '101' );
@@ -10720,8 +10421,6 @@ INSERT 0 125
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'INSERT INTO fprt1_p2 SELECT i, i, to_char(i/50, $$FM0000$$) FROM generate_series(250, 499, 2) i;'
 INSERT 0 125
 CREATE TABLE fprt1 (a int, b int, c varchar) PARTITION BY RANGE(a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- CREATE TABLE fprt1_p1 (LIKE fprt1);
 -- CREATE TABLE fprt1_p2 (LIKE fprt1);
 -- ALTER TABLE fprt1_p1 SET (autovacuum_enabled = 'false');
@@ -10756,8 +10455,6 @@ INSERT 0 84
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'INSERT INTO fprt2_p2 SELECT i, i, to_char(i/50, $$FM0000$$) FROM generate_series(250, 499, 3) i;'
 INSERT 0 84
 CREATE TABLE fprt2 (a int, b int, c varchar) PARTITION BY RANGE(b);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- CREATE TABLE fprt2_p1 (LIKE fprt2);
 -- CREATE TABLE fprt2_p2 (LIKE fprt2);
 -- ALTER TABLE fprt2_p1 SET (autovacuum_enabled = 'false');
@@ -10792,7 +10489,6 @@ DETAIL:  Falling back to Postgres-based planner because no plan has been compute
                Relations: ((public.ftprt1_p1 t1) INNER JOIN (public.ftprt2_p1 t2)) INNER JOIN (public.ftprt1_p1 t3)
          ->  Foreign Scan
                Relations: ((public.ftprt1_p2 t1) INNER JOIN (public.ftprt2_p2 t2)) INNER JOIN (public.ftprt1_p2 t3)
- Optimizer: Postgres query optimizer
 (8 rows)
 
 SELECT t1.a,t2.b,t3.c FROM fprt1 t1 INNER JOIN fprt2 t2 ON (t1.a = t2.b) INNER JOIN fprt1 t3 ON (t2.b = t3.a) WHERE t1.a % 25 =0 ORDER BY 1,2,3;
@@ -10809,33 +10505,33 @@ DETAIL:  Falling back to Postgres-based planner because no plan has been compute
 -- left outer join + nullable clause
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT t1.a,t2.b,t2.c FROM fprt1 t1 LEFT JOIN (SELECT * FROM fprt2 WHERE a < 10) t2 ON (t1.a = t2.b and t1.b = t2.a) WHERE t1.a < 10 ORDER BY 1,2,3;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: t1.a, fprt2.b, fprt2.c
-   Merge Key: t1.a, fprt2.b, fprt2.c
+   Output: vector_region.a, vector_region.b, vector_region.c
+   Merge Key: vector_region.a, vector_region.b, vector_region.c
    ->  Sort
-         Output: t1.a, fprt2.b, fprt2.c
-         Sort Key: t1.a, fprt2.b, fprt2.c
-         ->  Hash Left Join
-               Output: t1.a, fprt2.b, fprt2.c
-               Hash Cond: ((t1.a = fprt2.b) AND (t1.b = fprt2.a))
-               ->  Redistribute Motion 1:3  (slice2)
-                     Output: t1.a, t1.b
-                     ->  Dynamic Foreign Scan on public.fprt1 t1
-                           Output: t1.a, t1.b
-                           Filter: (t1.a < 10)
-                           Number of partitions to scan: 1 (out of 2)
-               ->  Hash
-                     Output: fprt2.a, fprt2.b, fprt2.c
-                     ->  Broadcast Motion 1:3  (slice3)
-                           Output: fprt2.a, fprt2.b, fprt2.c
-                           ->  Dynamic Foreign Scan on public.fprt2
-                                 Output: fprt2.a, fprt2.b, fprt2.c
-                                 Filter: ((fprt2.a < 10) AND (fprt2.b < 10))
+         Output: vector_region.a, vector_region.b, vector_region.c
+         Sort Key: vector_region.a, vector_region.b, vector_region.c
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.a, vector_region.b, vector_region.c
+               ->  Hash Left Join
+                     Output: a, b, c
+                     Hash Cond: ((a = b) AND (b = a))
+                     ->  Redistribute Motion 1:3  (slice2)
+                           Output: a, b
+                           ->  Dynamic Foreign Scan on public.fprt1 t1
+                                 Output: a, b
+                                 Filter: (a < 10)
                                  Number of partitions to scan: 1 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
- Settings: constraint_exclusion = 'off', enable_partitionwise_join = 'on'
+                     ->  Hash
+                           Output: a, b, c
+                           ->  Broadcast Motion 1:3  (slice3)
+                                 Output: a, b, c
+                                 ->  Dynamic Foreign Scan on public.fprt2
+                                       Output: a, b, c
+                                       Filter: ((a < 10) AND (b < 10))
+                                       Number of partitions to scan: 1 (out of 2)
 (27 rows)
 
 SELECT t1.a,t2.b,t2.c FROM fprt1 t1 LEFT JOIN (SELECT * FROM fprt2 WHERE a < 10) t2 ON (t1.a = t2.b and t1.b = t2.a) WHERE t1.a < 10 ORDER BY 1,2,3;
@@ -10866,7 +10562,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                ->  Append
                      ->  Foreign Scan on ftprt2_p1 t2
                      ->  Foreign Scan on ftprt2_p2 t2_1
- Optimizer: Postgres query optimizer
 (12 rows)
 
 SELECT t1.wr, t2.wr FROM (SELECT t1 wr, a FROM fprt1 t1 WHERE t1.a % 25 = 0) t1 FULL JOIN (SELECT t2 wr, b FROM fprt2 t2 WHERE t2.b % 25 = 0) t2 ON (t1.a = t2.b) ORDER BY 1,2;
@@ -10904,7 +10599,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                Relations: (public.ftprt1_p1 t1) INNER JOIN (public.ftprt2_p1 t2)
          ->  Foreign Scan
                Relations: (public.ftprt1_p2 t1) INNER JOIN (public.ftprt2_p2 t2)
- Optimizer: Postgres query optimizer
 (8 rows)
 
 SELECT t1.a,t1.b FROM fprt1 t1, LATERAL (SELECT t2.a, t2.b FROM fprt2 t2 WHERE t1.a = t2.b AND t1.b = t2.a) q WHERE t1.a%25 = 0 ORDER BY 1,2;
@@ -10946,7 +10640,6 @@ SELECT t1.a, t1.phv, t2.b, t2.phv FROM (SELECT 't1_phv' phv, * FROM fprt1 WHERE 
                                        ->  Dynamic Foreign Scan on fprt1
                                              Filter: ((a % 25) = 0)
                                              Number of partitions to scan: 2 (out of 2)
- Optimizer: GPORCA
 (24 rows)
 
 SELECT t1.a, t1.phv, t2.b, t2.phv FROM (SELECT 't1_phv' phv, * FROM fprt1 WHERE a % 25 = 0) t1 FULL JOIN (SELECT 't2_phv' phv, * FROM fprt2 WHERE b % 25 = 0) t2 ON (t1.a = t2.b) ORDER BY t1.a, t2.b;
@@ -10988,7 +10681,6 @@ DETAIL:  Falling back to Postgres-based planner because no plan has been compute
                      ->  Append
                            ->  Foreign Scan on ftprt1_p1 t1
                            ->  Foreign Scan on ftprt1_p2 t1_1
- Optimizer: Postgres query optimizer
 (14 rows)
 
 SELECT t1.a, t2.b FROM fprt1 t1 INNER JOIN fprt2 t2 ON (t1.a = t2.b) WHERE t1.a % 25 = 0 ORDER BY 1,2 FOR UPDATE OF t1;
@@ -11008,8 +10700,6 @@ RESET enable_partitionwise_join;
 -- test partitionwise aggregates
 -- ===================================================================
 CREATE TABLE pagg_tab (a int, b int, c text) PARTITION BY RANGE(a);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'CREATE TABLE pagg_tab (a int, b int, c text) PARTITION BY RANGE(a);'
 CREATE TABLE
 \! env PGOPTIONS='' psql -p ${PG_PORT} contrib_regression -c 'CREATE TABLE pagg_tab_p1 (LIKE pagg_tab);'
@@ -11043,43 +10733,43 @@ ANALYZE fpagg_tab_p3;
 SET enable_partitionwise_aggregate TO false;
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), min(b), count(*) FROM pagg_tab GROUP BY a HAVING avg(b) < 22 ORDER BY 1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: a
+   Merge Key: vector_region.count
    ->  Sort
-         Sort Key: a
+         Sort Key: vector_region.count
          ->  Result
-               Filter: ((avg(b)) < '22'::numeric)
-               ->  HashAggregate
-                     Group Key: a
-                     ->  Redistribute Motion 1:3  (slice2)
-                           Hash Key: a
-                           ->  Dynamic Foreign Scan on pagg_tab
-                                 Number of partitions to scan: 3 (out of 3)
- Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+               Filter: ((avg(vector_region.b_2)) < '22'::numeric)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: a
+                           ->  Redistribute Motion 1:3  (slice2)
+                                 Hash Key: a
+                                 ->  Dynamic Foreign Scan on pagg_tab
+                                       Number of partitions to scan: 3 (out of 3)
+(14 rows)
 
 -- Plan with partitionwise aggregates is enabled
 SET enable_partitionwise_aggregate TO true;
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), min(b), count(*) FROM pagg_tab GROUP BY a HAVING avg(b) < 22 ORDER BY 1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: a
+   Merge Key: vector_region.count
    ->  Sort
-         Sort Key: a
+         Sort Key: vector_region.count
          ->  Result
-               Filter: ((avg(b)) < '22'::numeric)
-               ->  HashAggregate
-                     Group Key: a
-                     ->  Redistribute Motion 1:3  (slice2)
-                           Hash Key: a
-                           ->  Dynamic Foreign Scan on pagg_tab
-                                 Number of partitions to scan: 3 (out of 3)
- Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+               Filter: ((avg(vector_region.b_2)) < '22'::numeric)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: a
+                           ->  Redistribute Motion 1:3  (slice2)
+                                 Hash Key: a
+                                 ->  Dynamic Foreign Scan on pagg_tab
+                                       Number of partitions to scan: 3 (out of 3)
+(14 rows)
 
 SELECT a, sum(b), min(b), count(*) FROM pagg_tab GROUP BY a HAVING avg(b) < 22 ORDER BY 1;
  a  | sum  | min | count 
@@ -11125,8 +10815,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                ->  Foreign Scan on public.fpagg_tab_p3 t1_2
                      Output: t1_2.a, t1_2.*, t1_2.b
                      Remote SQL: SELECT a, b, c FROM public.pagg_tab_p3
- Optimizer: Postgres query optimizer
- Settings: constraint_exclusion = 'off', enable_partitionwise_aggregate = 'on'
 (27 rows)
 
 SELECT a, count(t1) FROM pagg_tab t1 GROUP BY a HAVING avg(b) < 22 ORDER BY 1;
@@ -11145,22 +10833,22 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -- When GROUP BY clause does not match with PARTITION KEY.
 EXPLAIN (COSTS OFF)
 SELECT b, avg(a), max(a), count(*) FROM pagg_tab GROUP BY b HAVING sum(a) < 700 ORDER BY 1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: b
+   Merge Key: vector_region.count
    ->  Sort
-         Sort Key: b
+         Sort Key: vector_region.count
          ->  Result
-               Filter: ((sum(a)) < 700)
-               ->  HashAggregate
-                     Group Key: b
-                     ->  Redistribute Motion 1:3  (slice2)
-                           Hash Key: b
-                           ->  Dynamic Foreign Scan on pagg_tab
-                                 Number of partitions to scan: 3 (out of 3)
- Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+               Filter: ((sum(vector_region.a_2)) < 700)
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: b
+                           ->  Redistribute Motion 1:3  (slice2)
+                                 Hash Key: b
+                                 ->  Dynamic Foreign Scan on pagg_tab
+                                       Number of partitions to scan: 3 (out of 3)
+(14 rows)
 
 SELECT b, avg(a), max(a), count(*) FROM pagg_tab GROUP BY b HAVING sum(a) < 700 ORDER BY 1;
  b  |         avg         | max | count 
@@ -11207,7 +10895,6 @@ COMMIT;
 CREATE TABLE
 SET gp_force_random_redistribution TO on;
 DROP TABLE IF EXISTS test_internal;
-NOTICE:  table "test_internal" does not exist, skipping
 CREATE TABLE test_internal(a int) DISTRIBUTED BY (a);
 -- Check foreign table without distribution keys
 DROP FOREIGN TABLE IF EXISTS ftest_distr_randomly;
@@ -11225,7 +10912,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  Insert on ftest_distr_randomly
    ->  Redistribute Motion 3:3  (slice1; segments: 3)
          ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (4 rows)
 
 -- Check foreign table with a distribution key
@@ -11239,11 +10925,10 @@ OPTIONS(schema_name 'S 1', table_name 'test_distr', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) INSERT INTO ftest_distr_hashed SELECT a FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on ftest_distr_hashed
    ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (3 rows)
 
 -- Check that the reading from foreign table is not affected by distribution keys
@@ -11255,7 +10940,6 @@ explain (costs off) insert into test_internal select i from ftest_distr_randomly
          ->  Redistribute Motion 3:3  (slice1; segments: 3)
                Hash Key: i
                ->  Foreign Scan on ftest_distr_randomly
- Optimizer: GPORCA
 (6 rows)
 
 explain (costs off) insert into test_internal select i from ftest_distr_hashed;
@@ -11266,7 +10950,6 @@ explain (costs off) insert into test_internal select i from ftest_distr_hashed;
          ->  Redistribute Motion 3:3  (slice1; segments: 3)
                Hash Key: i
                ->  Foreign Scan on ftest_distr_hashed
- Optimizer: GPORCA
 (6 rows)
 
 drop foreign table ftest_distr_randomly;
@@ -11301,11 +10984,10 @@ OPTIONS(schema_name 'S 1', table_name 'test_distr', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) INSERT INTO ftest_distr_hashed SELECT * FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on ftest_distr_hashed
    ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (3 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11329,11 +11011,10 @@ OPTIONS(schema_name 'S 1', table_name 'test_distr', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) INSERT INTO ftest_distr_hashed SELECT * FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on ftest_distr_hashed
    ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (3 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11357,11 +11038,10 @@ OPTIONS(schema_name 'S 1', table_name 'test_distr', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) INSERT INTO ftest_distr_hashed SELECT * FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on ftest_distr_hashed
    ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (3 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11385,11 +11065,10 @@ OPTIONS(schema_name 'S 1', table_name 'test_distr', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) INSERT INTO ftest_distr_hashed SELECT * FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on ftest_distr_hashed
    ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (3 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11482,7 +11161,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Redistribute Motion 3:3  (slice1; segments: 3)
          Hash Key: test_internal.c1, test_internal.c3, test_internal.c2, test_internal.c4, test_internal.c5, test_internal.c6
          ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11510,7 +11188,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Redistribute Motion 3:3  (slice1; segments: 3)
          Hash Key: test_internal.c4, test_internal.c5, test_internal.c6, test_internal.c1, test_internal.c2, test_internal.c3
          ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11538,7 +11215,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Redistribute Motion 3:3  (slice1; segments: 3)
          Hash Key: test_internal.c1, test_internal.c2, test_internal.c3, test_internal.c5, test_internal.c6
          ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11566,7 +11242,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
    ->  Redistribute Motion 3:3  (slice1; segments: 3)
          Hash Key: test_internal.c1, test_internal.c2, test_internal.c3, test_internal.c5, test_internal.c6
          ->  Seq Scan on test_internal
- Optimizer: Postgres query optimizer
 (5 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;
@@ -11586,15 +11261,11 @@ EXPLAIN INSERT INTO ftest_distr_hashed SELECT point(a,a) FROM test_internal;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inserts with foreign tables
 WARNING:  Columns with geometric or user-defined data types are not eligible as Greengage distribution key columns (type 'point')
-WARNING:  Columns with geometric or user-defined data types are not eligible as Greengage distribution key columns (type 'point')
-WARNING:  Columns with geometric or user-defined data types are not eligible as Greengage distribution key columns (type 'point')
-WARNING:  Columns with geometric or user-defined data types are not eligible as Greengage distribution key columns (type 'point')
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Insert on ftest_distr_hashed  (cost=0.00..1237.75 rows=32100 width=16)
    ->  Redistribute Motion 3:3  (slice1; segments: 3)  (cost=0.00..1237.75 rows=32100 width=16)
          ->  Seq Scan on test_internal  (cost=0.00..595.75 rows=32100 width=16)
- Optimizer: Postgres-based planner
 (4 rows)
 
 DROP FOREIGN TABLE ftest_distr_hashed;

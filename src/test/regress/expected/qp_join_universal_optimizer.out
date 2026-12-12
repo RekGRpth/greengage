@@ -69,53 +69,56 @@ set optimizer_enable_hashjoin = on;
 -- hash the much smaller universal table, instead of
 -- the much larger distributed table.
 explain (analyze, costs off, timing off, summary off) select * from dist join const_tvf(1) ct(c1) on dist.c1 = ct.c1;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=1 loops=1)
-   ->  Hash Join (actual rows=1 loops=1)
-         Hash Cond: (c1 = (1))
-         Extra Text: Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=1 loops=1)
-               Filter: (c1 = 1)
-               Rows Removed by Filter: 321
-         ->  Hash (actual rows=1 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result (actual rows=1 loops=1)
-                     Filter: ((1) = 1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=1 loops=1)
+               Hash Cond: (dist.c1 = (1))
+               Extra Text: Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+                     Filter: (c1 = 1)
+               ->  Hash (actual rows=1 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                      ->  Result (actual rows=1 loops=1)
+                           Filter: ((1) = 1)
+                           ->  Result (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join unnest_arr on dist.c1 = unnest_arr.c1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
-   ->  Hash Join (actual rows=2 loops=1)
-         Hash Cond: (c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=340 loops=1)
-         ->  Hash (actual rows=7 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result (actual rows=7 loops=1)
-                     ->  ProjectSet (actual rows=7 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=2 loops=1)
+               Hash Cond: (dist.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+               ->  Hash (actual rows=7 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Result (actual rows=7 loops=1)
+                           ->  ProjectSet (actual rows=7 loops=1)
+                                 ->  Result (actual rows=1 loops=1)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(12 rows)
+
+explain (analyze, costs off, timing off, summary off) select * from dist join gen_series on dist.c1 = gen_series.c1;
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=10 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=5 loops=1)
+               Hash Cond: (dist.c1 = (generate_series('-10'::integer, 10)))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+               ->  Hash (actual rows=21 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (11 rows)
-
-explain (analyze, costs off, timing off, summary off) select * from dist join gen_series on dist.c1 = gen_series.c1;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=10 loops=1)
-   ->  Hash Join (actual rows=5 loops=1)
-         Hash Cond: (c1 = (generate_series('-10'::integer, 10)))
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=340 loops=1)
-         ->  Hash (actual rows=21 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  ProjectSet (actual rows=21 loops=1)
-                     ->  Result (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
 
 -- randomly distributed ⋈ universal 
 -- We get the same plans as above, since no motion is
@@ -128,17 +131,17 @@ explain (analyze, timing off, summary off) select * from rand join const_tvf(1) 
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.02 rows=1 width=8) (actual rows=1 loops=1)
-   ->  Hash Join  (cost=0.00..431.02 rows=1 width=8) (actual rows=1 loops=1)
-         Hash Cond: (c1 = (1))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-         ->  Seq Scan on rand  (cost=0.00..431.02 rows=1 width=4) (actual rows=1 loops=1)
-               Filter: (c1 = 1)
-               Rows Removed by Filter: 322
-         ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=1 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result  (cost=0.00..0.00 rows=1 width=4) (actual rows=1 loops=1)
-                     Filter: ((1) = 1)
-                     ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.02 rows=1 width=8) (never executed)
+         ->  Hash Join  (cost=0.00..431.02 rows=1 width=8) (actual rows=1 loops=1)
+               Hash Cond: (rand.c1 = (1))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               ->  Seq Scan on rand  (cost=0.00..431.02 rows=1 width=4) (never executed)
+                     Filter: (c1 = 1)
+               ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=1 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Result  (cost=0.00..0.00 rows=1 width=4) (actual rows=1 loops=1)
+                           Filter: ((1) = 1)
+                           ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
@@ -146,32 +149,34 @@ explain (analyze, timing off, summary off) select * from rand join unnest_arr on
                                                QUERY PLAN                                               
 --------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.11 rows=999 width=8) (actual rows=3 loops=1)
-   ->  Hash Join  (cost=0.00..431.08 rows=333 width=8) (actual rows=2 loops=1)
-         Hash Cond: (c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
-         ->  Seq Scan on rand  (cost=0.00..431.01 rows=333 width=4) (actual rows=338 loops=1)
-         ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
-                     ->  ProjectSet  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
-                           ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.08 rows=333 width=8) (never executed)
+         ->  Hash Join  (cost=0.00..431.08 rows=333 width=8) (actual rows=1 loops=1)
+               Hash Cond: (rand.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               ->  Seq Scan on rand  (cost=0.00..431.01 rows=333 width=4) (never executed)
+               ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Result  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
+                           ->  ProjectSet  (cost=0.00..0.00 rows=1 width=4) (actual rows=7 loops=1)
+                                 ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(12 rows)
 
 explain (analyze, timing off, summary off) select * from rand join gen_series on rand.c1 = gen_series.c1;
                                                QUERY PLAN                                                
 ---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.11 rows=999 width=8) (actual rows=10 loops=1)
-   ->  Hash Join  (cost=0.00..431.08 rows=333 width=8) (actual rows=7 loops=1)
-         Hash Cond: (c1 = (generate_series('-10'::integer, 10)))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
-         ->  Seq Scan on rand  (cost=0.00..431.01 rows=333 width=4) (actual rows=338 loops=1)
-         ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=21 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  ProjectSet  (cost=0.00..0.00 rows=1 width=4) (actual rows=21 loops=1)
-                     ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.08 rows=333 width=8) (never executed)
+         ->  Hash Join  (cost=0.00..431.08 rows=333 width=8) (actual rows=4 loops=1)
+               Hash Cond: (rand.c1 = (generate_series('-10'::integer, 10)))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               ->  Seq Scan on rand  (cost=0.00..431.01 rows=333 width=4) (never executed)
+               ->  Hash  (cost=0.00..0.00 rows=1 width=4) (actual rows=21 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  ProjectSet  (cost=0.00..0.00 rows=1 width=4) (actual rows=21 loops=1)
+                           ->  Result  (cost=0.00..0.00 rows=1 width=1) (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 -- replicated ⋈ universal
 -- Replicated joined with universal needs to be deduplicated.
@@ -182,7 +187,7 @@ explain (analyze, costs off, timing off, summary off) select * from rep join con
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Hash Join (actual rows=1 loops=1)
-         Hash Cond: ((1) = c1)
+         Hash Cond: ((1) = vector_region.c1)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
          ->  Result (actual rows=1 loops=1)
                One-Time Filter: (gp_execution_segment() = 1)
@@ -191,42 +196,44 @@ explain (analyze, costs off, timing off, summary off) select * from rep join con
                      ->  Result (actual rows=1 loops=1)
          ->  Hash (actual rows=1 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Seq Scan on rep (actual rows=1 loops=1)
-                     Filter: (c1 = 1)
-                     Rows Removed by Filter: 998
+               ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
+                     ->  Seq Scan on rep (never executed)
+                           Filter: (c1 = 1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from rep join unnest_arr on rep.c1 = unnest_arr.c1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Hash Join (actual rows=3 loops=1)
-   Hash Cond: (c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+   Hash Cond: (vector_region.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
    Extra Text: Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
    ->  Gather Motion 1:1  (slice1; segments: 1) (actual rows=999 loops=1)
-         ->  Seq Scan on rep (actual rows=999 loops=1)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on rep (never executed)
    ->  Hash (actual rows=7 loops=1)
          Buckets: 524288  Batches: 1  Memory Usage: 4097kB
          ->  Result (actual rows=7 loops=1)
                ->  ProjectSet (actual rows=7 loops=1)
                      ->  Result (actual rows=1 loops=1)
  Optimizer: GPORCA
-(11 rows)
+(12 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from rep join gen_series on rep.c1 = gen_series.c1;
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Hash Join (actual rows=10 loops=1)
-   Hash Cond: (c1 = (generate_series('-10'::integer, 10)))
+   Hash Cond: (vector_region.c1 = (generate_series('-10'::integer, 10)))
    Extra Text: Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
    ->  Gather Motion 1:1  (slice1; segments: 1) (actual rows=999 loops=1)
-         ->  Seq Scan on rep (actual rows=999 loops=1)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on rep (never executed)
    ->  Hash (actual rows=21 loops=1)
          Buckets: 524288  Batches: 1  Memory Usage: 4097kB
          ->  ProjectSet (actual rows=21 loops=1)
                ->  Result (actual rows=1 loops=1)
  Optimizer: GPORCA
-(10 rows)
+(11 rows)
 
 -- partitioned ⋈ universal 
 -- We no more enforce the outer side to be a singleton
@@ -293,49 +300,53 @@ explain (analyze, costs off, timing off, summary off) select * from part join ge
 -- We get the same plans as those of the inner join, 
 -- since the outer table is deduplicated.
 explain (analyze, costs off, timing off, summary off) select * from dist left join const_tvf(1) ct(c1) on dist.c1 = ct.c1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Hash Left Join (actual rows=340 loops=1)
-         Hash Cond: (c1 = (1))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=340 loops=1)
-         ->  Hash (actual rows=1 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result (actual rows=1 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
-
-explain (analyze, costs off, timing off, summary off) select * from dist left join unnest_arr on dist.c1 = unnest_arr.c1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Hash Left Join (actual rows=340 loops=1)
-         Hash Cond: (c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=340 loops=1)
-         ->  Hash (actual rows=7 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Result (actual rows=7 loops=1)
-                     ->  ProjectSet (actual rows=7 loops=1)
-                           ->  Result (actual rows=1 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
-
-explain (analyze, costs off, timing off, summary off) select * from dist left join gen_series on dist.c1 = gen_series.c1;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Hash Left Join (actual rows=340 loops=1)
-         Hash Cond: (c1 = (generate_series('-10'::integer, 10)))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
-         ->  Seq Scan on dist (actual rows=340 loops=1)
-         ->  Hash (actual rows=21 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  ProjectSet (actual rows=21 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Left Join (actual rows=340 loops=1)
+               Hash Cond: (dist.c1 = (1))
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+               ->  Hash (actual rows=1 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                      ->  Result (actual rows=1 loops=1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
+
+explain (analyze, costs off, timing off, summary off) select * from dist left join unnest_arr on dist.c1 = unnest_arr.c1;
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Left Join (actual rows=340 loops=1)
+               Hash Cond: (dist.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+               ->  Hash (actual rows=7 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Result (actual rows=7 loops=1)
+                           ->  ProjectSet (actual rows=7 loops=1)
+                                 ->  Result (actual rows=1 loops=1)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(12 rows)
+
+explain (analyze, costs off, timing off, summary off) select * from dist left join gen_series on dist.c1 = gen_series.c1;
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Left Join (actual rows=340 loops=1)
+               Hash Cond: (dist.c1 = (generate_series('-10'::integer, 10)))
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               ->  Seq Scan on dist (never executed)
+               ->  Hash (actual rows=21 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  ProjectSet (actual rows=21 loops=1)
+                           ->  Result (actual rows=1 loops=1)
+ Optimizer: Pivotal Optimizer (GPORCA)
+(11 rows)
+ Optimizer: Pivotal Optimizer (GPORCA)
 
 -- universal ⟕ distributed
 -- Since left join returns all the records from the universal
@@ -349,7 +360,7 @@ explain (analyze, costs off, timing off, summary off) select * from unnest_arr l
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=7 loops=1)
    ->  Hash Left Join (actual rows=4 loops=1)
-         Hash Cond: ((((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer) = c1)
+         Hash Cond: ((((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer) = vector_region.c1)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 524288 buckets.
          ->  Result (actual rows=4 loops=1)
                ->  Result (actual rows=7 loops=1)
@@ -357,25 +368,27 @@ explain (analyze, costs off, timing off, summary off) select * from unnest_arr l
                            ->  Result (actual rows=1 loops=1)
          ->  Hash (actual rows=340 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4108kB
-               ->  Seq Scan on dist (actual rows=340 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(13 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from gen_series left join dist on dist.c1 = gen_series.c1;
                                          QUERY PLAN                                          
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=21 loops=1)
    ->  Hash Left Join (actual rows=8 loops=1)
-         Hash Cond: ((generate_series('-10'::integer, 10)) = c1)
+         Hash Cond: ((generate_series('-10'::integer, 10)) = vector_region.c1)
          Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 337 of 524288 buckets.
          ->  Result (actual rows=8 loops=1)
                ->  ProjectSet (actual rows=21 loops=1)
                      ->  Result (actual rows=1 loops=1)
          ->  Hash (actual rows=340 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4108kB
-               ->  Seq Scan on dist (actual rows=340 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(12 rows)
 
 -- universal ▷ distributed
 -- Since anti join returns all the records from the universal
@@ -386,16 +399,16 @@ explain (analyze, costs off, timing off, summary off) select * from const_tvf(1)
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
  Hash Anti Join (actual rows=0 loops=1)
-   Hash Cond: ((1) = c1)
+   Hash Cond: ((1) = vector_region.c1)
    Extra Text: Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
    ->  Result (actual rows=1 loops=1)
    ->  Hash (actual rows=1 loops=1)
          Buckets: 524288  Batches: 1  Memory Usage: 4097kB
          ->  Result (actual rows=1 loops=1)
                ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
-                     ->  Seq Scan on dist (actual rows=1 loops=1)
-                           Filter: (c1 = 1)
-                           Rows Removed by Filter: 321
+                     ->  Custom Scan (VectorRegion) (never executed)
+                           ->  Seq Scan on dist (never executed)
+                                 Filter: (c1 = 1)
  Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
@@ -404,7 +417,7 @@ explain (analyze, costs off, timing off, summary off) select * from unnest_arr w
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
    ->  Hash Anti Join (actual rows=3 loops=1)
-         Hash Cond: ((((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer) = c1)
+         Hash Cond: ((((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer) = vector_region.c1)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 524288 buckets.
          ->  Result (actual rows=4 loops=1)
                ->  Result (actual rows=7 loops=1)
@@ -412,25 +425,27 @@ explain (analyze, costs off, timing off, summary off) select * from unnest_arr w
                            ->  Result (actual rows=1 loops=1)
          ->  Hash (actual rows=340 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4110kB
-               ->  Seq Scan on dist (actual rows=340 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(13 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from gen_series where not exists (select 1 from dist where dist.c1 = gen_series.c1);
                                          QUERY PLAN                                          
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=11 loops=1)
    ->  Hash Anti Join (actual rows=6 loops=1)
-         Hash Cond: ((generate_series('-10'::integer, 10)) = c1)
+         Hash Cond: ((generate_series('-10'::integer, 10)) = vector_region.c1)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 524288 buckets.
          ->  Result (actual rows=8 loops=1)
                ->  ProjectSet (actual rows=21 loops=1)
                      ->  Result (actual rows=1 loops=1)
          ->  Hash (actual rows=340 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4110kB
-               ->  Seq Scan on dist (actual rows=340 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(12 rows)
 
 -- Testing inner nested loop join
 set optimizer_enable_hashjoin = off;
@@ -442,36 +457,40 @@ explain (analyze, costs off, timing off, summary off) select * from dist join co
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    ->  Nested Loop (actual rows=0 loops=1)
-         Join Filter: (c1 < (1))
+         Join Filter: (vector_region.c1 < (1))
          ->  Result (actual rows=1 loops=1)
-         ->  Seq Scan on dist (actual rows=170 loops=2)
+         ->  Custom Scan (VectorRegion) (actual rows=170 loops=2)
+               ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(6 rows)
+(7 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join unnest_arr on dist.c1 < unnest_arr.c1;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
    ->  Nested Loop (actual rows=2 loops=1)
-         Join Filter: (c1 < (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+         Join Filter: (vector_region.c1 < (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
          Rows Removed by Join Filter: 2252
          ->  Result (actual rows=7 loops=1)
                ->  ProjectSet (actual rows=7 loops=1)
                      ->  Result (actual rows=1 loops=1)
-         ->  Seq Scan on dist (actual rows=298 loops=8)
+         ->  Custom Scan (VectorRegion) (actual rows=298 loops=8)
+               ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join gen_series on dist.c1 < gen_series.c1;
-                            QUERY PLAN                             
--------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=45 loops=1)
    ->  Nested Loop (actual rows=26 loops=1)
-         Join Filter: (c1 < (generate_series('-10'::integer, 10)))
+         Join Filter: (vector_region.c1 < (generate_series('-10'::integer, 10)))
          Rows Removed by Join Filter: 7051
          ->  ProjectSet (actual rows=21 loops=1)
                ->  Result (actual rows=1 loops=1)
-         ->  Seq Scan on dist (actual rows=325 loops=22)
+         ->  Custom Scan (VectorRegion) (actual rows=325 loops=22)
+               ->  Seq Scan on dist (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+(9 rows)
 
+ Optimizer: Pivotal Optimizer (GPORCA)

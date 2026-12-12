@@ -11,17 +11,11 @@
 --
 -- end_matchsubs
 drop table if exists with_test1 cascade;
-NOTICE:  table "with_test1" does not exist, skipping
 create table with_test1 (i int, t text, value int) distributed by (i);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into with_test1 select i%10, 'text' || i%20, i%30 from generate_series(0, 99) i;
 analyze with_test1;
 drop table if exists with_test2 cascade;
-NOTICE:  table "with_test2" does not exist, skipping
 create table with_test2 (i int, t text, value int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into with_test2 select i%100, 'text' || i%200, i%300 from generate_series(0, 999) i;
 analyze with_test2;
 -- With clause with one common table expression
@@ -69,15 +63,15 @@ from my_group_sum gs1, my_group_sum gs2
 where gs1.i = gs2.i + 1;
  i | total | total 
 ---+-------+-------
- 4 |   130 |   120
- 2 |   110 |   100
- 8 |   170 |   160
- 6 |   150 |   140
- 3 |   120 |   110
- 7 |   160 |   150
  1 |   100 |    90
- 9 |   180 |   170
  5 |   140 |   130
+ 6 |   150 |   140
+ 9 |   180 |   170
+ 2 |   110 |   100
+ 3 |   120 |   110
+ 4 |   130 |   120
+ 7 |   160 |   150
+ 8 |   170 |   160
 (9 rows)
 
 select gs1.i, gs1.total, gs2.total
@@ -86,15 +80,15 @@ from (select i, sum(value) as total from with_test1 group by i) gs1,
 where gs1.i = gs2.i + 1;
  i | total | total 
 ---+-------+-------
- 3 |   120 |   110
- 7 |   160 |   150
  1 |   100 |    90
- 9 |   180 |   170
  5 |   140 |   130
- 4 |   130 |   120
- 2 |   110 |   100
- 8 |   170 |   160
  6 |   150 |   140
+ 9 |   180 |   170
+ 2 |   110 |   100
+ 3 |   120 |   110
+ 4 |   130 |   120
+ 7 |   160 |   150
+ 8 |   170 |   160
 (9 rows)
 
 --end_equivalent
@@ -141,19 +135,19 @@ with my_order as (select * from with_test1 order by i)
 select i, count(*)
 from my_order
 group by i order by i;
-                   QUERY PLAN                   
-------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: i
+   Merge Key: vector_region.i
    ->  Sort
-         Sort Key: i
-         ->  GroupAggregate
-               Group Key: i
-               ->  Sort
-                     Sort Key: i
-                     ->  Seq Scan on with_test1
- Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+         Sort Key: vector_region.i
+         ->  Custom Scan (VectorRegion)
+               ->  GroupAggregate
+                     Group Key: with_test1.i
+                     ->  Sort
+                           Sort Key: with_test1.i
+                           ->  Seq Scan on with_test1
+(11 rows)
 
 with my_order as (select * from with_test1 order by i)
 select i, count(*)
@@ -180,122 +174,122 @@ select * from with_test2
 where value < (select * from my_max);
  i  |    t    | value 
 ----+---------+-------
-  1 | text1   |     1
-  3 | text3   |     3
-  5 | text5   |     5
-  7 | text7   |     7
-  9 | text9   |     9
- 11 | text11  |    11
- 13 | text13  |    13
- 15 | text15  |    15
- 17 | text17  |    17
- 19 | text19  |    19
- 21 | text21  |    21
- 23 | text23  |    23
- 25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
-  5 | text105 |     5
-  7 | text107 |     7
-  9 | text109 |     9
- 11 | text111 |    11
- 13 | text113 |    13
- 15 | text115 |    15
- 17 | text117 |    17
- 19 | text119 |    19
- 21 | text121 |    21
- 23 | text123 |    23
- 25 | text125 |    25
- 27 | text127 |    27
-  1 | text1   |     1
-  3 | text3   |     3
-  5 | text5   |     5
-  7 | text7   |     7
-  9 | text9   |     9
- 11 | text11  |    11
- 13 | text13  |    13
- 15 | text15  |    15
- 17 | text17  |    17
- 19 | text19  |    19
- 21 | text21  |    21
- 23 | text23  |    23
- 25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
-  5 | text105 |     5
-  7 | text107 |     7
-  9 | text109 |     9
- 11 | text111 |    11
- 13 | text113 |    13
- 15 | text115 |    15
- 17 | text117 |    17
- 19 | text119 |    19
- 21 | text121 |    21
- 23 | text123 |    23
- 25 | text125 |    25
- 27 | text127 |    27
-  0 | text0   |     0
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
- 20 | text20  |    20
+ 19 | text19  |    19
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
+ 27 | text27  |    27
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
- 20 | text120 |    20
+ 19 | text119 |    19
  22 | text122 |    22
  24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
-  0 | text0   |     0
+ 27 | text127 |    27
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
- 20 | text20  |    20
+ 19 | text19  |    19
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
+ 27 | text27  |    27
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
- 20 | text120 |    20
+ 19 | text119 |    19
  22 | text122 |    22
  24 | text124 |    24
- 26 | text126 |    26
+ 27 | text127 |    27
+  5 | text5   |     5
+  6 | text6   |     6
+  9 | text9   |     9
+ 10 | text10  |    10
+ 11 | text11  |    11
+ 13 | text13  |    13
+ 14 | text14  |    14
+ 17 | text17  |    17
+ 21 | text21  |    21
+ 25 | text25  |    25
+ 28 | text28  |    28
+  5 | text105 |     5
+  6 | text106 |     6
+  9 | text109 |     9
+ 10 | text110 |    10
+ 11 | text111 |    11
+ 13 | text113 |    13
+ 14 | text114 |    14
+ 17 | text117 |    17
+ 21 | text121 |    21
+ 25 | text125 |    25
  28 | text128 |    28
+  5 | text5   |     5
+  6 | text6   |     6
+  9 | text9   |     9
+ 10 | text10  |    10
+ 11 | text11  |    11
+ 13 | text13  |    13
+ 14 | text14  |    14
+ 17 | text17  |    17
+ 21 | text21  |    21
+ 25 | text25  |    25
+ 28 | text28  |    28
+  5 | text105 |     5
+  6 | text106 |     6
+  9 | text109 |     9
+ 10 | text110 |    10
+ 11 | text111 |    11
+ 13 | text113 |    13
+ 14 | text114 |    14
+ 17 | text117 |    17
+ 21 | text121 |    21
+ 25 | text125 |    25
+ 28 | text128 |    28
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
 (116 rows)
 
 select * from with_test2
@@ -303,244 +297,244 @@ where value < (with my_max(maximum) as (select max(value) from with_test1)
                select * from my_max);
  i  |    t    | value 
 ----+---------+-------
-  1 | text1   |     1
-  3 | text3   |     3
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
  21 | text21  |    21
- 23 | text23  |    23
  25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
+ 28 | text28  |    28
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
- 19 | text119 |    19
  21 | text121 |    21
- 23 | text123 |    23
  25 | text125 |    25
- 27 | text127 |    27
-  1 | text1   |     1
-  3 | text3   |     3
+ 28 | text128 |    28
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
  21 | text21  |    21
- 23 | text23  |    23
  25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
+ 28 | text28  |    28
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
- 19 | text119 |    19
  21 | text121 |    21
- 23 | text123 |    23
  25 | text125 |    25
+ 28 | text128 |    28
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+  2 | text2   |     2
+  3 | text3   |     3
+  4 | text4   |     4
+  7 | text7   |     7
+  8 | text8   |     8
+ 16 | text16  |    16
+ 18 | text18  |    18
+ 19 | text19  |    19
+ 22 | text22  |    22
+ 24 | text24  |    24
+ 27 | text27  |    27
+  2 | text102 |     2
+  3 | text103 |     3
+  4 | text104 |     4
+  7 | text107 |     7
+  8 | text108 |     8
+ 16 | text116 |    16
+ 18 | text118 |    18
+ 19 | text119 |    19
+ 22 | text122 |    22
+ 24 | text124 |    24
  27 | text127 |    27
-  0 | text0   |     0
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
- 20 | text20  |    20
+ 19 | text19  |    19
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
+ 27 | text27  |    27
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
- 20 | text120 |    20
+ 19 | text119 |    19
  22 | text122 |    22
  24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
-  0 | text0   |     0
-  2 | text2   |     2
-  4 | text4   |     4
-  6 | text6   |     6
-  8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
- 16 | text16  |    16
- 18 | text18  |    18
- 20 | text20  |    20
- 22 | text22  |    22
- 24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
-  2 | text102 |     2
-  4 | text104 |     4
-  6 | text106 |     6
-  8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
- 16 | text116 |    16
- 18 | text118 |    18
- 20 | text120 |    20
- 22 | text122 |    22
- 24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
+ 27 | text127 |    27
 (116 rows)
 
 select * from with_test2
 where value < (select max(value) from with_test1);
  i  |    t    | value 
 ----+---------+-------
-  1 | text1   |     1
-  3 | text3   |     3
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
  21 | text21  |    21
- 23 | text23  |    23
  25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
+ 28 | text28  |    28
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
- 19 | text119 |    19
  21 | text121 |    21
- 23 | text123 |    23
  25 | text125 |    25
- 27 | text127 |    27
-  1 | text1   |     1
-  3 | text3   |     3
+ 28 | text128 |    28
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
  21 | text21  |    21
- 23 | text23  |    23
  25 | text25  |    25
- 27 | text27  |    27
-  1 | text101 |     1
-  3 | text103 |     3
+ 28 | text28  |    28
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
- 19 | text119 |    19
  21 | text121 |    21
- 23 | text123 |    23
  25 | text125 |    25
+ 28 | text128 |    28
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+  2 | text2   |     2
+  3 | text3   |     3
+  4 | text4   |     4
+  7 | text7   |     7
+  8 | text8   |     8
+ 16 | text16  |    16
+ 18 | text18  |    18
+ 19 | text19  |    19
+ 22 | text22  |    22
+ 24 | text24  |    24
+ 27 | text27  |    27
+  2 | text102 |     2
+  3 | text103 |     3
+  4 | text104 |     4
+  7 | text107 |     7
+  8 | text108 |     8
+ 16 | text116 |    16
+ 18 | text118 |    18
+ 19 | text119 |    19
+ 22 | text122 |    22
+ 24 | text124 |    24
  27 | text127 |    27
-  0 | text0   |     0
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
- 20 | text20  |    20
+ 19 | text19  |    19
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
+ 27 | text27  |    27
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
- 20 | text120 |    20
+ 19 | text119 |    19
  22 | text122 |    22
  24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
-  0 | text0   |     0
-  2 | text2   |     2
-  4 | text4   |     4
-  6 | text6   |     6
-  8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
- 16 | text16  |    16
- 18 | text18  |    18
- 20 | text20  |    20
- 22 | text22  |    22
- 24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
-  0 | text100 |     0
-  2 | text102 |     2
-  4 | text104 |     4
-  6 | text106 |     6
-  8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
- 16 | text116 |    16
- 18 | text118 |    18
- 20 | text120 |    20
- 22 | text122 |    22
- 24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
+ 27 | text127 |    27
 (116 rows)
 
 --end_equivalent
@@ -552,41 +546,41 @@ where value < (select * from my_max)
 and i < maximum and i > maximum - 10;
  i  |    t    | value 
 ----+---------+-------
- 21 | text21  |    21
- 23 | text23  |    23
- 25 | text25  |    25
- 27 | text27  |    27
- 21 | text121 |    21
- 23 | text123 |    23
- 25 | text125 |    25
- 27 | text127 |    27
- 21 | text21  |    21
- 23 | text23  |    23
- 25 | text25  |    25
- 27 | text27  |    27
- 21 | text121 |    21
- 23 | text123 |    23
- 25 | text125 |    25
- 27 | text127 |    27
- 20 | text20  |    20
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
- 20 | text120 |    20
+ 27 | text27  |    27
  22 | text122 |    22
  24 | text124 |    24
+ 27 | text127 |    27
+ 22 | text22  |    22
+ 24 | text24  |    24
+ 27 | text27  |    27
+ 22 | text122 |    22
+ 24 | text124 |    24
+ 27 | text127 |    27
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+ 20 | text120 |    20
+ 23 | text123 |    23
  26 | text126 |    26
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+ 21 | text21  |    21
+ 25 | text25  |    25
+ 28 | text28  |    28
+ 21 | text121 |    21
+ 25 | text125 |    25
  28 | text128 |    28
- 20 | text20  |    20
- 22 | text22  |    22
- 24 | text24  |    24
- 26 | text26  |    26
+ 21 | text21  |    21
+ 25 | text25  |    25
  28 | text28  |    28
- 20 | text120 |    20
- 22 | text122 |    22
- 24 | text124 |    24
- 26 | text126 |    26
+ 21 | text121 |    21
+ 25 | text125 |    25
  28 | text128 |    28
 (36 rows)
 
@@ -595,42 +589,42 @@ where value < (select max(value) from with_test1)
 and i < maximum and i > maximum - 10;
  i  |    t    | value 
 ----+---------+-------
- 20 | text20  |    20
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
- 20 | text120 |    20
+ 27 | text27  |    27
  22 | text122 |    22
  24 | text124 |    24
- 26 | text126 |    26
- 28 | text128 |    28
- 20 | text20  |    20
+ 27 | text127 |    27
  22 | text22  |    22
  24 | text24  |    24
- 26 | text26  |    26
- 28 | text28  |    28
- 20 | text120 |    20
+ 27 | text27  |    27
  22 | text122 |    22
  24 | text124 |    24
+ 27 | text127 |    27
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+ 20 | text120 |    20
+ 23 | text123 |    23
  26 | text126 |    26
+ 20 | text20  |    20
+ 23 | text23  |    23
+ 26 | text26  |    26
+ 20 | text120 |    20
+ 23 | text123 |    23
+ 26 | text126 |    26
+ 21 | text21  |    21
+ 25 | text25  |    25
+ 28 | text28  |    28
+ 21 | text121 |    21
+ 25 | text125 |    25
  28 | text128 |    28
  21 | text21  |    21
- 23 | text23  |    23
  25 | text25  |    25
- 27 | text27  |    27
+ 28 | text28  |    28
  21 | text121 |    21
- 23 | text123 |    23
  25 | text125 |    25
- 27 | text127 |    27
- 21 | text21  |    21
- 23 | text23  |    23
- 25 | text25  |    25
- 27 | text27  |    27
- 21 | text121 |    21
- 23 | text123 |    23
- 25 | text125 |    25
- 27 | text127 |    27
+ 28 | text128 |    28
 (36 rows)
 
 --end_equivalent
@@ -641,172 +635,172 @@ select * from with_test2
 where value < all (select maximum from my_groupmax);
  i  |    t    | value 
 ----+---------+-------
-  1 | text1   |     1
-  3 | text3   |     3
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
-  1 | text101 |     1
-  3 | text103 |     3
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
- 19 | text119 |    19
-  1 | text1   |     1
-  3 | text3   |     3
   5 | text5   |     5
-  7 | text7   |     7
+  6 | text6   |     6
   9 | text9   |     9
+ 10 | text10  |    10
  11 | text11  |    11
  13 | text13  |    13
- 15 | text15  |    15
+ 14 | text14  |    14
  17 | text17  |    17
- 19 | text19  |    19
-  1 | text101 |     1
-  3 | text103 |     3
   5 | text105 |     5
-  7 | text107 |     7
+  6 | text106 |     6
   9 | text109 |     9
+ 10 | text110 |    10
  11 | text111 |    11
  13 | text113 |    13
- 15 | text115 |    15
+ 14 | text114 |    14
  17 | text117 |    17
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+  2 | text2   |     2
+  3 | text3   |     3
+  4 | text4   |     4
+  7 | text7   |     7
+  8 | text8   |     8
+ 16 | text16  |    16
+ 18 | text18  |    18
+ 19 | text19  |    19
+  2 | text102 |     2
+  3 | text103 |     3
+  4 | text104 |     4
+  7 | text107 |     7
+  8 | text108 |     8
+ 16 | text116 |    16
+ 18 | text118 |    18
  19 | text119 |    19
-  0 | text0   |     0
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
-  0 | text100 |     0
+ 19 | text19  |    19
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
-  0 | text0   |     0
-  2 | text2   |     2
-  4 | text4   |     4
-  6 | text6   |     6
-  8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
- 16 | text16  |    16
- 18 | text18  |    18
-  0 | text100 |     0
-  2 | text102 |     2
-  4 | text104 |     4
-  6 | text106 |     6
-  8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
- 16 | text116 |    16
- 18 | text118 |    18
+ 19 | text119 |    19
 (80 rows)
 
 select * from with_test2
 where value < all (select max(value) from with_test1 group by i);
  i  |    t    | value 
 ----+---------+-------
-  1 | text1   |     1
-  3 | text3   |     3
-  5 | text5   |     5
-  7 | text7   |     7
-  9 | text9   |     9
- 11 | text11  |    11
- 13 | text13  |    13
- 15 | text15  |    15
- 17 | text17  |    17
- 19 | text19  |    19
-  1 | text101 |     1
-  3 | text103 |     3
-  5 | text105 |     5
-  7 | text107 |     7
-  9 | text109 |     9
- 11 | text111 |    11
- 13 | text113 |    13
- 15 | text115 |    15
- 17 | text117 |    17
- 19 | text119 |    19
-  1 | text1   |     1
-  3 | text3   |     3
-  5 | text5   |     5
-  7 | text7   |     7
-  9 | text9   |     9
- 11 | text11  |    11
- 13 | text13  |    13
- 15 | text15  |    15
- 17 | text17  |    17
- 19 | text19  |    19
-  1 | text101 |     1
-  3 | text103 |     3
-  5 | text105 |     5
-  7 | text107 |     7
-  9 | text109 |     9
- 11 | text111 |    11
- 13 | text113 |    13
- 15 | text115 |    15
- 17 | text117 |    17
- 19 | text119 |    19
-  0 | text0   |     0
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
-  0 | text100 |     0
+ 19 | text19  |    19
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
-  0 | text0   |     0
+ 19 | text119 |    19
   2 | text2   |     2
+  3 | text3   |     3
   4 | text4   |     4
-  6 | text6   |     6
+  7 | text7   |     7
   8 | text8   |     8
- 10 | text10  |    10
- 12 | text12  |    12
- 14 | text14  |    14
  16 | text16  |    16
  18 | text18  |    18
-  0 | text100 |     0
+ 19 | text19  |    19
   2 | text102 |     2
+  3 | text103 |     3
   4 | text104 |     4
-  6 | text106 |     6
+  7 | text107 |     7
   8 | text108 |     8
- 10 | text110 |    10
- 12 | text112 |    12
- 14 | text114 |    14
  16 | text116 |    16
  18 | text118 |    18
+ 19 | text119 |    19
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+  0 | text0   |     0
+  1 | text1   |     1
+ 12 | text12  |    12
+ 15 | text15  |    15
+  0 | text100 |     0
+  1 | text101 |     1
+ 12 | text112 |    12
+ 15 | text115 |    15
+  5 | text5   |     5
+  6 | text6   |     6
+  9 | text9   |     9
+ 10 | text10  |    10
+ 11 | text11  |    11
+ 13 | text13  |    13
+ 14 | text14  |    14
+ 17 | text17  |    17
+  5 | text105 |     5
+  6 | text106 |     6
+  9 | text109 |     9
+ 10 | text110 |    10
+ 11 | text111 |    11
+ 13 | text113 |    13
+ 14 | text114 |    14
+ 17 | text117 |    17
+  5 | text5   |     5
+  6 | text6   |     6
+  9 | text9   |     9
+ 10 | text10  |    10
+ 11 | text11  |    11
+ 13 | text13  |    13
+ 14 | text14  |    14
+ 17 | text17  |    17
+  5 | text105 |     5
+  6 | text106 |     6
+  9 | text109 |     9
+ 10 | text110 |    10
+ 11 | text111 |    11
+ 13 | text113 |    13
+ 14 | text114 |    14
+ 17 | text117 |    17
 (80 rows)
 
 --end_equivalent
@@ -818,45 +812,45 @@ where with_test2.i = my_groupmax.i
 and value < all (select maximum from my_groupmax);
  i |    t    | value | i | maximum 
 ---+---------+-------+---+---------
- 1 | text1   |     1 | 1 |      21
- 3 | text3   |     3 | 3 |      23
- 5 | text5   |     5 | 5 |      25
- 7 | text7   |     7 | 7 |      27
- 9 | text9   |     9 | 9 |      29
- 1 | text101 |     1 | 1 |      21
- 3 | text103 |     3 | 3 |      23
- 5 | text105 |     5 | 5 |      25
- 7 | text107 |     7 | 7 |      27
- 9 | text109 |     9 | 9 |      29
- 1 | text1   |     1 | 1 |      21
- 3 | text3   |     3 | 3 |      23
- 5 | text5   |     5 | 5 |      25
- 7 | text7   |     7 | 7 |      27
- 9 | text9   |     9 | 9 |      29
- 1 | text101 |     1 | 1 |      21
- 3 | text103 |     3 | 3 |      23
- 5 | text105 |     5 | 5 |      25
- 7 | text107 |     7 | 7 |      27
- 9 | text109 |     9 | 9 |      29
  0 | text0   |     0 | 0 |      20
- 2 | text2   |     2 | 2 |      22
- 4 | text4   |     4 | 4 |      24
- 6 | text6   |     6 | 6 |      26
- 8 | text8   |     8 | 8 |      28
+ 1 | text1   |     1 | 1 |      21
  0 | text100 |     0 | 0 |      20
- 2 | text102 |     2 | 2 |      22
- 4 | text104 |     4 | 4 |      24
+ 1 | text101 |     1 | 1 |      21
+ 0 | text0   |     0 | 0 |      20
+ 1 | text1   |     1 | 1 |      21
+ 0 | text100 |     0 | 0 |      20
+ 1 | text101 |     1 | 1 |      21
+ 5 | text5   |     5 | 5 |      25
+ 6 | text6   |     6 | 6 |      26
+ 9 | text9   |     9 | 9 |      29
+ 5 | text105 |     5 | 5 |      25
  6 | text106 |     6 | 6 |      26
+ 9 | text109 |     9 | 9 |      29
+ 5 | text5   |     5 | 5 |      25
+ 6 | text6   |     6 | 6 |      26
+ 9 | text9   |     9 | 9 |      29
+ 5 | text105 |     5 | 5 |      25
+ 6 | text106 |     6 | 6 |      26
+ 9 | text109 |     9 | 9 |      29
+ 2 | text2   |     2 | 2 |      22
+ 3 | text3   |     3 | 3 |      23
+ 4 | text4   |     4 | 4 |      24
+ 7 | text7   |     7 | 7 |      27
+ 8 | text8   |     8 | 8 |      28
+ 2 | text102 |     2 | 2 |      22
+ 3 | text103 |     3 | 3 |      23
+ 4 | text104 |     4 | 4 |      24
+ 7 | text107 |     7 | 7 |      27
  8 | text108 |     8 | 8 |      28
- 0 | text0   |     0 | 0 |      20
  2 | text2   |     2 | 2 |      22
+ 3 | text3   |     3 | 3 |      23
  4 | text4   |     4 | 4 |      24
- 6 | text6   |     6 | 6 |      26
+ 7 | text7   |     7 | 7 |      27
  8 | text8   |     8 | 8 |      28
- 0 | text100 |     0 | 0 |      20
  2 | text102 |     2 | 2 |      22
+ 3 | text103 |     3 | 3 |      23
  4 | text104 |     4 | 4 |      24
- 6 | text106 |     6 | 6 |      26
+ 7 | text107 |     7 | 7 |      27
  8 | text108 |     8 | 8 |      28
 (40 rows)
 
@@ -865,46 +859,46 @@ where with_test2.i = my_groupmax.i
 and value < all (select max(value) from with_test1 group by i);
  i |    t    | value | i | maximum 
 ---+---------+-------+---+---------
- 1 | text1   |     1 | 1 |      21
- 3 | text3   |     3 | 3 |      23
  5 | text5   |     5 | 5 |      25
- 7 | text7   |     7 | 7 |      27
- 9 | text9   |     9 | 9 |      29
- 1 | text101 |     1 | 1 |      21
- 3 | text103 |     3 | 3 |      23
- 5 | text105 |     5 | 5 |      25
- 7 | text107 |     7 | 7 |      27
- 9 | text109 |     9 | 9 |      29
- 1 | text1   |     1 | 1 |      21
- 3 | text3   |     3 | 3 |      23
- 5 | text5   |     5 | 5 |      25
- 7 | text7   |     7 | 7 |      27
- 9 | text9   |     9 | 9 |      29
- 1 | text101 |     1 | 1 |      21
- 3 | text103 |     3 | 3 |      23
- 5 | text105 |     5 | 5 |      25
- 7 | text107 |     7 | 7 |      27
- 9 | text109 |     9 | 9 |      29
- 0 | text0   |     0 | 0 |      20
- 2 | text2   |     2 | 2 |      22
- 4 | text4   |     4 | 4 |      24
  6 | text6   |     6 | 6 |      26
- 8 | text8   |     8 | 8 |      28
- 0 | text100 |     0 | 0 |      20
- 2 | text102 |     2 | 2 |      22
- 4 | text104 |     4 | 4 |      24
+ 9 | text9   |     9 | 9 |      29
+ 5 | text105 |     5 | 5 |      25
  6 | text106 |     6 | 6 |      26
+ 9 | text109 |     9 | 9 |      29
+ 5 | text5   |     5 | 5 |      25
+ 6 | text6   |     6 | 6 |      26
+ 9 | text9   |     9 | 9 |      29
+ 5 | text105 |     5 | 5 |      25
+ 6 | text106 |     6 | 6 |      26
+ 9 | text109 |     9 | 9 |      29
+ 2 | text2   |     2 | 2 |      22
+ 3 | text3   |     3 | 3 |      23
+ 4 | text4   |     4 | 4 |      24
+ 7 | text7   |     7 | 7 |      27
+ 8 | text8   |     8 | 8 |      28
+ 2 | text102 |     2 | 2 |      22
+ 3 | text103 |     3 | 3 |      23
+ 4 | text104 |     4 | 4 |      24
+ 7 | text107 |     7 | 7 |      27
+ 8 | text108 |     8 | 8 |      28
+ 2 | text2   |     2 | 2 |      22
+ 3 | text3   |     3 | 3 |      23
+ 4 | text4   |     4 | 4 |      24
+ 7 | text7   |     7 | 7 |      27
+ 8 | text8   |     8 | 8 |      28
+ 2 | text102 |     2 | 2 |      22
+ 3 | text103 |     3 | 3 |      23
+ 4 | text104 |     4 | 4 |      24
+ 7 | text107 |     7 | 7 |      27
  8 | text108 |     8 | 8 |      28
  0 | text0   |     0 | 0 |      20
- 2 | text2   |     2 | 2 |      22
- 4 | text4   |     4 | 4 |      24
- 6 | text6   |     6 | 6 |      26
- 8 | text8   |     8 | 8 |      28
+ 1 | text1   |     1 | 1 |      21
  0 | text100 |     0 | 0 |      20
- 2 | text102 |     2 | 2 |      22
- 4 | text104 |     4 | 4 |      24
- 6 | text106 |     6 | 6 |      26
- 8 | text108 |     8 | 8 |      28
+ 1 | text101 |     1 | 1 |      21
+ 0 | text0   |     0 | 0 |      20
+ 1 | text1   |     1 | 1 |      21
+ 0 | text100 |     0 | 0 |      20
+ 1 | text101 |     1 | 1 |      21
 (40 rows)
 
 --end_equivalent
@@ -932,83 +926,83 @@ where value < (with my_max(maximum) as (select max(i) from with_test1)
                select * from my_max);
  i |   t    | value | maximum 
 ---+--------+-------+---------
- 1 | text1  |     1 |     299
- 3 | text3  |     3 |     299
- 5 | text5  |     5 |     299
- 7 | text7  |     7 |     299
- 1 | text11 |     1 |     299
- 3 | text13 |     3 |     299
- 5 | text15 |     5 |     299
- 7 | text17 |     7 |     299
- 1 | text1  |     1 |     299
- 3 | text3  |     3 |     299
- 5 | text5  |     5 |     299
- 7 | text7  |     7 |     299
- 1 | text11 |     1 |     299
- 3 | text13 |     3 |     299
- 5 | text15 |     5 |     299
- 7 | text17 |     7 |     299
- 0 | text0  |     0 |     299
  2 | text2  |     2 |     299
+ 3 | text3  |     3 |     299
  4 | text4  |     4 |     299
- 6 | text6  |     6 |     299
+ 7 | text7  |     7 |     299
  8 | text8  |     8 |     299
- 0 | text10 |     0 |     299
  2 | text12 |     2 |     299
+ 3 | text13 |     3 |     299
  4 | text14 |     4 |     299
- 6 | text16 |     6 |     299
+ 7 | text17 |     7 |     299
+ 8 | text18 |     8 |     299
+ 2 | text2  |     2 |     299
+ 3 | text3  |     3 |     299
+ 4 | text4  |     4 |     299
+ 7 | text7  |     7 |     299
+ 8 | text8  |     8 |     299
+ 2 | text12 |     2 |     299
+ 3 | text13 |     3 |     299
+ 4 | text14 |     4 |     299
+ 7 | text17 |     7 |     299
  8 | text18 |     8 |     299
  0 | text0  |     0 |     299
- 2 | text2  |     2 |     299
- 4 | text4  |     4 |     299
- 6 | text6  |     6 |     299
- 8 | text8  |     8 |     299
+ 1 | text1  |     1 |     299
  0 | text10 |     0 |     299
- 2 | text12 |     2 |     299
- 4 | text14 |     4 |     299
+ 1 | text11 |     1 |     299
+ 0 | text0  |     0 |     299
+ 1 | text1  |     1 |     299
+ 0 | text10 |     0 |     299
+ 1 | text11 |     1 |     299
+ 5 | text5  |     5 |     299
+ 6 | text6  |     6 |     299
+ 5 | text15 |     5 |     299
  6 | text16 |     6 |     299
- 8 | text18 |     8 |     299
+ 5 | text5  |     5 |     299
+ 6 | text6  |     6 |     299
+ 5 | text15 |     5 |     299
+ 6 | text16 |     6 |     299
 (36 rows)
 
 select * from with_test1, (select max(value) as maximum from with_test2) as my_max
 where value < (select max(i) from with_test1);
  i |   t    | value | maximum 
 ---+--------+-------+---------
- 1 | text1  |     1 |     299
- 3 | text3  |     3 |     299
  5 | text5  |     5 |     299
- 7 | text7  |     7 |     299
- 1 | text11 |     1 |     299
- 3 | text13 |     3 |     299
- 5 | text15 |     5 |     299
- 7 | text17 |     7 |     299
- 1 | text1  |     1 |     299
- 3 | text3  |     3 |     299
- 5 | text5  |     5 |     299
- 7 | text7  |     7 |     299
- 1 | text11 |     1 |     299
- 3 | text13 |     3 |     299
- 5 | text15 |     5 |     299
- 7 | text17 |     7 |     299
- 0 | text0  |     0 |     299
- 2 | text2  |     2 |     299
- 4 | text4  |     4 |     299
  6 | text6  |     6 |     299
- 8 | text8  |     8 |     299
- 0 | text10 |     0 |     299
- 2 | text12 |     2 |     299
- 4 | text14 |     4 |     299
+ 5 | text15 |     5 |     299
  6 | text16 |     6 |     299
+ 5 | text5  |     5 |     299
+ 6 | text6  |     6 |     299
+ 5 | text15 |     5 |     299
+ 6 | text16 |     6 |     299
+ 0 | text0  |     0 |     299
+ 1 | text1  |     1 |     299
+ 0 | text10 |     0 |     299
+ 1 | text11 |     1 |     299
+ 0 | text0  |     0 |     299
+ 1 | text1  |     1 |     299
+ 0 | text10 |     0 |     299
+ 1 | text11 |     1 |     299
+ 2 | text2  |     2 |     299
+ 3 | text3  |     3 |     299
+ 4 | text4  |     4 |     299
+ 7 | text7  |     7 |     299
+ 8 | text8  |     8 |     299
+ 2 | text12 |     2 |     299
+ 3 | text13 |     3 |     299
+ 4 | text14 |     4 |     299
+ 7 | text17 |     7 |     299
  8 | text18 |     8 |     299
- 0 | text0  |     0 |     299
  2 | text2  |     2 |     299
+ 3 | text3  |     3 |     299
  4 | text4  |     4 |     299
- 6 | text6  |     6 |     299
+ 7 | text7  |     7 |     299
  8 | text8  |     8 |     299
- 0 | text10 |     0 |     299
  2 | text12 |     2 |     299
+ 3 | text13 |     3 |     299
  4 | text14 |     4 |     299
- 6 | text16 |     6 |     299
+ 7 | text17 |     7 |     299
  8 | text18 |     8 |     299
 (36 rows)
 
@@ -1020,16 +1014,12 @@ select i, i || '', total
 from my_sum;
 -- CREATE TABLE AS
 drop table if exists with_test3;
-NOTICE:  table "with_test3" does not exist, skipping
 create table with_test3 as
 with my_sum(i, total) as (select i, sum(value) from with_test1 group by i)
 select *
 from my_sum;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- view
 drop view if exists my_view;
-NOTICE:  view "my_view" does not exist, skipping
 create view my_view (total) as
 with my_sum(total) as (select sum(value) from with_test1)
 select *
@@ -1143,103 +1133,41 @@ begin;
 end;
 -- Returning
 create temporary table y (i int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into y
 with t as (select i from with_test1)
 select i+20 from t returning *;
  i  
 ----
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
  24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
  27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
  29
  29
  29
@@ -1250,101 +1178,101 @@ select i+20 from t returning *;
  29
  29
  29
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
 (100 rows)
 
 select * from y;
  i  
 ----
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 20
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
- 21
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
+ 24
+ 27
  22
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
- 23
  24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 24
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 25
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
- 26
  27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 27
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
- 28
  29
  29
  29
@@ -1355,6 +1283,66 @@ select * from y;
  29
  29
  29
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 26
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 23
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 20
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 25
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 28
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
+ 21
 (100 rows)
 
 drop table y;
@@ -1400,7 +1388,6 @@ ERROR:  relation "my_group_sum" does not exist
 LINE 1: with my_sum(total) as (select sum(total) from my_group_sum),
                                                       ^
 DETAIL:  There is a WITH item named "my_group_sum", but it cannot be referenced from this part of the query.
-HINT:  Re-order the WITH items to remove forward references.
 -- two WITH clauses
 with my_sum(total) as (select sum(total) from with_test1),
 with my_group_sum(i, total) as (select i, sum(total) from with_test1 group by i)
@@ -1684,140 +1671,140 @@ select with_test2.* from with_test2
 where value < any (select total from my_group_sum where my_group_sum.i = with_test2.i);
  i |    t    | value 
 ---+---------+-------
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 3 | text3   |   103
- 5 | text5   |   105
- 7 | text7   |   107
- 9 | text9   |   109
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
  2 | text2   |   102
+ 3 | text3   |   103
  4 | text4   |   104
- 6 | text6   |   106
+ 7 | text7   |   107
  8 | text8   |   108
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 5 | text5   |   105
+ 6 | text6   |   106
+ 9 | text9   |   109
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
 (64 rows)
 
 select with_test2.* from with_test2
 where value < any (select total from (select i, sum(value) as total from with_test1 group by i) as tmp where tmp.i = with_test2.i);
  i |    t    | value 
 ---+---------+-------
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 3 | text3   |   103
- 5 | text5   |   105
- 7 | text7   |   107
- 9 | text9   |   109
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
  2 | text2   |   102
+ 3 | text3   |   103
  4 | text4   |   104
- 6 | text6   |   106
+ 7 | text7   |   107
  8 | text8   |   108
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 5 | text5   |   105
+ 6 | text6   |   106
+ 9 | text9   |   109
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
 (64 rows)
 
 --end_equivalent
@@ -1828,70 +1815,70 @@ where value < any (select total from my_group_sum where my_group_sum.i = with_te
 and with_test2.i = my_group_sum.i;
  i |    t    | value 
 ---+---------+-------
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 3 | text3   |   103
- 5 | text5   |   105
- 7 | text7   |   107
- 9 | text9   |   109
- 1 | text1   |     1
- 3 | text3   |     3
- 5 | text5   |     5
- 7 | text7   |     7
- 9 | text9   |     9
- 3 | text103 |   103
- 5 | text105 |   105
- 7 | text107 |   107
- 9 | text109 |   109
- 1 | text101 |     1
- 3 | text103 |     3
- 5 | text105 |     5
- 7 | text107 |     7
- 9 | text109 |     9
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
  2 | text2   |   102
+ 3 | text3   |   103
  4 | text4   |   104
- 6 | text6   |   106
+ 7 | text7   |   107
  8 | text8   |   108
- 0 | text0   |     0
  2 | text2   |     2
+ 3 | text3   |     3
  4 | text4   |     4
- 6 | text6   |     6
+ 7 | text7   |     7
  8 | text8   |     8
  2 | text102 |   102
+ 3 | text103 |   103
  4 | text104 |   104
- 6 | text106 |   106
+ 7 | text107 |   107
  8 | text108 |   108
- 0 | text100 |     0
  2 | text102 |     2
+ 3 | text103 |     3
  4 | text104 |     4
- 6 | text106 |     6
+ 7 | text107 |     7
  8 | text108 |     8
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 5 | text5   |   105
+ 6 | text6   |   106
+ 9 | text9   |   109
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
 (64 rows)
 
 select with_test2.* from with_test2, (select i, sum(value) from with_test1 group by i) as my_group_sum
@@ -1899,70 +1886,70 @@ where value < any (select total from (select i, sum(value) as total from with_te
 and with_test2.i = my_group_sum.i;
  i |    t    | value 
 ---+---------+-------
- 4 | text104 |   104
- 6 | text106 |     6
- 6 | text106 |     6
- 4 | text104 |   104
- 8 | text8   |   108
  0 | text0   |     0
- 4 | text4   |   104
- 4 | text104 |     4
+ 1 | text1   |     1
  0 | text100 |     0
+ 1 | text101 |     1
+ 0 | text0   |     0
+ 1 | text1   |     1
+ 0 | text100 |     0
+ 1 | text101 |     1
+ 2 | text2   |     2
+ 3 | text3   |     3
+ 4 | text4   |     4
+ 7 | text7   |     7
+ 8 | text8   |     8
+ 2 | text102 |   102
+ 3 | text103 |   103
+ 4 | text104 |   104
+ 7 | text107 |   107
+ 8 | text108 |   108
+ 2 | text102 |     2
+ 3 | text103 |     3
+ 4 | text104 |     4
+ 7 | text107 |     7
+ 8 | text108 |     8
  2 | text2   |   102
- 8 | text108 |     8
- 4 | text4   |     4
- 6 | text6   |     6
- 6 | text106 |   106
- 2 | text102 |   102
- 4 | text104 |     4
- 8 | text8   |     8
- 6 | text6   |   106
- 2 | text102 |     2
- 0 | text0   |     0
- 8 | text8   |     8
- 0 | text100 |     0
- 6 | text6   |     6
- 8 | text108 |   108
- 6 | text106 |   106
- 4 | text4   |     4
- 2 | text2   |     2
- 2 | text102 |   102
- 8 | text108 |   108
- 8 | text108 |     8
- 2 | text2   |     2
- 2 | text102 |     2
- 7 | text7   |   107
- 7 | text7   |     7
- 5 | text105 |   105
- 9 | text9   |     9
- 9 | text109 |   109
- 5 | text105 |   105
- 1 | text1   |     1
- 5 | text5   |   105
- 5 | text105 |     5
- 1 | text101 |     1
  3 | text3   |   103
- 7 | text107 |   107
- 5 | text5   |     5
- 9 | text109 |     9
- 3 | text103 |   103
- 5 | text105 |     5
- 3 | text103 |     3
- 1 | text1   |     1
- 1 | text101 |     1
- 9 | text9   |     9
- 7 | text107 |   107
- 9 | text109 |     9
- 5 | text5   |     5
+ 4 | text4   |   104
+ 7 | text7   |   107
+ 8 | text8   |   108
+ 2 | text2   |     2
  3 | text3   |     3
- 7 | text107 |     7
+ 4 | text4   |     4
  7 | text7   |     7
+ 8 | text8   |     8
+ 2 | text102 |   102
  3 | text103 |   103
- 3 | text3   |     3
- 7 | text107 |     7
- 9 | text109 |   109
+ 4 | text104 |   104
+ 7 | text107 |   107
+ 8 | text108 |   108
+ 2 | text102 |     2
  3 | text103 |     3
+ 4 | text104 |     4
+ 7 | text107 |     7
+ 8 | text108 |     8
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
+ 5 | text5   |   105
+ 6 | text6   |   106
  9 | text9   |   109
+ 5 | text5   |     5
+ 6 | text6   |     6
+ 9 | text9   |     9
+ 5 | text105 |   105
+ 6 | text106 |   106
+ 9 | text109 |   109
+ 5 | text105 |     5
+ 6 | text106 |     6
+ 9 | text109 |     9
 (64 rows)
 
 --end_equivalent
@@ -2107,22 +2094,21 @@ limit 60; --order 1,2,3
 --end_equivalent
 drop table if exists d;
 drop table if exists b;
-NOTICE:  table "b" does not exist, skipping
 create table with_b (i integer) distributed by (i);
 insert into with_b values (1), (2);
 --begin_equivalent
 with b1 as (select * from with_b) select * from (select * from b1 where b1.i =1) AS FOO, b1 FOO2;
  i | i 
 ---+---
- 1 | 1
  1 | 2
+ 1 | 1
 (2 rows)
 
 select * from (select * from (select * from with_b) as b1 where b1.i = 1) AS FOO, (select * from with_b) as foo2;
  i | i 
 ---+---
- 1 | 1
  1 | 2
+ 1 | 1
 (2 rows)
 
 --end_equivalent
@@ -2131,9 +2117,10 @@ explain (costs off) with t as (select * from with_test1) select * from t where i
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on with_test1
-         Filter: (i = 10)
-(3 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on with_test1
+               Filter: (i = 10)
+(5 rows)
 
 -- Test to validate an old bug which caused incorrect results when a subquery
 -- in the WITH clause appears under a nested-loop join in the query plan when
@@ -2152,10 +2139,10 @@ with yy as (
 select * from x, yy;
  a | m  
 ---+----
+ 2 | 20
+ 2 | 10
  1 | 10
  1 | 20
- 2 | 10
- 2 | 20
 (4 rows)
 
 -- Check that WITH query is run to completion even if outer query isn't.
@@ -2178,21 +2165,21 @@ SELECT m BETWEEN 100 AND 1500 FROM t LIMIT 1;
 SELECT * FROM y;
   m   | n 
 ------+---
-  600 |  
-  900 |  
- 1200 |  
   300 |  
- 1000 |  
   400 |  
+  900 |  
+ 1100 |  
   700 |  
   800 |  
-  100 |  
- 1300 |  
- 1400 |  
- 1500 |  
-  200 |  
   500 |  
- 1100 |  
+ 1000 |  
+ 1300 |  
+  100 |  
+ 1200 |  
+ 1500 |  
+  600 |  
+ 1400 |  
+  200 |  
 (15 rows)
 
 -- Nested RECURSIVE queries with double self-referential joins are planned by
@@ -2217,8 +2204,6 @@ ERROR:  joining nested RECURSIVE clauses is not supported
 -- See issue https://github.com/GreengageDB/greengage/issues/13299 for details.
 -- Previously the following SQL will PANIC or Assert Fail if compiled with assert.
 create table t_window_ordered_set_agg_rte(a bigint, b bigint, c bigint);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t_window_ordered_set_agg_rte select i,i,i from generate_series(1, 10)i;
 -- should error out during parse-analyze
 with recursive rcte(x,y) as
@@ -2231,7 +2216,7 @@ with recursive rcte(x,y) as
   where t.b = x
 )
 select * from rcte limit 10;
-ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:1989)
+ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2020)
 -- should error out during parse-analyze
 with recursive rcte(x,y) as
 (
@@ -2243,13 +2228,11 @@ with recursive rcte(x,y) as
   where t.b = x
 )
 select * from rcte limit 10;
-ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:1989)
+ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2020)
 -- This used to deadlock, before the IPC between ShareInputScans across
 -- slices was rewritten.
 set gp_cte_sharing=on;
 CREATE TEMP TABLE foo (i int, j int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO foo SELECT g, g FROM generate_series(1, 2) g;
 ANALYZE foo;
 WITH a1 as (select * from foo),
@@ -2283,10 +2266,12 @@ SELECT count(a1.i)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on foo
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on foo
          ->  Sequence
                ->  Shared Scan (share slice:id 1:1)
-                     ->  Seq Scan on foo foo_1
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on foo foo_1
                ->  Append
                      ->  Hash Join
                            Hash Cond: (share0_ref2.i = share1_ref2.i)
@@ -2301,8 +2286,7 @@ SELECT count(a1.i)
                                              ->  Shared Scan (share slice:id 3:0)
                                              ->  Hash
                                                    ->  Shared Scan (share slice:id 3:1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(22 rows)
+(24 rows)
 
 -- Another cross-slice ShareInputScan test. There is one producing slice,
 -- and two consumers in second slice. Make sure the Share Input Scan
@@ -2327,12 +2311,13 @@ UNION ALL
 UNION ALL
   -- Consumer, runs in same slice as the join above.
   SELECT 'c', j FROM cte;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Seq Scan on foo
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on foo
          ->  Append
                ->  GroupAggregate
                      Group Key: ('a'::text), share0_ref2.j
@@ -2350,12 +2335,11 @@ UNION ALL
                ->  Result
                      Filter: (NOT (pg_sleep('1'::double precision) IS NULL))
                      ->  Result
-                           One-Time Filter: (gp_execution_segment() = 0)
+                           One-Time Filter: (gp_execution_segment() = 2)
                            ->  Result
                ->  Result
                      ->  Shared Scan (share slice:id 1:0)
- Optimizer: Pivotal Optimizer (GPORCA)
-(26 rows)
+(27 rows)
 
 WITH cte AS (SELECT * FROM foo)
   (SELECT DISTINCT 'a' as branch, j FROM cte)
@@ -2372,16 +2356,10 @@ UNION ALL
  a      | 1
  a      | 2
  b      | 1
- sleep  | 1
  c      | 1
+ sleep  | 1
 (7 rows)
 
---start_ignore
-DROP TABLE IF EXISTS es1;
-NOTICE:  table "es1" does not exist, skipping
-DROP TABLE IF EXISTS es2;
-NOTICE:  table "es2" does not exist, skipping
---end_ignore
 CREATE TABLE es1 (i INT) DISTRIBUTED BY(i);
 CREATE TABLE es2 (i INT) DISTRIBUTED BY(i);
 SET gp_cte_sharing = ON;
@@ -2417,8 +2395,6 @@ SELECT * FROM cte UNION ALL SELECT * FROM cte;
                                        Output: es2.ctid, es2.i
          ->  Shared Scan (share slice:id 1:0)
                Output: share0_ref2.i, share0_ref2.i_1
- Optimizer: Postgres-based planner
- Settings: gp_cte_sharing = 'on'
 (20 rows)
 
 DROP TABLE es1;
@@ -2441,7 +2417,6 @@ with cte as (
                            ->  Redistribute Motion 1:3  (slice2; segments: 1)
                                  Hash Key: i.i
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (9 rows)
 
 with cte as (
@@ -2469,7 +2444,6 @@ with cte as (
                      ->  Update on with_dml
                            ->  Seq Scan on with_dml
                                  Filter: (i <= 5)
- Optimizer: Postgres-based planner
 (8 rows)
 
 with cte as (
@@ -2496,7 +2470,6 @@ with cte as (
                      ->  Delete on with_dml
                            ->  Seq Scan on with_dml
                                  Filter: (i > 0)
- Optimizer: Postgres-based planner
 (8 rows)
 
 with cte as (
@@ -2521,22 +2494,22 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_repl using (i);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Hash Join
-                     Hash Cond: (t_repl.i = share0_ref1.i)
-                     ->  Seq Scan on t_repl
-                     ->  Hash
-                           ->  Shared Scan (share slice:id 1:0)
-                                 ->  Insert on with_dml
-                                       ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                                             Hash Key: i.i
-                                             ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(13 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Hash Join
+                           Hash Cond: (t_repl.i = share0_ref1.i)
+                           ->  Seq Scan on t_repl
+                           ->  Hash
+                                 ->  Shared Scan (share slice:id 1:0)
+                                       ->  Insert on with_dml
+                                             ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                                                   Hash Key: i.i
+                                                   ->  Function Scan on generate_series i
+(14 rows)
 
 with cte as (
     insert into with_dml
@@ -2554,24 +2527,24 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_hashed on cte.i = t_hashed.i;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Hash Join
-                     Hash Cond: (t_hashed.i = share0_ref1.i)
-                     ->  Seq Scan on t_hashed
-                     ->  Hash
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: share0_ref1.i
-                                 ->  Shared Scan (share slice:id 2:0)
-                                       ->  Insert on with_dml
-                                             ->  Redistribute Motion 1:3  (slice3; segments: 1)
-                                                   Hash Key: i.i
-                                                   ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(15 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Hash Join
+                           Hash Cond: (t_hashed.i = share0_ref1.i)
+                           ->  Seq Scan on t_hashed
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: share0_ref1.i
+                                       ->  Shared Scan (share slice:id 2:0)
+                                             ->  Insert on with_dml
+                                                   ->  Redistribute Motion 1:3  (slice3; segments: 1)
+                                                         Hash Key: i.i
+                                                         ->  Function Scan on generate_series i
+(16 rows)
 
 with cte as (
     insert into with_dml
@@ -2589,23 +2562,23 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_strewn on cte.i = t_strewn.i;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Hash Join
-                     Hash Cond: (t_strewn.i = share0_ref1.i)
-                     ->  Seq Scan on t_strewn
-                     ->  Hash
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                 ->  Shared Scan (share slice:id 2:0)
-                                       ->  Insert on with_dml
-                                             ->  Redistribute Motion 1:3  (slice3; segments: 1)
-                                                   Hash Key: i.i
-                                                   ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(14 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Hash Join
+                           Hash Cond: (t_strewn.i = share0_ref1.i)
+                           ->  Seq Scan on t_strewn
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Shared Scan (share slice:id 2:0)
+                                             ->  Insert on with_dml
+                                                   ->  Redistribute Motion 1:3  (slice3; segments: 1)
+                                                         Hash Key: i.i
+                                                         ->  Function Scan on generate_series i
+(15 rows)
 
 with cte as (
     insert into with_dml
@@ -2626,23 +2599,23 @@ with cte as (
     returning i, j
 ) select * from t_hashed
 where t_hashed.i in (select i from cte);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Semi Join
-         Hash Cond: (t_hashed.i = cte.i)
-         ->  Seq Scan on t_hashed
-         ->  Hash
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: cte.i
-                     ->  Subquery Scan on cte
-                           ->  Shared Scan (share slice:id 2:0)
-                                 ->  Insert on with_dml
-                                       ->  Redistribute Motion 1:3  (slice3; segments: 1)
-                                             Hash Key: i.i
-                                             ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(14 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Semi Join
+               Hash Cond: (t_hashed.i = cte.i)
+               ->  Seq Scan on t_hashed
+               ->  Hash
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: cte.i
+                           ->  Subquery Scan on cte
+                                 ->  Shared Scan (share slice:id 2:0)
+                                       ->  Insert on with_dml
+                                             ->  Redistribute Motion 1:3  (slice3; segments: 1)
+                                                   Hash Key: i.i
+                                                   ->  Function Scan on generate_series i
+(15 rows)
 
 with cte as (
     insert into with_dml
@@ -2664,24 +2637,24 @@ with cte as (
     returning i, j
 ) select * from t_hashed
 where t_hashed.i in (select i from cte where cte.i = t_hashed.j);
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t_hashed
-         Filter: (SubPlan 1)
-         SubPlan 1
-           ->  Result
-                 Filter: (cte.i = t_hashed.j)
-                 ->  Materialize
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             ->  Subquery Scan on cte
-                                   ->  Shared Scan (share slice:id 2:0)
-                                         ->  Insert on with_dml
-                                               ->  Redistribute Motion 1:3  (slice3; segments: 1)
-                                                     Hash Key: i.i
-                                                     ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(15 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t_hashed
+               Filter: (SubPlan 1)
+               SubPlan 1
+                 ->  Result
+                       Filter: (cte.i = t_hashed.j)
+                       ->  Materialize
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                   ->  Subquery Scan on cte
+                                         ->  Shared Scan (share slice:id 2:0)
+                                               ->  Insert on with_dml
+                                                     ->  Redistribute Motion 1:3  (slice3; segments: 1)
+                                                           Hash Key: i.i
+                                                           ->  Function Scan on generate_series i
+(16 rows)
 
 with cte as (
     insert into with_dml
@@ -2715,9 +2688,9 @@ where exists (select * from cte);
                              ->  Function Scan on generate_series i
    ->  Result
          One-Time Filter: $1
-         ->  Seq Scan on t_hashed
- Optimizer: Postgres-based planner
-(12 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t_hashed
+(13 rows)
 
 with cte as (
     insert into with_dml
@@ -2727,9 +2700,9 @@ with cte as (
 where exists (select * from cte);
  i | j 
 ---+---
+ 1 | 1
  2 | 2
  3 | 3
- 1 | 1
 (3 rows)
 
 drop table t_hashed;
@@ -2747,8 +2720,9 @@ cte2 as (
 ------------------------------------------------------------------------------------------
  Recursive Union
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Seq Scan on t_repl
-               Filter: (j = 1)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t_repl
+                     Filter: (j = 1)
    ->  Hash Join
          Hash Cond: (cte.i = cte2.i)
          ->  WorkTable Scan on cte
@@ -2762,8 +2736,7 @@ cte2 as (
                                        ->  Redistribute Motion 1:3  (slice3; segments: 1)
                                              Hash Key: i.i
                                              ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(18 rows)
+(19 rows)
 
 with recursive cte as (
     select 1 as i from t_repl where t_repl.j = 1
@@ -2814,7 +2787,6 @@ with cte as (
                                                    ->  Redistribute Motion 1:3  (slice4; segments: 1)
                                                          Hash Key: i_1.i
                                                          ->  Function Scan on generate_series i_1
- Optimizer: Postgres-based planner
 (19 rows)
 
 with cte as (
@@ -2849,7 +2821,6 @@ with cte as (
                                        ->  Shared Scan (share slice:id 3:0)
                                              ->  Update on with_dml with_dml_1
                                                    ->  Seq Scan on with_dml with_dml_1
- Optimizer: Postgres-based planner
 (17 rows)
 
 with cte as (
@@ -2885,7 +2856,6 @@ with cte as (
                                              ->  Delete on with_dml with_dml_1
                                                    ->  Seq Scan on with_dml with_dml_1
                                                          Filter: (i > 0)
- Optimizer: Postgres-based planner
 (18 rows)
 
 with cte as (
@@ -2924,7 +2894,6 @@ select count(*) from cte2 a join cte2 b on a.i=b.i;
                                                          ->  Redistribute Motion 1:3  (slice4; segments: 1)
                                                                Hash Key: i.i
                                                                ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (20 rows)
 
 with cte as (
@@ -3011,7 +2980,6 @@ with cte as (
  Redistribute Motion 1:3  (slice1; segments: 1)
    ->  Subquery Scan on t
          ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3025,7 +2993,6 @@ with cte as
  Redistribute Motion 1:3  (slice1; segments: 1)
    ->  Subquery Scan on t
          ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3039,7 +3006,6 @@ with cte as
  Redistribute Motion 1:3  (slice1; segments: 1)
    ->  Subquery Scan on t
          ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3056,7 +3022,6 @@ create table t_new as
  Redistribute Motion 1:3  (slice1; segments: 1)
    Hash Key: i.i
    ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3073,7 +3038,6 @@ create table t_new as
  Redistribute Motion 1:3  (slice1; segments: 1)
    Hash Key: i.i
    ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off)
@@ -3090,7 +3054,6 @@ create table t_new as
  Redistribute Motion 1:3  (slice1; segments: 1)
    Hash Key: i.i
    ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (4 rows)
 
 -- Test if second writer slice is in the InitPlan
@@ -3115,16 +3078,11 @@ cte2 as
                        ->  Shared Scan (share slice:id 3:0)
                              ->  Insert on with_dml
                                    ->  Result
- Optimizer: Postgres-based planner
 (10 rows)
 
 drop table with_dml;
 -- Test various SELECT statements from CTE with
 -- modifying DML operations over replicated tables
---start_ignore
-drop table if exists with_dml_dr;
-NOTICE:  table "with_dml_dr" does not exist, skipping
---end_ignore
 create table with_dml_dr(i int, j int) distributed replicated;
 -- Test plain SELECT from CTE with modifying DML queries on replicated table.
 -- Explicit Gather Motion should present at the top of the plan.
@@ -3142,7 +3100,6 @@ with cte as (
                ->  Shared Scan (share slice:id 1:0)
                      ->  Insert on with_dml_dr
                            ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (7 rows)
 
 with cte as (
@@ -3170,7 +3127,6 @@ with cte as (
                      ->  Update on with_dml_dr
                            ->  Seq Scan on with_dml_dr
                                  Filter: (i <= 5)
- Optimizer: Postgres-based planner
 (8 rows)
 
 with cte as (
@@ -3197,7 +3153,6 @@ with cte as (
                      ->  Delete on with_dml_dr
                            ->  Seq Scan on with_dml_dr
                                  Filter: (i > 0)
- Optimizer: Postgres-based planner
 (8 rows)
 
 with cte as (
@@ -3226,7 +3181,6 @@ with cte as (
          ->  Shared Scan (share slice:id 1:0)
                ->  Insert on with_dml_dr
                      ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (8 rows)
 
 with cte as (
@@ -3247,10 +3201,6 @@ with cte as (
 -- over replicated table and other tables. Ensure that CdbLocusType_Replicated
 -- is compatible with other type of locuses during joins.
 -- Test join CdbLocusType_Replicated with CdbLocusType_SegmentGeneral.
---start_ignore
-drop table if exists t_repl;
-NOTICE:  table "t_repl" does not exist, skipping
---end_ignore
 create table t_repl (i int, j int) distributed replicated;
 insert into t_repl values (1, 1), (2, 2), (3, 3);
 explain (costs off)
@@ -3259,19 +3209,19 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_repl using (i);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Aggregate
    ->  Explicit Gather Motion 3:1  (slice1; segments: 3)
-         ->  Hash Join
-               Hash Cond: (t_repl.i = share0_ref1.i)
-               ->  Seq Scan on t_repl
-               ->  Hash
-                     ->  Shared Scan (share slice:id 1:0)
-                           ->  Insert on with_dml_dr
-                                 ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(10 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Join
+                     Hash Cond: (t_repl.i = share0_ref1.i)
+                     ->  Seq Scan on t_repl
+                     ->  Hash
+                           ->  Shared Scan (share slice:id 1:0)
+                                 ->  Insert on with_dml_dr
+                                       ->  Function Scan on generate_series i
+(11 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3285,10 +3235,6 @@ with cte as (
 
 -- Test join CdbLocusType_Replicated with CdbLocusType_SegmentGeneral
 -- in case when relations are propagated on different number of segments.
---start_ignore
-drop table if exists with_dml_dr_seg2;
-NOTICE:  table "with_dml_dr_seg2" does not exist, skipping
---end_ignore
 select gp_debug_set_create_table_default_numsegments(2);
  gp_debug_set_create_table_default_numsegments 
 -----------------------------------------------
@@ -3310,19 +3256,19 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_repl using (i);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Aggregate
    ->  Explicit Gather Motion 2:1  (slice1; segments: 2)
-         ->  Hash Join
-               Hash Cond: (t_repl.i = share0_ref1.i)
-               ->  Seq Scan on t_repl
-               ->  Hash
-                     ->  Shared Scan (share slice:id 1:0)
-                           ->  Insert on with_dml_dr_seg2
-                                 ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(10 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Join
+                     Hash Cond: (t_repl.i = share0_ref1.i)
+                     ->  Seq Scan on t_repl
+                     ->  Hash
+                           ->  Shared Scan (share slice:id 1:0)
+                                 ->  Insert on with_dml_dr_seg2
+                                       ->  Function Scan on generate_series i
+(11 rows)
 
 with cte as (
     insert into with_dml_dr_seg2
@@ -3346,16 +3292,16 @@ with cte as (
 ------------------------------------------------------------------------
  Aggregate
    ->  Hash Join
-         Hash Cond: (with_dml_dr_seg2.i = share0_ref1.i)
+         Hash Cond: (vector_region.c1 = share0_ref1.i)
          ->  Gather Motion 1:1  (slice1; segments: 1)
-               ->  Seq Scan on with_dml_dr_seg2
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on with_dml_dr_seg2
          ->  Hash
                ->  Explicit Gather Motion 3:1  (slice2; segments: 3)
                      ->  Shared Scan (share slice:id 2:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3388,7 +3334,6 @@ with cte as (
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (10 rows)
 
 with cte as (
@@ -3420,7 +3365,6 @@ with cte as (
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
 (10 rows)
 
 with cte as (
@@ -3452,7 +3396,6 @@ select count(*) from cte join
                            ->  Function Scan on generate_series i
                ->  Hash
                      ->  Function Scan on generate_series a
- Optimizer: Postgres-based planner
 (10 rows)
 
 with cte as (
@@ -3468,12 +3411,6 @@ select count(*) from cte join
 
 -- Test join CdbLocusType_Replicated with CdbLocusType_Hashed
 -- and CdbLocusType_Strewn.
---start_ignore
-drop table if exists t_hashed;
-NOTICE:  table "t_hashed" does not exist, skipping
-drop table if exists t_strewn;
-NOTICE:  table "t_strewn" does not exist, skipping
---end_ignore
 create table t_hashed (i int, j int) distributed by (i);
 create table t_strewn (i int, j int) distributed randomly;
 insert into t_hashed select i, i * 2 from generate_series(1, 10) i;
@@ -3484,20 +3421,20 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_hashed on cte.i = t_hashed.i;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Hash Join
-                     Hash Cond: (t_hashed.i = share0_ref1.i)
-                     ->  Seq Scan on t_hashed
-                     ->  Hash
-                           ->  Shared Scan (share slice:id 1:0)
-                                 ->  Insert on with_dml_dr
-                                       ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Hash Join
+                           Hash Cond: (t_hashed.i = share0_ref1.i)
+                           ->  Seq Scan on t_hashed
+                           ->  Hash
+                                 ->  Shared Scan (share slice:id 1:0)
+                                       ->  Insert on with_dml_dr
+                                             ->  Function Scan on generate_series i
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3519,16 +3456,16 @@ with cte as (
 ------------------------------------------------------------------------
  Aggregate
    ->  Hash Right Join
-         Hash Cond: (t_hashed.i = share0_ref1.i)
+         Hash Cond: (vector_region.c1 = share0_ref1.i)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on t_hashed
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_hashed
          ->  Hash
                ->  Explicit Gather Motion 3:1  (slice2; segments: 3)
                      ->  Shared Scan (share slice:id 2:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3546,20 +3483,20 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i
 ) select count(*) from cte join t_strewn on cte.i = t_strewn.i;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Hash Join
-                     Hash Cond: (t_strewn.i = share0_ref1.i)
-                     ->  Seq Scan on t_strewn
-                     ->  Hash
-                           ->  Shared Scan (share slice:id 1:0)
-                                 ->  Insert on with_dml_dr
-                                       ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Hash Join
+                           Hash Cond: (t_strewn.i = share0_ref1.i)
+                           ->  Seq Scan on t_strewn
+                           ->  Hash
+                                 ->  Shared Scan (share slice:id 1:0)
+                                       ->  Insert on with_dml_dr
+                                             ->  Function Scan on generate_series i
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3581,16 +3518,16 @@ with cte as (
 ------------------------------------------------------------------------
  Aggregate
    ->  Hash Right Join
-         Hash Cond: (t_strewn.i = share0_ref1.i)
+         Hash Cond: (vector_region.c1 = share0_ref1.i)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on t_strewn
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_strewn
          ->  Hash
                ->  Explicit Gather Motion 3:1  (slice2; segments: 3)
                      ->  Shared Scan (share slice:id 2:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3633,16 +3570,16 @@ with cte as (
 ------------------------------------------------------------------------
  Aggregate
    ->  Hash Join
-         Hash Cond: (t_hashed_seg2.i = share0_ref1.i)
+         Hash Cond: (vector_region.c1 = share0_ref1.i)
          ->  Gather Motion 2:1  (slice1; segments: 2)
-               ->  Seq Scan on t_hashed_seg2
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_hashed_seg2
          ->  Hash
                ->  Explicit Gather Motion 3:1  (slice2; segments: 3)
                      ->  Shared Scan (share slice:id 2:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3664,16 +3601,16 @@ with cte as (
 ------------------------------------------------------------------------
  Aggregate
    ->  Hash Join
-         Hash Cond: (t_strewn_seg2.i = share0_ref1.i)
+         Hash Cond: (vector_region.c1 = share0_ref1.i)
          ->  Gather Motion 2:1  (slice1; segments: 2)
-               ->  Seq Scan on t_strewn_seg2
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_strewn_seg2
          ->  Hash
                ->  Explicit Gather Motion 3:1  (slice2; segments: 3)
                      ->  Shared Scan (share slice:id 2:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3707,7 +3644,6 @@ with cte as (
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Insert on with_dml_dr
                                  ->  Function Scan on generate_series i_1
- Optimizer: Postgres-based planner
 (10 rows)
 
 with cte as (
@@ -3723,10 +3659,6 @@ with cte as (
 reset gp_cte_sharing;
 -- Test prohibition of volatile functions applied to the
 -- locus Replicated. The appropriate error should be thrown.
---start_ignore
-drop table if exists t_repl;
-NOTICE:  table "t_repl" does not exist, skipping
---end_ignore
 create table t_repl (i int, j int) distributed replicated;
 -- Prohibit volatile qualifications.
 explain (costs off, verbose)
@@ -3735,7 +3667,7 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i, j
 ) select * from cte where cte.j > random();
-ERROR:  could not devise a plan (cdbpath.c:2725)
+ERROR:  could not devise a plan (cdbpath.c:2782)
 -- Prohibit volatile returning list
 explain (costs off, verbose)
 with cte as (
@@ -3743,7 +3675,7 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i, j * random()
 ) select * from cte;
-ERROR:  could not devise a plan (createplan.c:2949)
+ERROR:  could not devise a plan (createplan.c:2979)
 -- Prohibit volatile targetlist.
 explain (costs off, verbose)
 with cte as (
@@ -3751,7 +3683,7 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i, j
 ) select i, j * random() from cte;
-ERROR:  could not build Motion path (cdbpath.c:637)
+ERROR:  could not build Motion path (cdbpath.c:680)
 -- Prohibit volatile having qualifications.
 explain (costs off, verbose)
 with cte as (
@@ -3759,7 +3691,7 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i, j
 ) select i, sum(j) from cte group by i having sum(j) > random();
-ERROR:  could not devise a plan (createplan.c:2279)
+ERROR:  could not devise a plan (createplan.c:2289)
 -- Prohibit volatile join qualifications.
 explain (costs off, verbose)
 with cte as (
@@ -3767,18 +3699,12 @@ with cte as (
     select i, i * 100 from generate_series(1,5) i
     returning i, j
 ) select * from cte join t_repl on cte.i = t_repl.j * random();
-ERROR:  could not devise a plan (cdbpath.c:2725)
+ERROR:  could not devise a plan (cdbpath.c:2782)
 drop table t_repl;
 -- Test that node with locus Replicated is not boradcasted inside
 -- a correlated/uncorrlated SubPlan. In case of different number of
 -- segments between replicated node inside the SubPlan and main plan
 -- the proper error should be thrown.
---start_ignore
-drop table if exists t1;
-NOTICE:  table "t1" does not exist, skipping
-drop table if exists with_dml_dr_seg2;
-NOTICE:  table "with_dml_dr_seg2" does not exist, skipping
---end_ignore
 create table t1 (i int, j int) distributed by (i);
 select gp_debug_set_create_table_default_numsegments(2);
  gp_debug_set_create_table_default_numsegments 
@@ -3803,22 +3729,22 @@ with cte as (
 ) select * from t1
 where t1.i in (select i from cte)
 order by 1;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: t1.i
+   Merge Key: vector_region.c1
    ->  Sort
-         Sort Key: t1.i
-         ->  Hash Semi Join
-               Hash Cond: (t1.i = cte.i)
-               ->  Seq Scan on t1
-               ->  Hash
-                     ->  Subquery Scan on cte
-                           ->  Shared Scan (share slice:id 1:0)
-                                 ->  Insert on with_dml_dr
-                                       ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(13 rows)
+         Sort Key: vector_region.c1
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Semi Join
+                     Hash Cond: (t1.i = cte.i)
+                     ->  Seq Scan on t1
+                     ->  Hash
+                           ->  Subquery Scan on cte
+                                 ->  Shared Scan (share slice:id 1:0)
+                                       ->  Insert on with_dml_dr
+                                             ->  Function Scan on generate_series i
+(14 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3845,24 +3771,24 @@ with cte as (
 ) select * from t1
 where t1.i in (select i from cte where cte.i = t1.j)
 order by 1;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: t1.i
-   ->  Sort
-         Sort Key: t1.i
-         ->  Seq Scan on t1
-               Filter: (SubPlan 1)
-               SubPlan 1
-                 ->  Result
-                       Filter: (cte.i = t1.j)
-                       ->  Materialize
-                             ->  Subquery Scan on cte
-                                   ->  Shared Scan (share slice:id 1:0)
-                                         ->  Insert on with_dml_dr
-                                               ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(15 rows)
+   Merge Key: vector_region.i
+   ->  Custom Scan (VectorRegion)
+         ->  Sort
+               Sort Key: t1.i
+               ->  Seq Scan on t1
+                     Filter: (SubPlan 1)
+                     SubPlan 1
+                       ->  Result
+                             Filter: (cte.i = t1.j)
+                             ->  Materialize
+                                   ->  Subquery Scan on cte
+                                         ->  Shared Scan (share slice:id 1:0)
+                                               ->  Insert on with_dml_dr
+                                                     ->  Function Scan on generate_series i
+(16 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -3894,19 +3820,19 @@ order by 1;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Sort
-   Sort Key: t1.i
+   Sort Key: vector_region.c1
    ->  Hash Semi Join
-         Hash Cond: (t1.i = cte.i)
+         Hash Cond: (vector_region.c1 = cte.i)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on t1
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t1
          ->  Hash
                ->  Explicit Gather Motion 2:1  (slice2; segments: 2)
                      ->  Subquery Scan on cte
                            ->  Shared Scan (share slice:id 2:0)
                                  ->  Insert on with_dml_dr_seg2
                                        ->  Function Scan on generate_series i
- Optimizer: Postgres-based planner
-(13 rows)
+(14 rows)
 
 with cte as (
     insert into with_dml_dr_seg2
@@ -3935,7 +3861,7 @@ with cte as (
 ) select * from t1
 where t1.i in (select i from cte where cte.i = t1.j)
 order by 1;
-ERROR:  could not parallelize SubPlan (cdbllize.c:598)
+ERROR:  could not parallelize SubPlan (cdbllize.c:992)
 with cte as (
     insert into with_dml_dr_seg2
     select i, i * 100 from generate_series(1,6) i
@@ -3943,15 +3869,9 @@ with cte as (
 ) select * from t1
 where t1.i in (select i from cte where cte.i = t1.j)
 order by 1;
-ERROR:  could not parallelize SubPlan (cdbllize.c:598)
+ERROR:  could not parallelize SubPlan (cdbllize.c:992)
 drop table t1;
 -- Test UNION ALL command when combining SegmentGeneral locus and Replicated.
---start_ignore
-drop table if exists t_repl;
-NOTICE:  table "t_repl" does not exist, skipping
-drop table if exists t_repl_seg2;
-NOTICE:  table "t_repl_seg2" does not exist, skipping
---end_ignore
 create table t_repl (i int, j int) distributed replicated;
 select gp_debug_set_create_table_default_numsegments(2);
  gp_debug_set_create_table_default_numsegments 
@@ -3985,9 +3905,9 @@ order by 1;
                ->  Shared Scan (share slice:id 1:0)
                      ->  Insert on with_dml_dr
                            ->  Result
-               ->  Seq Scan on t_repl
- Optimizer: Postgres-based planner
-(10 rows)
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_repl
+(11 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -4021,9 +3941,9 @@ order by 1;
                      ->  Insert on with_dml_dr
                            ->  Result
                ->  Broadcast Motion 1:3  (slice2; segments: 1)
-                     ->  Seq Scan on t_repl_seg2
- Optimizer: Postgres-based planner
-(11 rows)
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on t_repl_seg2
+(12 rows)
 
 with cte as (
     insert into with_dml_dr
@@ -4055,9 +3975,9 @@ order by 1;
                ->  Shared Scan (share slice:id 1:0)
                      ->  Insert on with_dml_dr_seg2
                            ->  Result
-               ->  Seq Scan on t_repl
- Optimizer: Postgres-based planner
-(10 rows)
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on t_repl
+(11 rows)
 
 with cte as (
     insert into with_dml_dr_seg2

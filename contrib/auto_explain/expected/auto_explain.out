@@ -33,13 +33,13 @@ SET auto_explain.log_verbose = FALSE;
 LOG:  statement: SET auto_explain.log_verbose = FALSE;
 SELECT relname FROM pg_class WHERE relname='pg_class';
 LOG:  statement: SELECT relname FROM pg_class WHERE relname='pg_class';
-LOG:  duration: 0.173 ms  plan:
+LOG:  duration: 0.018 ms  plan:
 Query Text: SELECT relname FROM pg_class WHERE relname='pg_class';
 Index Only Scan using pg_class_relname_nsp_index on pg_class  (cost=0.15..4.17 rows=1 width=64) (actual rows=1 loops=1)
   Index Cond: (relname = 'pg_class'::name)
   Heap Fetches: 1
 Optimizer: Postgres-based planner
-  (slice0)    Executor memory: 105K bytes.
+  (slice0)    Executor memory: 106K bytes.
 Memory used:  128000kB
  relname  
 ----------
@@ -48,20 +48,21 @@ Memory used:  128000kB
 
 SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
 LOG:  statement: SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
-LOG:  duration: 165.358 ms  plan:
+LOG:  duration: 67.759 ms  plan:
 Query Text: SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
-Finalize Aggregate  (cost=35148.64..35148.65 rows=1 width=8) (actual rows=1 loops=1)
-  ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=35148.61..35148.64 rows=1 width=8) (actual rows=3 loops=1)
-        ->  Partial Aggregate  (cost=35148.61..35148.62 rows=1 width=8) (actual rows=1 loops=1)
-              ->  Nested Loop  (cost=0.00..32643.60 rows=334001 width=0) (actual rows=340340 loops=1)
-                    ->  Seq Scan on t1  (cost=0.00..13.01 rows=334 width=0) (actual rows=340 loops=1)
-                    ->  Materialize  (cost=0.00..68.06 rows=1001 width=0) (actual rows=1001 loops=340)
-                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..53.05 rows=1001 width=0) (actual rows=1001 loops=1)
-                                ->  Seq Scan on t2  (cost=0.00..13.01 rows=334 width=0) (actual rows=340 loops=1)
+Finalize Aggregate  (cost=10079.74..10079.75 rows=1 width=8) (actual rows=1 loops=1)
+  ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=10079.68..10079.73 rows=3 width=8) (actual rows=3 loops=1)
+        ->  Partial Aggregate  (cost=10079.68..10079.69 rows=1 width=8) (actual rows=1 loops=1)
+              ->  Custom Scan (VectorRegion)  (cost=0.00..9244.68 rows=334000 width=0) (actual rows=340340 loops=1)
+                    ->  Nested Loop  (cost=0.00..9244.68 rows=334000 width=0) (actual rows=340340 loops=1)
+                          ->  Seq Scan on t1  (cost=0.00..4.34 rows=334 width=0) (never executed)
+                          ->  Materialize  (cost=0.00..22.69 rows=1001 width=0) (actual rows=1001 loops=340)
+                                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..17.68 rows=1001 width=0) (actual rows=1001 loops=1)
+                                      ->  Seq Scan on t2  (cost=0.00..4.34 rows=334 width=0) (actual rows=340 loops=1)
 Optimizer: Postgres-based planner
-  (slice0)    Executor memory: 131K bytes.
-  (slice1)    Executor memory: 152K bytes avg x 3 workers, 152K bytes max (seg0).
-  (slice2)    Executor memory: 42K bytes avg x 3 workers, 42K bytes max (seg0).
+  (slice0)    Executor memory: 65K bytes.
+  (slice1)    Executor memory: 92K bytes avg x 3 workers, 92K bytes max (seg0).  Work_mem: 56K bytes max.
+  (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
 Memory used:  128000kB
   count  
 ---------
@@ -85,26 +86,27 @@ LOG:  statement: SELECT relname FROM pg_class WHERE relname='pg_class';
 -- this select should also dump plan, since it takes too much time to run
 SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
 LOG:  statement: SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
-LOG:  duration: 208.523 ms  plan:
+LOG:  duration: 74.963 ms  plan:
 Query Text: SELECT count(*) FROM auto_explain_test.t1, auto_explain_test.t2;
-Finalize Aggregate  (cost=35148.64..35148.65 rows=1 width=8) (actual rows=1 loops=1)
+Finalize Aggregate  (cost=10079.74..10079.75 rows=1 width=8) (actual rows=1 loops=1)
   Output: count(*)
-  ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=35148.61..35148.64 rows=1 width=8) (actual rows=3 loops=1)
+  ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=10079.68..10079.73 rows=3 width=8) (actual rows=3 loops=1)
         Output: (PARTIAL count(*))
-        ->  Partial Aggregate  (cost=35148.61..35148.62 rows=1 width=8) (actual rows=1 loops=1)
+        ->  Partial Aggregate  (cost=10079.68..10079.69 rows=1 width=8) (actual rows=1 loops=1)
               Output: PARTIAL count(*)
-              ->  Nested Loop  (cost=0.00..32643.60 rows=334001 width=0) (actual rows=340340 loops=1)
-                    ->  Seq Scan on auto_explain_test.t1  (cost=0.00..13.01 rows=334 width=0) (actual rows=340 loops=1)
-                          Output: t1.a
-                    ->  Materialize  (cost=0.00..68.06 rows=1001 width=0) (actual rows=1001 loops=340)
-                          work_mem: 142kB  Segments: 3  Max: 48kB (segment 0)  Workfile: (0 spilling)
-                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..53.05 rows=1001 width=0) (actual rows=1001 loops=1)
-                                ->  Seq Scan on auto_explain_test.t2  (cost=0.00..13.01 rows=334 width=0) (actual rows=340 loops=1)
+              ->  Custom Scan (VectorRegion)  (cost=0.00..9244.68 rows=334000 width=0) (actual rows=340340 loops=1)
+                    ->  Nested Loop  (cost=0.00..9244.68 rows=334000 width=0) (actual rows=340340 loops=1)
+                          ->  Seq Scan on auto_explain_test.t1  (cost=0.00..4.34 rows=334 width=0) (never executed)
+                                Output: t1.a
+                          ->  Materialize  (cost=0.00..22.69 rows=1001 width=0) (actual rows=1001 loops=340)
+                                work_mem: 166kB  Segments: 3  Max: 56kB (segment 0)  Workfile: (0 spilling)
+                                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..17.68 rows=1001 width=0) (actual rows=1001 loops=1)
+                                      ->  Seq Scan on auto_explain_test.t2  (cost=0.00..4.34 rows=334 width=0) (actual rows=340 loops=1)
 Optimizer: Postgres-based planner
 Settings: enable_nestloop = 'on', optimizer = 'off'
-  (slice0)    Executor memory: 131K bytes.
-  (slice1)    Executor memory: 152K bytes avg x 3 workers, 152K bytes max (seg0).
-  (slice2)    Executor memory: 42K bytes avg x 3 workers, 42K bytes max (seg0).
+  (slice0)    Executor memory: 65K bytes.
+  (slice1)    Executor memory: 92K bytes avg x 3 workers, 92K bytes max (seg0).  Work_mem: 56K bytes max.
+  (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
 Memory used:  128000kB
   count  
 ---------

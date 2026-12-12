@@ -29,9 +29,9 @@ select 1 union select distinct null::integer;
 select 1 a, NULL b, NULL c UNION SELECT 2, 3, NULL UNION SELECT 3, NULL, 4;
  a | b | c 
 ---+---+---
- 1 |   |  
- 2 | 3 |  
  3 |   | 4
+ 2 | 3 |  
+ 1 |   |  
 (3 rows)
 
 select ARRAY[1, 2, 3] union select distinct null::integer[];
@@ -48,8 +48,8 @@ LINE 1: select 1 intersect (select 1, 2 union all select 3, 4);
 select 1 a, row_number() over (partition by 'a') union all (select 1 a , 2 b);
  a | row_number 
 ---+------------
- 1 |          2
  1 |          1
+ 1 |          2
 (2 rows)
 
 -- This should preserve domain types
@@ -151,9 +151,9 @@ select * from ((select 1, 'A' from (select distinct 'B') as foo) union (select 1
 select 1 union (select distinct null::integer union select '10');
  ?column? 
 ----------
-        1
        10
          
+        1
 (3 rows)
 
 select 1 union (select 2 from (select distinct null::integer union select 1) as x);
@@ -166,8 +166,8 @@ select 1 union (select 2 from (select distinct null::integer union select 1) as 
 select 1 union (select distinct 10 from (select 1, 3.0 union select distinct 2, null::integer) as foo);
  ?column? 
 ----------
-        1
        10
+        1
 (2 rows)
 
 select 1 union (select distinct '10' from (select 1, 3.0 union select distinct 2, null::integer) as foo);
@@ -230,25 +230,26 @@ union
 (SELECT 'test2' as branch, id FROM test2);
  branch | id 
 --------+----
- test1  |  1
  test2  |  2
+ test1  |  1
 (2 rows)
 
 explain (SELECT 'test1' as branch, id FROM test1 LIMIT 1)
 union
 (SELECT 'test2' as branch, id FROM test2);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
- HashAggregate  (cost=2.08..2.10 rows=2 width=36)
-   Group Key: ('test1'::text), test1.id
-   ->  Append  (cost=2.05..2.07 rows=2 width=36)
-         ->  Limit  (cost=1.01..2.04 rows=1 width=36)
-               ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.01..2.04 rows=1 width=36)
-                     ->  Limit  (cost=1.01..2.02 rows=1 width=36)
-                           ->  Seq Scan on test1  (cost=0.00..1.01 rows=1 width=36)
-         ->  Foreign Scan on test2  (cost=0.00..0.00 rows=1 width=36)
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
+ HashAggregate  (cost=0.07..0.09 rows=2 width=36)
+   Group Key: ('test1'::text), vector_region.id
+   ->  Append  (cost=0.03..0.06 rows=2 width=36)
+         ->  Limit  (cost=0.00..0.02 rows=1 width=36)
+               ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..0.05 rows=3 width=36)
+                     ->  Limit  (cost=0.00..0.01 rows=1 width=36)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=36)
+                                 ->  Seq Scan on test1  (cost=0.00..355.00 rows=32100 width=36)
+         ->  Foreign Scan on test2  (cost=0.00..0.01 rows=1 width=36)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 --
 -- Test pulling up distribution key expression, when the different branches
@@ -295,12 +296,13 @@ select localoid::regclass, policytype, numsegments
 explain select * from rep2 union all select * from rep3;
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1922.00..1922.00 rows=172200 width=8)
-   ->  Append  (cost=0.00..1922.00 rows=172200 width=8)
-         ->  Seq Scan on rep2  (cost=0.00..961.00 rows=86100 width=8)
-         ->  Seq Scan on rep3  (cost=0.00..961.00 rows=86100 width=8)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=2783.00..2783.00 rows=172200 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..2783.00 rows=172200 width=8)
+         ->  Append  (cost=0.00..2783.00 rows=172200 width=8)
+               ->  Seq Scan on rep2  (cost=0.00..961.00 rows=86100 width=8)
+               ->  Seq Scan on rep3  (cost=0.00..961.00 rows=86100 width=8)
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 select * from rep2 union all select * from rep3;
  c1 | c2 
@@ -331,6 +333,7 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INSERT INTO T_random SELECT i, i%5 from generate_series(1,30) i;
 --start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 --end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -1994,9 +1997,9 @@ insert into t2_ncols values (4, 44, 'four','2004-04-04');
 select b from t1_ncols union all select a from t2_ncols;
  b  
 ----
-  4
-  2
  11
+  2
+  4
 (3 rows)
 
 select a+100, b, d from t1_ncols union select b, a+200, d from t2_ncols order by 1;
@@ -2011,16 +2014,16 @@ select c, a from v1_ncols;
   c   | a 
 ------+---
  one  | 1
- four | 4
  two  | 2
+ four | 4
 (3 rows)
 
 with cte1(aa, b, c, d) as (select a*100, b, c, d from t1_ncols union select * from t2_ncols)
 select x.aa/100 aaa, x.c, y.c from cte1 x join cte1 y on x.aa=y.aa;
  aaa |  c   |  c   
 -----+------+------
-   0 | two  | two
    0 | four | four
+   0 | two  | two
    1 | one  | one
 (3 rows)
 
@@ -2067,44 +2070,53 @@ analyze union_schema.t1;
 analyze union_schema.t2;
 explain select * from union_schema.t1 join union_schema.t2
     on union_schema.t1.a = union_schema.t2.b;
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.23..3.00 rows=10 width=16)
-   ->  Hash Join  (cost=1.23..2.80 rows=10 width=16)
-         Hash Cond: (t2.b = t1.a)
-         ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=8)
-               Hash Key: t2.b
-               ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=8)
-         ->  Hash  (cost=1.10..1.10 rows=10 width=8)
-               ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=1.23..2.80 rows=10 width=16)
+         ->  Hash Join  (cost=1.23..2.80 rows=10 width=16)
+               Hash Cond: (vector_region.c2 = vector_region_1.c1)
+               ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=8)
+                     Hash Key: vector_region.c2
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=8)
+                           ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=8)
+               ->  Hash  (cost=1.10..1.10 rows=10 width=8)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=8)
+                           ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=8)
  Optimizer: Postgres query optimizer
-(9 rows)
+(12 rows)
 
 explain select union_schema.t1.a, union_schema.t2.b
   from union_schema.t1 join union_schema.t2
     on union_schema.t1.a = union_schema.t2.b
   union all
   select * from union_schema.t3;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.23..1472.30 rows=86130 width=8)
-   ->  Append  (cost=1.23..323.90 rows=28710 width=8)
-         ->  Hash Join  (cost=1.23..2.80 rows=10 width=8)
-               Hash Cond: (t2.b = t1.a)
-               ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=4)
-                     Hash Key: t2.b
-                     Hash Module: 1
-                     ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=4)
-               ->  Hash  (cost=1.10..1.10 rows=10 width=4)
-                     ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=4)
-         ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.23..1615.85 rows=86130 width=8)
+   ->  Append  (cost=1.23..467.45 rows=28710 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1.23..2.80 rows=10 width=8)
+               ->  Hash Join  (cost=1.23..2.80 rows=10 width=8)
+                     Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                     ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.40 rows=20 width=4)
+                           Hash Key: vector_region.c1
+                           Hash Module: 1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=4)
+                                 ->  Seq Scan on t2  (cost=0.00..1.10 rows=10 width=4)
+                     ->  Hash  (cost=1.10..1.10 rows=10 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=4)
+                                 ->  Seq Scan on t1  (cost=0.00..1.10 rows=10 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
  Optimizer: Postgres query optimizer
-(12 rows)
+(16 rows)
 
 select * from union_schema.t1 join union_schema.t2
   on union_schema.t1.a = union_schema.t2.b;
  a  | b  | a  | b  
 ----+----+----+----
+  1 |  1 |  1 |  1
+  5 |  5 |  5 |  5
   2 |  2 |  2 |  2
   3 |  3 |  3 |  3
   4 |  4 |  4 |  4
@@ -2113,8 +2125,6 @@ select * from union_schema.t1 join union_schema.t2
   8 |  8 |  8 |  8
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
-  1 |  1 |  1 |  1
-  5 |  5 |  5 |  5
 (10 rows)
 
 select union_schema.t1.a, union_schema.t2.b
@@ -2143,39 +2153,44 @@ analyze union_schema.t1;
 analyze union_schema.t2;
 explain select * from union_schema.t1 join union_schema.t2
     on union_schema.t1.a = union_schema.t2.b;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.32..2.90 rows=10 width=16)
-   ->  Hash Join  (cost=1.32..2.70 rows=10 width=16)
-         Hash Cond: (t1.a = t2.b)
-         ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=8)
-         ->  Hash  (cost=1.20..1.20 rows=10 width=8)
-               ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=8)
-                     Hash Key: t2.b
-                     ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=1.32..2.70 rows=10 width=16)
+         ->  Hash Join  (cost=1.32..2.70 rows=10 width=16)
+               Hash Cond: (t1.a = vector_region.c2)
+               ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=8)
+               ->  Hash  (cost=1.20..1.20 rows=10 width=8)
+                     ->  Redistribute Motion 2:1  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=8)
+                           Hash Key: vector_region.c2
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=5 width=8)
+                                 ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=8)
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 explain select union_schema.t1.a, union_schema.t2.b
     from union_schema.t1 join union_schema.t2
 	  on union_schema.t1.a = union_schema.t2.b
   union all
   select * from union_schema.t3;
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.32..1472.20 rows=86130 width=8)
-   ->  Append  (cost=1.32..323.80 rows=28710 width=8)
-         ->  Hash Join  (cost=1.32..2.70 rows=10 width=8)
-               Hash Cond: (t1.a = t2.b)
-               ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=4)
-               ->  Hash  (cost=1.20..1.20 rows=10 width=4)
-                     ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=4)
-                           Hash Key: t2.b
-                           Hash Module: 1
-                           ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=4)
-         ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.32..1615.75 rows=86130 width=8)
+   ->  Append  (cost=1.32..467.35 rows=28710 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=1.32..2.70 rows=10 width=8)
+               ->  Hash Join  (cost=1.32..2.70 rows=10 width=8)
+                     Hash Cond: (t1.a = vector_region.c1)
+                     ->  Seq Scan on t1  (cost=0.00..1.20 rows=20 width=4)
+                     ->  Hash  (cost=1.20..1.20 rows=10 width=4)
+                           ->  Redistribute Motion 2:3  (slice2; segments: 2)  (cost=0.00..1.20 rows=10 width=4)
+                                 Hash Key: vector_region.c1
+                                 Hash Module: 1
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=5 width=4)
+                                       ->  Seq Scan on t2  (cost=0.00..1.05 rows=5 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=8)
  Optimizer: Postgres query optimizer
-(12 rows)
+(15 rows)
 
 select * from union_schema.t1 join union_schema.t2
   on union_schema.t1.a = union_schema.t2.b;
@@ -2230,16 +2245,18 @@ analyze rep;
 -- random motion (non-phyiscal) on a replicated table, 
 -- than a broadcast motion on a distributed table.
 explain select a from rep union all select a from dist;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..20.98 rows=1030 width=4)
    ->  Append  (cost=0.00..7.25 rows=343 width=4)
          ->  Result  (cost=0.00..1.20 rows=10 width=4)
                One-Time Filter: (gp_execution_segment() = 0)
-               ->  Seq Scan on rep  (cost=0.00..1.10 rows=10 width=4)
-         ->  Seq Scan on dist  (cost=0.00..4.33 rows=333 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.10 rows=10 width=4)
+                     ->  Seq Scan on rep  (cost=0.00..1.10 rows=10 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=4)
+               ->  Seq Scan on dist  (cost=0.00..4.33 rows=333 width=4)
  Optimizer: Postgres-based planner
-(7 rows)
+(9 rows)
 
 -- Universal ∪ Random
 create table rand (a int) distributed randomly;
@@ -2256,9 +2273,10 @@ explain select i from generate_series(1,1000) i union all select a from rand;
          ->  Result  (cost=0.00..20.00 rows=1000 width=4)
                One-Time Filter: (gp_execution_segment() = 0)
                ->  Function Scan on generate_series i  (cost=0.00..10.00 rows=1000 width=4)
-         ->  Seq Scan on rand  (cost=0.00..37.33 rows=3333 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..37.33 rows=3333 width=4)
+               ->  Seq Scan on rand  (cost=0.00..37.33 rows=3333 width=4)
  Optimizer: Postgres-based planner
-(7 rows)
+(8 rows)
 
 -------------------------------------------------------------------------------
 --Test case to check parallel union all with 'json' type 1st column in project list
@@ -2272,16 +2290,17 @@ insert into my_table (json_data) values ('{"name": "Name2", "age": 20}');
 insert into my_table (json_data) values ('{"name": "Name3", "age": 30}');
 insert into my_table (json_data) values ('{"name": "Name4", "age": 40}');
 explain select json_data from my_table  where json_data->>'age' = '30' union all select json_data from my_table where json_data->>'age' = '40' ;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..565.82 rows=99 width=32)
-   ->  Append  (cost=0.00..564.50 rows=33 width=32)
-         ->  Seq Scan on my_table  (cost=0.00..282.00 rows=17 width=32)
-               Filter: ((json_data ->> 'age'::text) = '30'::text)
-         ->  Seq Scan on my_table my_table_1  (cost=0.00..282.00 rows=17 width=32)
-               Filter: ((json_data ->> 'age'::text) = '40'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..564.50 rows=33 width=32)
+         ->  Append  (cost=0.00..564.50 rows=33 width=32)
+               ->  Seq Scan on my_table  (cost=0.00..282.00 rows=17 width=32)
+                     Filter: ((json_data ->> 'age'::text) = '30'::text)
+               ->  Seq Scan on my_table my_table_1  (cost=0.00..282.00 rows=17 width=32)
+                     Filter: ((json_data ->> 'age'::text) = '40'::text)
  Optimizer: Postgres-based planner
-(7 rows)
+(8 rows)
 
 select json_data from my_table  where json_data->>'age' = '30' union all select json_data from my_table where json_data->>'age' = '40' ;
           json_data           
@@ -2291,16 +2310,17 @@ select json_data from my_table  where json_data->>'age' = '30' union all select 
 (2 rows)
 
 explain select json_data,id from my_table  where json_data->>'age' = '30' union all select json_data,id from my_table where json_data->>'age' = '40' ;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..565.82 rows=99 width=36)
-   ->  Append  (cost=0.00..564.50 rows=33 width=36)
-         ->  Seq Scan on my_table  (cost=0.00..282.00 rows=17 width=36)
-               Filter: ((json_data ->> 'age'::text) = '30'::text)
-         ->  Seq Scan on my_table my_table_1  (cost=0.00..282.00 rows=17 width=36)
-               Filter: ((json_data ->> 'age'::text) = '40'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..564.50 rows=33 width=36)
+         ->  Append  (cost=0.00..564.50 rows=33 width=36)
+               ->  Seq Scan on my_table  (cost=0.00..282.00 rows=17 width=36)
+                     Filter: ((json_data ->> 'age'::text) = '30'::text)
+               ->  Seq Scan on my_table my_table_1  (cost=0.00..282.00 rows=17 width=36)
+                     Filter: ((json_data ->> 'age'::text) = '40'::text)
  Optimizer: Postgres-based planner
-(7 rows)
+(8 rows)
 
 select json_data,id from my_table  where json_data->>'age' = '30' union all select json_data,id from my_table where json_data->>'age' = '40' ;
           json_data           | id 

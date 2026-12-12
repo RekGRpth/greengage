@@ -30,8 +30,8 @@ CREATE FOREIGN TABLE text_csv_all (
 ) SERVER file_server
 OPTIONS (format 'csv', filename '@abs_srcdir@/data/text<SEGID>.csv', mpp_execute 'all segments');
 EXPLAIN (COSTS OFF) SELECT * FROM text_csv_all ORDER BY word1;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: word1
    ->  Sort
@@ -64,8 +64,8 @@ OPTIONS (format 'csv', filename '@abs_srcdir@/data/text.csv', mpp_execute 'coord
 -- Test append works both ways and generates valid plans. Should be able to execute
 -- coordinator fdw on coordinator under redistribute
 explain (costs off) select word1 from text_csv_coordinator union all select word1 from text_csv_all;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Append
    ->  Foreign Scan on text_csv_coordinator
          Foreign File: @abs_srcdir@/data/text.csv
@@ -83,14 +83,14 @@ select word1 from text_csv_coordinator union all select word1 from text_csv_all;
  NULL
  NULL
  ABC
- AAA
  BBB
  FOO
+ AAA
 (8 rows)
 
 explain (costs off) select word1 from text_csv_all union all select word1 from text_csv_coordinator;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
          ->  Foreign Scan on text_csv_all
@@ -104,13 +104,13 @@ explain (costs off) select word1 from text_csv_all union all select word1 from t
 select word1 from text_csv_all union all select word1 from text_csv_coordinator;
  word1 
 -------
- AAA
- BBB
  FOO
+ BBB
  AAA
  XYZ
  NULL
  NULL
+ AAA
  ABC
 (8 rows)
 
@@ -121,19 +121,21 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 insert into bar values ('AAA'),('XYZ'),('hji');
 analyze bar;
 explain (costs off) select word1 from text_csv_coordinator ft1, bar where ft1.word1 = bar.a;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (word1 = bar.a)
-         ->  Redistribute Motion 1:3  (slice2)
-               Hash Key: word1
-               ->  Foreign Scan on text_csv_coordinator ft1
-                     Foreign File: @abs_srcdir@/data/text.csv
-         ->  Hash
-               ->  Seq Scan on bar
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (word1 = vector_region.a)
+               ->  Redistribute Motion 1:3  (slice2)
+                     Hash Key: word1
+                     ->  Foreign Scan on text_csv_coordinator ft1
+                           Foreign File: @abs_srcdir@/data/text.csv
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on bar
  Optimizer: GPORCA
-(10 rows)
+(12 rows)
 
 select word1 from text_csv_coordinator ft1, bar where ft1.word1 = bar.a;
  word1 
@@ -166,7 +168,7 @@ explain (costs off) select * from part4 p join flt f on p.b = f.a where p.b > 5;
 ----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (p.b = f.a)
+         Hash Cond: (p.b = vector_region.a)
          ->  Result
                Filter: (p.b > 5)
                ->  Append
@@ -179,10 +181,11 @@ explain (costs off) select * from part4 p join flt f on p.b = f.a where p.b > 5;
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on flt f
-                                 Filter: (a > 5)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on flt f
+                                       Filter: (a > 5)
  Optimizer: GPORCA
-(18 rows)
+(19 rows)
 
 -- cleanup
 drop table part4 cascade;

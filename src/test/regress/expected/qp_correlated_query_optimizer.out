@@ -83,9 +83,9 @@ commit;
 select a, x from qp_csq_t1, qp_csq_t2 where qp_csq_t1.a in (select x);
  a | x 
 ---+---
+ 5 | 5
  1 | 1
  3 | 3
- 5 | 5
  7 | 7
 (4 rows)
 
@@ -176,25 +176,26 @@ select A.i, B.i, C.j from A, B, C where A.j in (select C.j from C where C.j = A.
 -- Test for sublink pull-up based on both left-hand and right-hand input
 explain (costs off)
 select * from A where exists (select * from B where A.i in (select C.i from C where C.i = B.i));
-                       QUERY PLAN                        
----------------------------------------------------------
+                                    QUERY PLAN                                     
+-----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.i = c.i)
-         ->  Seq Scan on a
-         ->  Hash
-               ->  GroupAggregate
-                     Group Key: c.i
-                     ->  Sort
-                           Sort Key: c.i
-                           ->  Hash Join
-                                 Hash Cond: (c.i = b.i)
-                                 ->  Seq Scan on c
-                                 ->  Hash
-                                       ->  Seq Scan on b
-                                             Filter: (NOT (i IS NULL))
- Optimizer: Pivotal Optimizer (GPORCA) version 2.70.0
-(16 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.i = vector_region.i)
+               ->  Seq Scan on a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  GroupAggregate
+                                 Group Key: c.i
+                                 ->  Sort
+                                       Sort Key: c.i
+                                       ->  Hash Join
+                                             Hash Cond: (c.i = b.i)
+                                             ->  Seq Scan on c
+                                             ->  Hash
+                                                   ->  Seq Scan on b
+                                                         Filter: (NOT (i IS NULL))
+(18 rows)
 
 select * from A where exists (select * from B where A.i in (select C.i from C where C.i = B.i));
  i | j 
@@ -206,43 +207,45 @@ select * from A where exists (select * from B where A.i in (select C.i from C wh
 -- Test for ALL_SUBLINK pull-up based on both left-hand and right-hand input
 explain (costs off)
 select * from A,B where exists (select * from C where B.i not in (select C.i from C where C.i != 10));
-                                                                                                                                                                             QUERY PLAN                                                                                                                                                                              
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
          ->  Broadcast Motion 3:3  (slice4; segments: 3)
-               ->  Seq Scan on a
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on a
          ->  Materialize
                ->  Result
                      Filter: ((SubPlan 1) > '0'::bigint)
-                     ->  Seq Scan on b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on b
                      SubPlan 1
                        ->  Aggregate
                              ->  Nested Loop
                                    Join Filter: true
                                    ->  Result
-                                         Filter: ((CASE WHEN (sum((CASE WHEN (b.i = c_1.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (c_1.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (b.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (b.i = c_1.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+                                         Filter: ((CASE WHEN (sum((CASE WHEN (vector_region_1.i = vector_region_2.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (vector_region_2.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (vector_region_1.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (vector_region_1.i = vector_region_2.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
                                          ->  Aggregate
                                                ->  Result
                                                      ->  Materialize
                                                            ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                                 ->  Seq Scan on c c_1
-                                                                       Filter: (i <> 10)
+                                                                 ->  Custom Scan (VectorRegion)
+                                                                       ->  Seq Scan on c c_1
+                                                                             Filter: (i <> 10)
                                    ->  Materialize
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                                ->  Seq Scan on c
- Optimizer: Pivotal Optimizer (GPORCA)
-(25 rows)
+(28 rows)
 
 select * from A,B where exists (select * from C where B.i not in (select C.i from C where C.i != 10));
  i  | j  | i  | j 
 ----+----+----+---
- 78 | -1 | 88 | 1
-  1 |  1 | 88 | 1
  19 |  5 | 88 | 1
  99 | 62 | 88 | 1
   1 |  1 | 88 | 1
+  1 |  1 | 88 | 1
+ 78 | -1 | 88 | 1
 (5 rows)
 
 -- -- -- --
@@ -396,44 +399,48 @@ select A.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i i
 
 -- MPP-14222
 explain select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i not in (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
-                                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                                 
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1390613111661.99 rows=10 width=12)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1390613111661.99 rows=10 width=12)
-         Merge Key: a.i, b_1.i, c_1.j
-         ->  Limit  (cost=0.00..1390613111661.99 rows=4 width=12)
-               ->  Sort  (cost=0.00..1390613111661.99 rows=90 width=12)
-                     Sort Key: a.i, b_1.i, c_1.j
-                     ->  Nested Loop  (cost=0.00..1390613111661.95 rows=90 width=12)
+                                                                                                                                                                                                                           QUERY PLAN                                                                                                                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1390613111666.50 rows=10 width=12)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1390613111666.50 rows=10 width=12)
+         Merge Key: vector_region_2.i, vector_region.i, vector_region_1.j
+         ->  Limit  (cost=0.00..1390613111666.50 rows=4 width=12)
+               ->  Sort  (cost=0.00..1390613111666.50 rows=90 width=12)
+                     Sort Key: vector_region_2.i, vector_region.i, vector_region_1.j
+                     ->  Nested Loop  (cost=0.00..1390613111666.46 rows=90 width=12)
                            Join Filter: true
                            ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
                                  Join Filter: true
                                  ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                       ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
-                                 ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
                            ->  Materialize  (cost=0.00..1356696152.56 rows=5 width=4)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1356696152.56 rows=5 width=4)
-                                       ->  Seq Scan on a  (cost=0.00..1356696152.56 rows=2 width=4)
-                                             Filter: (j = (SubPlan 2))
-                                             SubPlan 2
-                                               ->  Result  (cost=0.00..1324036.59 rows=1 width=4)
-                                                     Filter: (c.j = a.j)
-                                                     ->  Materialize  (cost=0.00..1324036.58 rows=9 width=4)
-                                                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324036.58 rows=9 width=4)
-                                                                 ->  Seq Scan on c  (cost=0.00..1324036.58 rows=3 width=4)
-                                                                       Filter: (SubPlan 1)
-                                                                       SubPlan 1
-                                                                         ->  Result  (cost=0.00..431.00 rows=1 width=1)
-                                                                               Filter: ((CASE WHEN (sum((CASE WHEN (c.i = b.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (b.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c.i = b.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
-                                                                               ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
-                                                                                     ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                                                                                           Filter: (c.i = b.i)
-                                                                                           ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                                                                                 ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                                                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                                                                                             Filter: (i <> 10)
- Optimizer: Pivotal Optimizer (GPORCA)
-(35 rows)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1356696152.56 rows=2 width=4)
+                                             ->  Seq Scan on a  (cost=0.00..1356696152.56 rows=2 width=4)
+                                                   Filter: (j = (SubPlan 2))
+                                                   SubPlan 2
+                                                     ->  Result  (cost=0.00..1324036.59 rows=1 width=4)
+                                                           Filter: (vector_region_4.j = a.j)
+                                                           ->  Materialize  (cost=0.00..1324036.58 rows=9 width=4)
+                                                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324036.58 rows=9 width=4)
+                                                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                             ->  Seq Scan on c  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                                   Filter: (SubPlan 1)
+                                                                                   SubPlan 1
+                                                                                     ->  Result  (cost=0.00..431.00 rows=1 width=1)
+                                                                                           Filter: ((CASE WHEN (sum((CASE WHEN (c.i = vector_region_3.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (vector_region_3.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c.i = vector_region_3.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+                                                                                           ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
+                                                                                                 ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                                                                                       Filter: (c.i = vector_region_3.i)
+                                                                                                       ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                             ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                         ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                               Filter: (i <> 10)
+(40 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i not in (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
  i | i  | j  
@@ -451,44 +458,46 @@ select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j
 (10 rows)
 
 explain select A.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i not in (select B.i from B where C.i = B.i and B.i !=10)) order by A.j limit 10;
-                                                                                                                                                                                                   QUERY PLAN                                                                                                                                                                                                    
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1390613110663.90 rows=10 width=4)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1390613110663.90 rows=10 width=4)
-         Merge Key: a.j
-         ->  Limit  (cost=0.00..1390613110663.90 rows=4 width=4)
-               ->  Sort  (cost=0.00..1390613110663.90 rows=90 width=4)
-                     Sort Key: a.j
-                     ->  Nested Loop  (cost=0.00..1390613110663.88 rows=90 width=4)
+                                                                                                                                                                                                                           QUERY PLAN                                                                                                                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1390613110668.40 rows=10 width=4)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1390613110668.40 rows=10 width=4)
+         Merge Key: vector_region.j
+         ->  Limit  (cost=0.00..1390613110668.40 rows=4 width=4)
+               ->  Sort  (cost=0.00..1390613110668.40 rows=90 width=4)
+                     Sort Key: vector_region.j
+                     ->  Nested Loop  (cost=0.00..1390613110668.39 rows=90 width=4)
                            Join Filter: true
-                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1356696152.54 rows=5 width=4)
-                                 ->  Seq Scan on a  (cost=0.00..1356696152.54 rows=2 width=4)
-                                       Filter: (j = (SubPlan 2))
-                                       SubPlan 2
-                                         ->  Result  (cost=0.00..1324036.59 rows=1 width=4)
-                                               Filter: (c_1.j = a.j)
-                                               ->  Materialize  (cost=0.00..1324036.58 rows=9 width=4)
-                                                     ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1324036.58 rows=9 width=4)
-                                                           ->  Seq Scan on c c_1  (cost=0.00..1324036.58 rows=3 width=4)
-                                                                 Filter: (SubPlan 1)
-                                                                 SubPlan 1
-                                                                   ->  Result  (cost=0.00..431.00 rows=1 width=1)
-                                                                         Filter: ((CASE WHEN (sum((CASE WHEN (c_1.i = b_1.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (b_1.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c_1.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c_1.i = b_1.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
-                                                                         ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
-                                                                               ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                                                                                     Filter: (c_1.i = b_1.i)
-                                                                                     ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                                                                           ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                                                                 ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
-                                                                                                       Filter: (i <> 10)
+                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1356696152.55 rows=5 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1356696152.55 rows=2 width=4)
+                                       ->  Seq Scan on a  (cost=0.00..1356696152.55 rows=2 width=4)
+                                             Filter: (j = (SubPlan 2))
+                                             SubPlan 2
+                                               ->  Result  (cost=0.00..1324036.59 rows=1 width=4)
+                                                     Filter: (vector_region_2.j = a.j)
+                                                     ->  Materialize  (cost=0.00..1324036.58 rows=9 width=4)
+                                                           ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1324036.58 rows=9 width=4)
+                                                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                       ->  Seq Scan on c c_1  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                             Filter: (SubPlan 1)
+                                                                             SubPlan 1
+                                                                               ->  Result  (cost=0.00..431.00 rows=1 width=1)
+                                                                                     Filter: ((CASE WHEN (sum((CASE WHEN (c_1.i = vector_region_1.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (vector_region_1.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c_1.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c_1.i = vector_region_1.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+                                                                                     ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
+                                                                                           ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                                                                                 Filter: (c_1.i = vector_region_1.i)
+                                                                                                 ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                       ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                   ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                         Filter: (i <> 10)
                            ->  Materialize  (cost=0.00..1324032.34 rows=18 width=1)
                                  ->  Nested Loop  (cost=0.00..1324032.34 rows=18 width=1)
                                        Join Filter: true
                                        ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=6 width=1)
                                              ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=1)
                                        ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(35 rows)
+(38 rows)
 
 select A.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i not in (select B.i from B where C.i = B.i and B.i !=10)) order by A.j limit 10;
  j  
@@ -506,29 +515,31 @@ select A.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i n
 (10 rows)
 
 explain select A.i from A where A.j = (select C.j from C where C.j = A.j and C.i = any (select B.i from B where C.i = B.i and B.i !=10));
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1765380.20 rows=5 width=4)
-   ->  Seq Scan on a  (cost=0.00..1765380.20 rows=2 width=4)
-         Filter: (j = (SubPlan 1))
-         SubPlan 1
-           ->  Result  (cost=0.00..862.00 rows=1 width=4)
-                 Filter: (c.j = a.j)
-                 ->  Materialize  (cost=0.00..862.00 rows=6 width=4)
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..862.00 rows=6 width=4)
-                             ->  Hash Join  (cost=0.00..862.00 rows=2 width=4)
-                                   Hash Cond: ((c.i = b.i) AND (c.i = b.i))
-                                   ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
-                                         Filter: (i <> 10)
-                                   ->  Hash  (cost=431.00..431.00 rows=2 width=4)
-                                         ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
-                                               Group Key: b.i
-                                               ->  Sort  (cost=0.00..431.00 rows=2 width=4)
-                                                     Sort Key: b.i
-                                                     ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                                           Filter: (i <> 10)
- Optimizer: GPORCA
-(20 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1765380.20 rows=2 width=4)
+         ->  Seq Scan on a  (cost=0.00..1765380.20 rows=2 width=4)
+               Filter: (j = (SubPlan 1))
+               SubPlan 1
+                 ->  Result  (cost=0.00..862.00 rows=1 width=4)
+                       Filter: (vector_region_2.j = a.j)
+                       ->  Materialize  (cost=0.00..862.00 rows=6 width=4)
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..862.00 rows=6 width=4)
+                                   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=2 width=4)
+                                         ->  Hash Join  (cost=0.00..862.00 rows=2 width=4)
+                                               Hash Cond: ((c.i = vector_region_1.i) AND (c.i = vector_region_1.i))
+                                               ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
+                                                     Filter: (i <> 10)
+                                               ->  Hash  (cost=431.00..431.00 rows=2 width=4)
+                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                           ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
+                                                                 Group Key: b.i
+                                                                 ->  Sort  (cost=0.00..431.00 rows=2 width=4)
+                                                                       Sort Key: b.i
+                                                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                                                             Filter: (i <> 10)
+(23 rows)
 
 select A.i from A where A.j = (select C.j from C where C.j = A.j and C.i = any (select B.i from B where C.i = B.i and B.i !=10));
  i  
@@ -545,10 +556,10 @@ select A.i from A where A.j = (select C.j from C where C.j = A.j and C.i = any (
 select a, x from qp_csq_t1, qp_csq_t2 where qp_csq_t1.a = any (select x);
  a | x 
 ---+---
- 1 | 1
  3 | 3
- 5 | 5
  7 | 7
+ 5 | 5
+ 1 | 1
 (4 rows)
 
 select a, x from qp_csq_t1, qp_csq_t2 where qp_csq_t1.a = any (select x) order by a, x;
@@ -630,43 +641,47 @@ select * from A,B where A.j = any (select C.j from C where C.j = A.j and B.i = a
 (4 rows)
 
 explain select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i = any (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
-                                                                  QUERY PLAN                                                                   
------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                           QUERY PLAN                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit  (cost=0.00..3164000763.96 rows=10 width=12)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..3164000763.96 rows=10 width=12)
-         Merge Key: a.i, b_1.i, c_1.j
+         Merge Key: vector_region_2.i, vector_region.i, vector_region_1.j
          ->  Limit  (cost=0.00..3164000763.95 rows=4 width=12)
                ->  Sort  (cost=0.00..3164000763.95 rows=90 width=12)
-                     Sort Key: a.i, b_1.i, c_1.j
+                     Sort Key: vector_region_2.i, vector_region.i, vector_region_1.j
                      ->  Nested Loop  (cost=0.00..3164000763.91 rows=90 width=12)
                            Join Filter: true
                            ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
                                  Join Filter: true
                                  ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                       ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
-                                 ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
                            ->  Materialize  (cost=0.00..1765380.20 rows=5 width=4)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1765380.20 rows=5 width=4)
-                                       ->  Seq Scan on a  (cost=0.00..1765380.20 rows=2 width=4)
-                                             Filter: (j = (SubPlan 1))
-                                             SubPlan 1
-                                               ->  Result  (cost=0.00..862.00 rows=1 width=4)
-                                                     Filter: (c.j = a.j)
-                                                     ->  Materialize  (cost=0.00..862.00 rows=6 width=4)
-                                                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..862.00 rows=6 width=4)
-                                                                 ->  Hash Join  (cost=0.00..862.00 rows=2 width=4)
-                                                                       Hash Cond: ((c.i = b.i) AND (c.i = b.i))
-                                                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
-                                                                             Filter: (i <> 10)
-                                                                       ->  Hash  (cost=431.00..431.00 rows=2 width=4)
-                                                                             ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
-                                                                                   Group Key: b.i
-                                                                                   ->  Sort  (cost=0.00..431.00 rows=2 width=4)
-                                                                                         Sort Key: b.i
-                                                                                         ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                                                                               Filter: (i <> 10)
- Optimizer: GPORCA
-(34 rows)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1765380.20 rows=2 width=4)
+                                             ->  Seq Scan on a  (cost=0.00..1765380.20 rows=2 width=4)
+                                                   Filter: (j = (SubPlan 1))
+                                                   SubPlan 1
+                                                     ->  Result  (cost=0.00..862.00 rows=1 width=4)
+                                                           Filter: (vector_region_4.j = a.j)
+                                                           ->  Materialize  (cost=0.00..862.00 rows=6 width=4)
+                                                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..862.00 rows=6 width=4)
+                                                                       ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=2 width=4)
+                                                                             ->  Hash Join  (cost=0.00..862.00 rows=2 width=4)
+                                                                                   Hash Cond: ((c.i = vector_region_3.i) AND (c.i = vector_region_3.i))
+                                                                                   ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
+                                                                                         Filter: (i <> 10)
+                                                                                   ->  Hash  (cost=431.00..431.00 rows=2 width=4)
+                                                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                                               ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                     Group Key: b.i
+                                                                                                     ->  Sort  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                           Sort Key: b.i
+                                                                                                           ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                 Filter: (i <> 10)
+(39 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j and C.i = any (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
  i  | i  |  j  
@@ -684,43 +699,48 @@ select A.i, B.i, C.j from A, B, C where A.j = (select C.j from C where C.j = A.j
 (10 rows)
 
 explain select A.i, B.i, C.j from A, B, C where A.j = any ( select C.j from C where not exists(select C.i from C,A where C.i = A.i and C.i =10)) order by A.i, B.i, C.j limit 10;
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1358457987.42 rows=4 width=12)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1358457987.42 rows=10 width=12)
-         Merge Key: a.i, b.i, c.j
-         ->  Limit  (cost=0.00..1358457987.42 rows=4 width=12)
-               ->  Sort  (cost=0.00..1358457987.42 rows=90 width=12)
-                     Sort Key: a.i, b.i, c.j
-                     ->  Hash Semi Join  (cost=0.00..1358457987.38 rows=90 width=12)
-                           Hash Cond: a.j = c_2.j
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1358457987.48 rows=10 width=12)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1358457987.48 rows=10 width=12)
+         Merge Key: vector_region_1.i, vector_region_1.i_1, vector_region_2.j
+         ->  Limit  (cost=0.00..1358457987.48 rows=4 width=12)
+               ->  Sort  (cost=0.00..1358457987.48 rows=90 width=12)
+                     Sort Key: vector_region_1.i, vector_region_1.i_1, vector_region_2.j
+                     ->  Hash Semi Join  (cost=0.00..1358457987.44 rows=90 width=12)
+                           Hash Cond: (vector_region_1.j = vector_region_5.j)
                            ->  Nested Loop  (cost=0.00..1356692610.50 rows=90 width=16)
                                  Join Filter: true
-                                 ->  Nested Loop  (cost=0.00..1324033.12 rows=10 width=12)
-                                       Join Filter: true
-                                       ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-                                       ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                   ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1324033.12 rows=10 width=12)
+                                       ->  Nested Loop  (cost=0.00..1324033.12 rows=10 width=12)
+                                             Join Filter: true
+                                             ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+                                             ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                               ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
                                  ->  Materialize  (cost=0.00..431.00 rows=9 width=4)
                                        ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=9 width=4)
-                                             ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
-                           ->  Hash  (cost=1765376.85..1765376.85 rows=9 width=4)
-                                 ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1765376.85 rows=9 width=4)
-                                       ->  Nested Loop Anti Join  (cost=0.00..1765376.85 rows=3 width=4)
-                                             Join Filter: true
-                                             ->  Seq Scan on c c_2  (cost=0.00..431.00 rows=3 width=4)
-                                             ->  Materialize  (cost=0.00..862.00 rows=2 width=1)
-                                                   ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..862.00 rows=2 width=1)
-                                                         ->  Hash Join  (cost=0.00..862.00 rows=1 width=1)
-                                                               Hash Cond: c_1.i = a_1.i
-                                                               ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=1 width=4)
-                                                                     Filter: i = 10 AND i = 10
-                                                               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                                                                     ->  Seq Scan on a a_1  (cost=0.00..431.00 rows=1 width=4)
-                                                                           Filter: i = 10 AND i = 10
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(34 rows)
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                                   ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+                           ->  Hash  (cost=1765376.92..1765376.92 rows=9 width=4)
+                                 ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1765376.92 rows=9 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1765376.92 rows=3 width=4)
+                                             ->  Nested Loop Anti Join  (cost=0.00..1765376.92 rows=3 width=4)
+                                                   Join Filter: true
+                                                   ->  Seq Scan on c c_2  (cost=0.00..431.00 rows=3 width=4)
+                                                   ->  Materialize  (cost=0.00..862.00 rows=1 width=1)
+                                                         ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..862.00 rows=1 width=1)
+                                                               ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=1)
+                                                                     ->  Hash Join  (cost=0.00..862.00 rows=1 width=1)
+                                                                           Hash Cond: (c_1.i = vector_region_3.i)
+                                                                           ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=1 width=4)
+                                                                                 Filter: ((i = 10) AND (i = 10))
+                                                                           ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                                                                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                                                                       ->  Seq Scan on a a_1  (cost=0.00..431.00 rows=1 width=4)
+                                                                                             Filter: ((i = 10) AND (i = 10))
+(40 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = any ( select C.j from C where not exists(select C.i from C,A where C.i = A.i and C.i =10)) order by A.i, B.i, C.j limit 10;
  i | i  | j  
@@ -742,27 +762,29 @@ explain select A.i, B.i, C.j from A, B, C where A.j = any (select C.j from C whe
 ---------------------------------------------------------------------------------------------------------------------
  Limit  (cost=0.00..1356692053.43 rows=10 width=12)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1356692053.43 rows=10 width=12)
-         Merge Key: a.i, b.i, c.j
+         Merge Key: vector_region.i, vector_region_1.i, vector_region_2.j
          ->  Limit  (cost=0.00..1356692053.43 rows=4 width=12)
                ->  Sort  (cost=0.00..1356692053.43 rows=18 width=12)
-                     Sort Key: a.i, b.i, c.j
+                     Sort Key: vector_region.i, vector_region_1.i, vector_region_2.j
                      ->  Nested Loop  (cost=0.00..1356692053.42 rows=18 width=12)
                            Join Filter: true
                            ->  Nested Loop  (cost=0.00..1324032.58 rows=2 width=8)
                                  Join Filter: true
                                  ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                                       ->  Hash Semi Join  (cost=0.00..431.00 rows=1 width=4)
-                                             Hash Cond: (a.j = (NULL::integer))
-                                             ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-                                             ->  Hash  (cost=0.00..0.00 rows=0 width=4)
-                                                   ->  Result  (cost=0.00..0.00 rows=0 width=4)
-                                                         One-Time Filter: false
-                                 ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                             ->  Hash Semi Join  (cost=0.00..431.00 rows=1 width=4)
+                                                   Hash Cond: (a.j = (NULL::integer))
+                                                   ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+                                                   ->  Hash  (cost=0.00..0.00 rows=0 width=4)
+                                                         ->  Result  (cost=0.00..0.00 rows=0 width=4)
+                                                               One-Time Filter: false
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
                            ->  Materialize  (cost=0.00..431.00 rows=9 width=4)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=9 width=4)
-                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(22 rows)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                             ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+(25 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = any (select C.j from C where C.j = A.j and not exists (select sum(B.i) from B where C.i = B.i and C.i !=10)) order by A.i, B.i, C.j limit 10;
  i | i | j 
@@ -826,49 +848,54 @@ select * from A,B where exists (select * from C where C.j = A.j and B.i = all (s
 (4 rows)
 
 explain select A.i, B.i, C.j from A, B, C where A.j = (select sum(C.j) from C where C.j = A.j and C.i = all (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
-                                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                                 
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..2712506248.09 rows=10 width=12)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2712506248.09 rows=10 width=12)
-         Merge Key: a.i, b_1.i, c_1.j
-         ->  Limit  (cost=0.00..2712506248.09 rows=4 width=12)
-               ->  Sort  (cost=0.00..2712506248.09 rows=90 width=12)
-                     Sort Key: a.i, b_1.i, c_1.j
-                     ->  Nested Loop  (cost=0.00..2712506248.05 rows=90 width=12)
+                                                                                                                                                                                                                           QUERY PLAN                                                                                                                                                                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..2712506248.36 rows=10 width=12)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2712506248.36 rows=10 width=12)
+         Merge Key: vector_region_4.i, vector_region.i, vector_region_1.j
+         ->  Limit  (cost=0.00..2712506248.35 rows=4 width=12)
+               ->  Sort  (cost=0.00..2712506248.35 rows=90 width=12)
+                     Sort Key: vector_region_4.i, vector_region.i, vector_region_1.j
+                     ->  Nested Loop  (cost=0.00..2712506248.31 rows=90 width=12)
                            Join Filter: true
                            ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
                                  Join Filter: true
                                  ->  Broadcast Motion 3:3  (slice6; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                       ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
-                                 ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Seq Scan on b b_1  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
                            ->  Materialize  (cost=0.00..1324467.58 rows=5 width=4)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1324467.58 rows=5 width=4)
                                        ->  Hash Join  (cost=0.00..1324467.58 rows=2 width=4)
-                                             Hash Cond: (((sum(c.j)) = (a.j)::bigint) AND (c.j = a.j))
-                                             ->  GroupAggregate  (cost=0.00..1324036.58 rows=3 width=12)
-                                                   Group Key: c.j
-                                                   ->  Sort  (cost=0.00..1324036.58 rows=3 width=4)
-                                                         Sort Key: c.j
-                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324036.58 rows=3 width=4)
-                                                               Hash Key: c.j
-                                                               ->  Seq Scan on c  (cost=0.00..1324036.58 rows=3 width=4)
-                                                                     Filter: (SubPlan 1)
-                                                                     SubPlan 1
-                                                                       ->  Result  (cost=0.00..431.00 rows=1 width=1)
-                                                                             Filter: ((CASE WHEN (sum((CASE WHEN (c.i <> b.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (b.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c.i <> b.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
-                                                                             ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
-                                                                                   ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                                                                                         Filter: (c.i = b.i)
-                                                                                         ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                                                                               ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                                                                     ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                                                                                           Filter: (i <> 10)
+                                             Hash Cond: (((sum(vector_region_3.j)) = (vector_region_4.j)::bigint) AND (vector_region_3.sum = vector_region_4.j))
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.58 rows=3 width=12)
+                                                   ->  GroupAggregate  (cost=0.00..1324036.58 rows=3 width=12)
+                                                         Group Key: vector_region_2.j
+                                                         ->  Sort  (cost=0.00..1324036.58 rows=3 width=4)
+                                                               Sort Key: vector_region_2.j
+                                                               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                     Hash Key: vector_region_2.j
+                                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                           ->  Seq Scan on c  (cost=0.00..1324036.58 rows=3 width=4)
+                                                                                 Filter: (SubPlan 1)
+                                                                                 SubPlan 1
+                                                                                   ->  Result  (cost=0.00..431.00 rows=1 width=1)
+                                                                                         Filter: ((CASE WHEN (sum((CASE WHEN (c.i <> vector_region_5.i) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (vector_region_5.i IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (c.i IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (c.i <> vector_region_5.i) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+                                                                                         ->  Aggregate  (cost=0.00..431.00 rows=1 width=16)
+                                                                                               ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                                                                                     Filter: (c.i = vector_region_5.i)
+                                                                                                     ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                           ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                                                                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                                                                                                             Filter: (i <> 10)
                                              ->  Hash  (cost=431.00..431.00 rows=2 width=8)
                                                    ->  Redistribute Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=2 width=8)
-                                                         Hash Key: a.j
-                                                         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
-(40 rows)
+                                                         Hash Key: (vector_region_4.j)::bigint
+                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=8)
+                                                               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+(46 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = (select sum(C.j) from C where C.j = A.j and C.i = all (select B.i from B where C.i = B.i and B.i !=10)) order by A.i, B.i, C.j limit 10;
  i | i  | j  
@@ -886,43 +913,48 @@ select A.i, B.i, C.j from A, B, C where A.j = (select sum(C.j) from C where C.j 
 (10 rows)
 
 explain select A.i, B.i, C.j from A, B, C where A.j < all ( select C.j from C where not exists(select C.i from C,A where C.i = A.i and C.i =10)) order by A.i, B.i, C.j limit 10;
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1391061420469.59 rows=4 width=12)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1391061420469.59 rows=10 width=12)
-         Merge Key: a_1.i, b.i, c_2.j
-         ->  Limit  (cost=0.00..1391061420469.59 rows=4 width=12)
-               ->  Sort  (cost=0.00..1391061420469.59 rows=36 width=12)
-                     Sort Key: a_1.i, b.i, c_2.j
-                     ->  Nested Loop Left Anti Semi (Not-In) Join  (cost=0.00..1391061420469.58 rows=36 width=12)
-                           Join Filter: a_1.j >= c_1.j
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1391061420541.32 rows=10 width=12)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1391061420541.32 rows=10 width=12)
+         Merge Key: vector_region_1.i, vector_region_1.i_1, vector_region_2.j
+         ->  Limit  (cost=0.00..1391061420541.32 rows=4 width=12)
+               ->  Sort  (cost=0.00..1391061420541.32 rows=90 width=12)
+                     Sort Key: vector_region_1.i, vector_region_1.i_1, vector_region_2.j
+                     ->  Nested Loop Left Anti Semi (Not-In) Join  (cost=0.00..1391061420541.28 rows=90 width=12)
+                           Join Filter: ((vector_region_1.j >= vector_region_5.j) IS DISTINCT FROM false)
                            ->  Nested Loop  (cost=0.00..1356692610.50 rows=90 width=16)
                                  Join Filter: true
-                                 ->  Nested Loop  (cost=0.00..1324033.12 rows=10 width=12)
-                                       Join Filter: true
-                                       ->  Seq Scan on a a_1  (cost=0.00..431.00 rows=2 width=8)
-                                       ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                             ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                   ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1324033.12 rows=10 width=12)
+                                       ->  Nested Loop  (cost=0.00..1324033.12 rows=10 width=12)
+                                             Join Filter: true
+                                             ->  Seq Scan on a a_1  (cost=0.00..431.00 rows=2 width=8)
+                                             ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                   ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                               ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
                                  ->  Materialize  (cost=0.00..431.00 rows=9 width=4)
                                        ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=9 width=4)
-                                             ->  Seq Scan on c c_2  (cost=0.00..431.00 rows=3 width=4)
-                           ->  Materialize  (cost=0.00..1765376.85 rows=9 width=4)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1765376.85 rows=9 width=4)
-                                       ->  Nested Loop Anti Join  (cost=0.00..1765376.85 rows=3 width=4)
-                                             Join Filter: true
-                                             ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
-                                             ->  Materialize  (cost=0.00..862.00 rows=2 width=1)
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..862.00 rows=2 width=1)
-                                                         ->  Hash Join  (cost=0.00..862.00 rows=1 width=1)
-                                                               Hash Cond: c.i = a.i
-                                                               ->  Seq Scan on c  (cost=0.00..431.00 rows=1 width=4)
-                                                                     Filter: i = 10 AND i = 10
-                                                               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                                                                     ->  Seq Scan on a  (cost=0.00..431.00 rows=1 width=4)
-                                                                           Filter: i = 10 AND i = 10
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(34 rows)
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                                   ->  Seq Scan on c c_2  (cost=0.00..431.00 rows=3 width=4)
+                           ->  Materialize  (cost=0.00..1765376.92 rows=9 width=4)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1765376.92 rows=9 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1765376.92 rows=3 width=4)
+                                             ->  Nested Loop Anti Join  (cost=0.00..1765376.92 rows=3 width=4)
+                                                   Join Filter: true
+                                                   ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+                                                   ->  Materialize  (cost=0.00..862.00 rows=1 width=1)
+                                                         ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..862.00 rows=1 width=1)
+                                                               ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=1)
+                                                                     ->  Hash Join  (cost=0.00..862.00 rows=1 width=1)
+                                                                           Hash Cond: (c.i = vector_region_3.i)
+                                                                           ->  Seq Scan on c  (cost=0.00..431.00 rows=1 width=4)
+                                                                                 Filter: ((i = 10) AND (i = 10))
+                                                                           ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                                                                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                                                                       ->  Seq Scan on a  (cost=0.00..431.00 rows=1 width=4)
+                                                                                             Filter: ((i = 10) AND (i = 10))
+(40 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j < all ( select C.j from C where not exists(select C.i from C,A where C.i = A.i and C.i =10)) order by A.i, B.i, C.j limit 10;
  i | i | j 
@@ -930,33 +962,35 @@ select A.i, B.i, C.j from A, B, C where A.j < all ( select C.j from C where not 
 (0 rows)
 
 explain select A.i, B.i, C.j from A, B, C where A.j = all (select C.j from C where C.j = A.j and not exists (select sum(B.i) from B where C.i = B.i and C.i !=10)) order by A.i, B.i, C.j limit 10;
-                                                                                                                                                                                                   QUERY PLAN                                                                                                                                                                                                    
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..2260124027.48 rows=10 width=12)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2260124027.48 rows=10 width=12)
-         Merge Key: a.i, b.i, c.j
-         ->  Limit  (cost=0.00..2260124027.48 rows=4 width=12)
-               ->  Sort  (cost=0.00..2260124027.48 rows=18 width=12)
-                     Sort Key: a.i, b.i, c.j
-                     ->  Nested Loop  (cost=0.00..2260124027.48 rows=18 width=12)
+                                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                                       
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..2260124053.81 rows=10 width=12)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2260124053.81 rows=10 width=12)
+         Merge Key: vector_region_2.i, vector_region.i, vector_region_1.j
+         ->  Limit  (cost=0.00..2260124053.81 rows=4 width=12)
+               ->  Sort  (cost=0.00..2260124053.81 rows=90 width=12)
+                     Sort Key: vector_region_2.i, vector_region.i, vector_region_1.j
+                     ->  Nested Loop  (cost=0.00..2260124053.77 rows=90 width=12)
                            Join Filter: true
                            ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
                                  Join Filter: true
                                  ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                 ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
-                           ->  Materialize  (cost=0.00..882688.08 rows=1 width=4)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..882688.08 rows=1 width=4)
-                                       ->  Seq Scan on a  (cost=0.00..882688.08 rows=1 width=4)
-                                             Filter: (SubPlan 1)
-                                             SubPlan 1
-                                               ->  Result  (cost=0.00..0.00 rows=1 width=1)
-                                                     Filter: ((CASE WHEN (sum((CASE WHEN (a.j <> NULL::integer) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (NULL::integer IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (a.j IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (a.j <> NULL::integer) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
-                                                     ->  Aggregate  (cost=0.00..0.00 rows=0 width=16)
-                                                           ->  Result  (cost=0.00..0.00 rows=0 width=4)
-                                                                 One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA)
-(24 rows)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+                           ->  Materialize  (cost=0.00..882688.10 rows=5 width=4)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..882688.10 rows=5 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..882688.10 rows=2 width=4)
+                                             ->  Seq Scan on a  (cost=0.00..882688.10 rows=2 width=4)
+                                                   Filter: (SubPlan 1)
+                                                   SubPlan 1
+                                                     ->  Result  (cost=0.00..0.00 rows=1 width=1)
+                                                           Filter: ((CASE WHEN (sum((CASE WHEN (a.j <> NULL::integer) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (NULL::integer IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (a.j IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (a.j <> NULL::integer) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
+                                                           ->  Aggregate  (cost=0.00..0.00 rows=0 width=16)
+                                                                 ->  Result  (cost=0.00..0.00 rows=0 width=4)
+                                                                       One-Time Filter: false
+(27 rows)
 
 select A.i, B.i, C.j from A, B, C where A.j = all (select C.j from C where C.j = A.j and not exists (select sum(B.i) from B where C.i = B.i and C.i !=10)) order by A.i, B.i, C.j limit 10;
  i | i  | j  
@@ -1083,26 +1117,26 @@ select * from A where exists (select * from C,B where C.j = A.j and exists (sele
 select * from A,B where exists (select * from C where C.j = A.j and exists (select * from C where C.i = B.i));
  i  | j  | i  | j  
 ----+----+----+----
-  1 |  1 | 32 |  5
-  1 |  1 | 32 |  5
- 99 | 62 | 32 |  5
- 78 | -1 | 32 |  5
-  1 |  1 |  1 | 43
-  1 |  1 | -1 | 62
-  1 |  1 |  1 |  1
-  1 |  1 |  2 |  7
-  1 |  1 |  1 | 43
-  1 |  1 | -1 | 62
-  1 |  1 |  1 |  1
-  1 |  1 |  2 |  7
- 99 | 62 |  1 | 43
- 99 | 62 | -1 | 62
- 99 | 62 |  1 |  1
  99 | 62 |  2 |  7
- 78 | -1 |  1 | 43
- 78 | -1 | -1 | 62
- 78 | -1 |  1 |  1
+  1 |  1 |  2 |  7
+  1 |  1 |  2 |  7
  78 | -1 |  2 |  7
+  1 |  1 | -1 | 62
+  1 |  1 | 32 |  5
+  1 |  1 | -1 | 62
+  1 |  1 | 32 |  5
+ 78 | -1 | -1 | 62
+ 78 | -1 | 32 |  5
+ 99 | 62 | -1 | 62
+ 99 | 62 | 32 |  5
+  1 |  1 |  1 | 43
+  1 |  1 |  1 |  1
+  1 |  1 |  1 | 43
+  1 |  1 |  1 |  1
+ 78 | -1 |  1 | 43
+ 78 | -1 |  1 |  1
+ 99 | 62 |  1 | 43
+ 99 | 62 |  1 |  1
 (20 rows)
 
 select * from A where exists (select * from B, C where C.j = A.j and exists (select sum(C.i) from C where C.i != 10 and C.i = B.i)) order by 1, 2;
@@ -1210,8 +1244,8 @@ select * from A,B,C where C.i = A.i and exists (select C.j where C.j = B.j and A
 select b from qp_csq_t1 where not exists(select * from qp_csq_t2 where y=a);
  b 
 ---
- 4
  6
+ 4
  8
 (3 rows)
 
@@ -1284,13 +1318,12 @@ explain select * from A where not exists (select sum(C.i) from C where C.i = A.i
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882688.12 rows=5 width=8)
-   ->  Nested Loop Anti Join  (cost=0.00..882688.12 rows=2 width=8)
-         Join Filter: true
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-         ->  Result  (cost=0.00..0.00 rows=0 width=1)
-               One-Time Filter: false
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.42.0
+   ->  Custom Scan (VectorRegion)  (cost=0.00..882688.12 rows=2 width=8)
+         ->  Nested Loop Anti Join  (cost=0.00..882688.12 rows=2 width=8)
+               Join Filter: true
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+               ->  Result  (cost=0.00..0.00 rows=0 width=1)
+                     One-Time Filter: false
 (8 rows)
 
 select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 0);
@@ -1298,58 +1331,58 @@ select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 0
 ----+----
  19 |  5
  99 | 62
+  1 |  1
+  1 |  1
  78 | -1
-  1 |  1
-  1 |  1
 (5 rows)
 
 explain select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 5 offset 3);
                                                   QUERY PLAN                                                  
 --------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..1324035.78 rows=2 width=8)
-   Filter: (subplan)
+ Result  (cost=0.00..1324035.78 rows=5 width=8)
+   Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=5 width=8)
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=8)
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
    SubPlan 1
      ->  Limit  (cost=0.00..431.00 rows=1 width=8)
            ->  Aggregate  (cost=0.00..431.00 rows=1 width=8)
                  ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                       Filter: c.i = $0
-                       ->  Materialize  (cost=0.00..431.00 rows=3 width=4)
+                       Filter: (vector_region_1.i = vector_region.i)
+                       ->  Materialize  (cost=0.00..431.00 rows=9 width=4)
                              ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=9 width=4)
-                                   ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.42.0
-(14 rows)
+                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                         ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+(15 rows)
 
 select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 5 offset 3);
  i  | j  
 ----+----
  19 |  5
-  1 |  1
-  1 |  1
  99 | 62
+  1 |  1
+  1 |  1
  78 | -1
 (5 rows)
 
 explain select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 1 offset 0);
                                                   QUERY PLAN                                                  
 --------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..1324035.78 rows=2 width=8)
-   Filter: (subplan)
+ Result  (cost=0.00..1324035.78 rows=5 width=8)
+   Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=5 width=8)
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=8)
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
    SubPlan 1
      ->  Limit  (cost=0.00..431.00 rows=1 width=8)
            ->  Aggregate  (cost=0.00..431.00 rows=1 width=8)
                  ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                       Filter: c.i = $0
-                       ->  Materialize  (cost=0.00..431.00 rows=3 width=4)
+                       Filter: (vector_region_1.i = vector_region.i)
+                       ->  Materialize  (cost=0.00..431.00 rows=9 width=4)
                              ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=9 width=4)
-                                   ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.42.0
-(14 rows)
+                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                         ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+(15 rows)
 
 select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 1 offset 0);
  i | j 
@@ -1357,26 +1390,26 @@ select * from A where not exists (select sum(C.i) from C where C.i = A.i limit 1
 (0 rows)
 
 explain select C.j from C where not exists (select max(B.i) from B  where C.i = B.i having max(B.i) is not null) order by C.j;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=4 width=4)
-   Merge Key: c.j
+   Merge Key: vector_region_1.j
    ->  Sort  (cost=0.00..862.00 rows=2 width=4)
-         Sort Key: c.j
-         ->  Hash Anti Join  (cost=0.00..862.00 rows=2 width=4)
-               Hash Cond: c.i = b.i
-               ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
-               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                     ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                           Filter: NOT (max(b.i)) IS NULL
-                           ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=8)
-                                 Group By: b.i
-                                 ->  Sort  (cost=0.00..431.00 rows=2 width=4)
-                                       Sort Key: b.i
-                                       ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.34.0
-(17 rows)
+         Sort Key: vector_region_1.j
+         ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=2 width=4)
+               ->  Hash Anti Join  (cost=0.00..862.00 rows=2 width=4)
+                     Hash Cond: (c.i = vector_region.i_1)
+                     ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=8)
+                     ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                           ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                 Filter: (NOT ((max(vector_region.i_1)) IS NULL))
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=8)
+                                       ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=8)
+                                             Group Key: b.i
+                                             ->  Sort  (cost=0.00..431.00 rows=2 width=4)
+                                                   Sort Key: b.i
+                                                   ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+(18 rows)
 
 select C.j from C where not exists (select max(B.i) from B  where C.i = B.i having max(B.i) is not null) order by C.j;
  j  
@@ -1388,26 +1421,26 @@ select C.j from C where not exists (select max(B.i) from B  where C.i = B.i havi
 (4 rows)
 
 explain select C.j from C where not exists (select max(B.i) from B  where C.i = B.i offset 1000) order by C.j;
-                                                            QUERY PLAN                                                             
------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324036.36 rows=9 width=4)
-   Merge Key: c.j
+   Merge Key: vector_region.j
    ->  Result  (cost=0.00..1324036.36 rows=3 width=4)
-         ->  Sort  (cost=0.00..1324036.36 rows=3 width=4)
-               Sort Key: c.j
-               ->  Seq Scan on c  (cost=0.00..1324036.36 rows=3 width=4)
-                     Filter: (subplan)
-                     SubPlan 1
-                       ->  Limit  (cost=0.00..431.00 rows=1 width=4)
-                             ->  Aggregate  (cost=0.00..431.00 rows=1 width=4)
-                                   ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                                         Filter: $0 = b.i
-                                         ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                     ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.34.0
-(17 rows)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.36 rows=3 width=4)
+               ->  Sort  (cost=0.00..1324036.36 rows=3 width=4)
+                     Sort Key: c.j
+                     ->  Seq Scan on c  (cost=0.00..1324036.36 rows=3 width=4)
+                           Filter: (SubPlan 1)
+                           SubPlan 1
+                             ->  Limit  (cost=0.00..431.00 rows=1 width=4)
+                                   ->  Aggregate  (cost=0.00..431.00 rows=1 width=4)
+                                         ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                               Filter: (c.i = vector_region_1.i)
+                                               ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                 ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+(18 rows)
 
 select C.j from C where not exists (select max(B.i) from B  where C.i = B.i offset 1000) order by C.j;
   j  
@@ -1424,27 +1457,28 @@ select C.j from C where not exists (select max(B.i) from B  where C.i = B.i offs
 (9 rows)
 
 explain select C.j from C where not exists (select rank() over (order by B.i) from B  where C.i = B.i) order by C.j;
-                                                            QUERY PLAN                                                             
------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324036.36 rows=9 width=4)
-   Merge Key: c.j
-   ->  Result  (cost=0.00..1324036.36 rows=3 width=4)
-         ->  Sort  (cost=0.00..1324036.36 rows=3 width=4)
-               Sort Key: c.j
-               ->  Seq Scan on c  (cost=0.00..1324036.36 rows=3 width=4)
-                     Filter: (SubPlan 1)
-                     SubPlan 1
-                       ->  WindowAgg  (cost=0.00..431.00 rows=1 width=4)
-                             Order By: b.i
-                             ->  Sort  (cost=0.00..431.00 rows=1 width=4)
-                                   Sort Key: b.i
-                                   ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                                         Filter: (c.i = b.i)
-                                         ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
-                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                     ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(18 rows)
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324036.78 rows=9 width=4)
+   Merge Key: vector_region.j
+   ->  Result  (cost=0.00..1324036.78 rows=3 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1324036.78 rows=3 width=4)
+               ->  Sort  (cost=0.00..1324036.78 rows=3 width=4)
+                     Sort Key: c.j
+                     ->  Seq Scan on c  (cost=0.00..1324036.78 rows=3 width=4)
+                           Filter: (SubPlan 1)
+                           SubPlan 1
+                             ->  WindowAgg  (cost=0.00..431.00 rows=1 width=4)
+                                   Order By: vector_region_1.i
+                                   ->  Sort  (cost=0.00..431.00 rows=1 width=4)
+                                         Sort Key: vector_region_1.i
+                                         ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                                               Filter: (c.i = vector_region_1.i)
+                                               ->  Materialize  (cost=0.00..431.00 rows=6 width=4)
+                                                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                 ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+(20 rows)
 
 select C.j from C where not exists (select rank() over (order by B.i) from B  where C.i = B.i) order by C.j;
  j  
@@ -1456,20 +1490,21 @@ select C.j from C where not exists (select rank() over (order by B.i) from B  wh
 (4 rows)
 
 explain select * from A where not exists (select sum(C.i) from C where C.i = A.i group by a.i);
-                   QUERY PLAN                   
-------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=8)
-   ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: a.i = c.i
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-               ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=4)
-                     Group By: c.i
-                     ->  Sort  (cost=0.00..431.00 rows=3 width=4)
-                           Sort Key: c.i
-                           ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.46.1
-(11 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=8)
+         ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
+               Hash Cond: (a.i = vector_region.sum)
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+               ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                           ->  GroupAggregate  (cost=0.00..431.00 rows=3 width=4)
+                                 Group Key: c.i
+                                 ->  Sort  (cost=0.00..431.00 rows=3 width=4)
+                                       Sort Key: c.i
+                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+(13 rows)
 
 select * from A where not exists (select sum(C.i) from C where C.i = A.i group by a.i);
  i  | j 
@@ -1478,91 +1513,99 @@ select * from A where not exists (select sum(C.i) from C where C.i = A.i group b
 (1 row)
 
 explain select A.i from A where not exists (select B.i from B where B.i in (select C.i from C) and B.i = A.i);
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.00 rows=2 width=4)
-   ->  Hash Anti Join  (cost=0.00..1293.00 rows=1 width=4)
-         Hash Cond: a.i = b.i
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=4)
-         ->  Hash  (cost=862.00..862.00 rows=2 width=4)
-               ->  Hash Semi Join  (cost=0.00..862.00 rows=2 width=4)
-                     Hash Cond: b.i = c.i
-                     ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                     ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-                           ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
- Settings:  optimizer=on
- Optimizer status: Pivotal Optimizer (GPORCA) version 2.40.3
-(12 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1293.00 rows=1 width=4)
+         ->  Hash Anti Join  (cost=0.00..1293.00 rows=1 width=4)
+               Hash Cond: (a.i = vector_region_1.i)
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=4)
+               ->  Hash  (cost=862.00..862.00 rows=2 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=2 width=4)
+                           ->  Hash Semi Join  (cost=0.00..862.00 rows=2 width=4)
+                                 Hash Cond: (b.i = vector_region.i)
+                                 ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                             ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+(14 rows)
 
 select A.i from A where not exists (select B.i from B where B.i in (select C.i from C) and B.i = A.i);
  i  
 ----
- 99
  78
  19
+ 99
 (3 rows)
 
 explain select * from B where not exists (select * from C,A where C.i in (select C.i from C where C.i = A.i and C.i != 10) AND B.i = C.i);
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324895.10 rows=1 width=8)
-   ->  Hash Anti Join  (cost=0.00..1324895.10 rows=1 width=8)
-         Hash Cond: (b.i = c.i)
-         ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=1324464.10..1324464.10 rows=3 width=4)
-               ->  Hash Semi Join  (cost=0.00..1324464.10 rows=3 width=4)
-                     Hash Cond: ((a.i = c_1.i) AND (c.i = c_1.i))
-                     ->  Nested Loop  (cost=0.00..1324033.09 rows=15 width=8)
-                           Join Filter: true
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=5 width=4)
-                                 ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=4)
-                           ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
-                     ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-                           ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
-                                 Filter: (i <> 10)
- Optimizer: GPORCA
-(16 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1324895.10 rows=1 width=8)
+         ->  Hash Anti Join  (cost=0.00..1324895.10 rows=1 width=8)
+               Hash Cond: (b.i = vector_region_1.i)
+               ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=8)
+               ->  Hash  (cost=1324464.10..1324464.10 rows=3 width=4)
+                     ->  Hash Semi Join  (cost=0.00..1324464.10 rows=3 width=4)
+                           Hash Cond: ((vector_region.i = vector_region_2.i) AND (vector_region_1.i = vector_region_2.i))
+                           ->  Nested Loop  (cost=0.00..1324033.09 rows=15 width=8)
+                                 Join Filter: true
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=5 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+                           ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                       ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+                                             Filter: (i <> 10)
+(20 rows)
 
 select * from B where not exists (select * from C,A where C.i in (select C.i from C where C.i = A.i and C.i != 10) AND B.i = C.i);
  i  | j  
 ----+----
- 88 |  1
  -1 | 62
-  2 |  7
  32 |  5
+  2 |  7
+ 88 |  1
 (4 rows)
 
 explain select * from A where A.i in (select C.j from C,B where B.i in (select i from C));
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324895.30 rows=5 width=8)
    ->  Hash Join  (cost=0.00..1324895.30 rows=2 width=8)
-         Hash Cond: (c.j = a.i)
-         ->  GroupAggregate  (cost=0.00..1324464.30 rows=3 width=4)
-               Group Key: c.j
-               ->  Sort  (cost=0.00..1324464.30 rows=3 width=4)
-                     Sort Key: c.j
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1324464.30 rows=3 width=4)
-                           Hash Key: c.j
-                           ->  GroupAggregate  (cost=0.00..1324464.30 rows=3 width=4)
-                                 Group Key: c.j
-                                 ->  Sort  (cost=0.00..1324464.30 rows=18 width=4)
-                                       Sort Key: c.j
-                                       ->  Hash Semi Join  (cost=0.00..1324464.30 rows=18 width=4)
-                                             Hash Cond: (b.i = c_1.i)
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324033.29 rows=18 width=8)
-                                                   Hash Key: b.i
-                                                   ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
-                                                         Join Filter: true
-                                                         ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
-                                                               ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
-                                                         ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
-                                             ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-                                                   ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
+         Hash Cond: (vector_region_3.j = vector_region_4.i)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1324464.30 rows=3 width=4)
+               ->  GroupAggregate  (cost=0.00..1324464.30 rows=3 width=4)
+                     Group Key: vector_region_2.j
+                     ->  Sort  (cost=0.00..1324464.30 rows=3 width=4)
+                           Sort Key: vector_region_2.j
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1324464.30 rows=3 width=4)
+                                 Hash Key: vector_region_2.j
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1324464.30 rows=3 width=4)
+                                       ->  GroupAggregate  (cost=0.00..1324464.30 rows=3 width=4)
+                                             Group Key: vector_region_1.j
+                                             ->  Sort  (cost=0.00..1324464.30 rows=18 width=4)
+                                                   Sort Key: vector_region_1.j
+                                                   ->  Hash Semi Join  (cost=0.00..1324464.30 rows=18 width=4)
+                                                         Hash Cond: (vector_region.i = c_1.i)
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1324033.29 rows=18 width=8)
+                                                               Hash Key: vector_region.i
+                                                               ->  Nested Loop  (cost=0.00..1324033.29 rows=18 width=8)
+                                                                     Join Filter: true
+                                                                     ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=6 width=4)
+                                                                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                                                                                 ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+                                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=3 width=4)
+                                                                           ->  Seq Scan on c  (cost=0.00..431.00 rows=3 width=4)
+                                                         ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                                                               ->  Seq Scan on c c_1  (cost=0.00..431.00 rows=3 width=4)
          ->  Hash  (cost=431.00..431.00 rows=2 width=8)
-               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: GPORCA
-(27 rows)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=8)
+                     ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+(32 rows)
 
 select * from A where A.i in (select C.j from C,B where B.i in (select i from C));
  i | j 
@@ -1572,21 +1615,22 @@ select * from A where A.i in (select C.j from C,B where B.i in (select i from C)
 (2 rows)
 
 explain select * from A where not exists (select sum(c.i) from C where C.i = A.i group by C.i having c.i > 3);
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=8)
-   ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: a.i = c.i
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=431.00..431.00 rows=2 width=4)
-               ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
-                     Group Key: c.i
-                     ->  Sort  (cost=0.00..431.00 rows=2 width=4)
-                           Sort Key: c.i
-                           ->  Seq Scan on c  (cost=0.00..431.00 rows=2 width=4)
-                                 Filter: i > 3
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.13
-(12 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=8)
+         ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
+               Hash Cond: (a.i = vector_region.sum)
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+               ->  Hash  (cost=431.00..431.00 rows=2 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                           ->  GroupAggregate  (cost=0.00..431.00 rows=2 width=4)
+                                 Group Key: c.i
+                                 ->  Sort  (cost=0.00..431.00 rows=2 width=4)
+                                       Sort Key: c.i
+                                       ->  Seq Scan on c  (cost=0.00..431.00 rows=2 width=4)
+                                             Filter: (i > 3)
+(14 rows)
 
 select * from A where not exists (select sum(c.i) from C where C.i = A.i group by C.i having c.i > 3);
  i  | j 
@@ -1675,20 +1719,20 @@ select * from D;
 -------+----
     19 |  5
     99 | 62
- 11111 |  1
- 11111 |  1
  11111 | -1
+ 11111 |  1
+ 11111 |  1
 (5 rows)
 
 update D set i = 22222 from C where C.i = D.i and not exists (select C.j from C,B where C.j = B.j and D.j < 10);
 select * from D;
    i   | j  
 -------+----
- 11111 |  1
- 11111 |  1
- 11111 | -1
     19 |  5
+ 11111 | -1
  22222 | 62
+ 11111 |  1
+ 11111 |  1
 (5 rows)
 
 -- -- -- --
@@ -2378,8 +2422,6 @@ CREATE TABLE product_order (
          order_date    DATE,
          quantity      decimal(4,2)
     );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'product_name' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO product_order VALUES ('Product 1', 'CA', '14-JUL-03', 1);
 INSERT INTO product_order VALUES ('Product 2', 'BB', '14-JUL-03', 75);
 INSERT INTO product_order VALUES ('Product 3', 'GA', '14-JUL-03', 2);
@@ -2428,13 +2470,9 @@ SELECT * FROM product
 -- Test: Misc Queries
 -- ----------------------------------------------------------------------
 create table with_test1 (i int, t text, value int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into with_test1 select i%10, 'text' || i%20, i%30 from generate_series(0, 99) i;
 analyze with_test1;
 create table with_test2 (i int, t text, value int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into with_test2 select i%100, 'text' || i%200, i%300 from generate_series(0, 999) i;
 insert into with_test2
 select i, i || '', total
@@ -3697,14 +3735,8 @@ select rnum, c1, c2 from qp_tjoin2 where 20 > all ( select c1 from qp_tjoin1) or
 (0 rows)
 
 CREATE TABLE qp_tab1(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE qp_tab2(c int, d int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE qp_tab3(e int, f int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'e' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO qp_tab1 VALUES (1,2);
 INSERT INTO qp_tab2 VALUES (3,4);
 INSERT INTO qp_tab3 VALUES (4,5);
@@ -3712,47 +3744,52 @@ ANALYZE qp_tab1;
 ANALYZE qp_tab2;
 ANALYZE qp_tab3;
 EXPLAIN SELECT a FROM qp_tab1 f1 LEFT JOIN qp_tab2 on a=c WHERE NOT EXISTS(SELECT 1 FROM qp_tab1 f2 WHERE f1.a = f2.a);
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.00 rows=2 width=4)
-   ->  Hash Left Join  (cost=0.00..1293.00 rows=1 width=4)
-         Hash Cond: (qp_tab1.a = qp_tab2.c)
-         ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=4)
-               Hash Cond: (qp_tab1.a = qp_tab1_1.a)
-               ->  Seq Scan on qp_tab1 f1  (cost=0.00..431.00 rows=1 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1293.00 rows=1 width=4)
+         ->  Hash Left Join  (cost=0.00..1293.00 rows=1 width=4)
+               Hash Cond: (f1.a = vector_region.c)
+               ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=4)
+                     Hash Cond: (f1.a = f2.a)
+                     ->  Seq Scan on qp_tab1 f1  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                           ->  Seq Scan on qp_tab1 f2  (cost=0.00..431.00 rows=1 width=4)
                ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on qp_tab1 f2  (cost=0.00..431.00 rows=1 width=4)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Seq Scan on qp_tab2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(11 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                           ->  Seq Scan on qp_tab2  (cost=0.00..431.00 rows=1 width=4)
+(13 rows)
 
 EXPLAIN SELECT DISTINCT a FROM qp_tab1 WHERE NOT (SELECT TRUE FROM qp_tab2 WHERE EXISTS (SELECT * FROM qp_tab3 WHERE qp_tab2.c = qp_tab3.e));
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1765377.02 rows=1 width=4)
-   ->  GroupAggregate  (cost=0.00..1765377.02 rows=1 width=4)
-         Group Key: qp_tab1.a
-         ->  Sort  (cost=0.00..1765377.02 rows=1 width=4)
-               Sort Key: qp_tab1.a
-               ->  Result  (cost=0.00..1765377.02 rows=1 width=4)
-                     Filter: (NOT (true))
-                     ->  Nested Loop Left Join  (cost=0.00..1765377.02 rows=1 width=5)
-                           Join Filter: true
-                           ->  Seq Scan on qp_tab1  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Assert  (cost=0.00..862.00 rows=1 width=1)
-                                 Assert Cond: ((row_number() OVER (?)) = 1)
-                                 ->  Materialize  (cost=0.00..862.00 rows=1 width=9)
-                                       ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..862.00 rows=1 width=9)
-                                             ->  WindowAgg  (cost=0.00..862.00 rows=1 width=9)
-                                                   ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..862.00 rows=1 width=1)
-                                                         ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=1)
-                                                               Hash Cond: (qp_tab2.c = qp_tab3.e)
-                                                               ->  Seq Scan on qp_tab2  (cost=0.00..431.00 rows=1 width=4)
-                                                               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                                                                     ->  Seq Scan on qp_tab3  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(22 rows)
+                                                                        QUERY PLAN                                                                        
+----------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1765377.15 rows=1 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1765377.15 rows=1 width=4)
+         ->  GroupAggregate  (cost=0.00..1765377.15 rows=1 width=4)
+               Group Key: vector_region_2.a
+               ->  Sort  (cost=0.00..1765377.15 rows=1 width=4)
+                     Sort Key: vector_region_2.a
+                     ->  Result  (cost=0.00..1765377.15 rows=1 width=4)
+                           Filter: (NOT vector_region_2.bool)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1765377.15 rows=1 width=5)
+                                 ->  Nested Loop Left Join  (cost=0.00..1765377.15 rows=1 width=5)
+                                       Join Filter: true
+                                       ->  Seq Scan on qp_tab1  (cost=0.00..431.00 rows=1 width=4)
+                                       ->  Assert  (cost=0.00..862.00 rows=1 width=1)
+                                             Assert Cond: ((row_number() OVER (?)) = 1)
+                                             ->  Materialize  (cost=0.00..862.00 rows=1 width=9)
+                                                   ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..862.00 rows=1 width=9)
+                                                         ->  WindowAgg  (cost=0.00..862.00 rows=1 width=9)
+                                                               ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..862.00 rows=1 width=1)
+                                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=1)
+                                                                           ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=1)
+                                                                                 Hash Cond: (qp_tab2.c = vector_region.e)
+                                                                                 ->  Seq Scan on qp_tab2  (cost=0.00..431.00 rows=1 width=4)
+                                                                                       Filter: (NOT (c IS NULL))
+                                                                                 ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                                                                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                                                                             ->  Seq Scan on qp_tab3  (cost=0.00..431.00 rows=1 width=4)
+(27 rows)
 
 SELECT DISTINCT a FROM qp_tab1 WHERE NOT (SELECT TRUE FROM qp_tab2 WHERE EXISTS (SELECT * FROM qp_tab3 WHERE qp_tab2.c = qp_tab3.e));
  a 
@@ -3763,28 +3800,24 @@ SELECT DISTINCT a FROM qp_tab1 WHERE NOT (SELECT TRUE FROM qp_tab2 WHERE EXISTS 
 -- Test: non-equivalence clauses
 -- ----------------------------------------------------------------------
 CREATE TABLE qp_non_eq_a (i int, f float8);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE qp_non_eq_b (i int, f float8);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO qp_non_eq_a VALUES (1, '0'), (2, '-0');
 INSERT INTO qp_non_eq_b VALUES (3, '0'), (1, '-0');
 ANALYZE qp_non_eq_a;
 ANALYZE qp_non_eq_b;
 EXPLAIN SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.f = qp_non_eq_b.f AND qp_non_eq_a.f::text <> '-0';
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=24)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
-         Hash Cond: qp_non_eq_b.f = qp_non_eq_a.f
-         ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: f::text <> '-0'::text
- Optimizer: Pivotal Optimizer (GPORCA) version 2.72.0
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=24)
+         ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
+               Hash Cond: (qp_non_eq_b.f = qp_non_eq_a.f)
+               ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
+               ->  Hash  (cost=431.00..431.00 rows=1 width=12)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
+                                 Filter: ((f)::text <> '-0'::text)
+(10 rows)
 
 SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.f = qp_non_eq_b.f AND qp_non_eq_a.f::text <> '-0';
  i | f | i | f  
@@ -3794,18 +3827,18 @@ SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.f = qp_non_eq_b.f AND q
 (2 rows)
 
 EXPLAIN SELECT * FROM qp_non_eq_a INNER JOIN qp_non_eq_b ON qp_non_eq_a.f = qp_non_eq_b.f AND CASE WHEN qp_non_eq_b.f::text = '-0' THEN 1 ELSE -1::float8 END < '0';
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                           QUERY PLAN                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=24)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
-         Hash Cond: qp_non_eq_a.f = qp_non_eq_b.f
-         ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: CASE WHEN f::text = '-0'::text THEN 1::double precision ELSE (-1)::double precision END < 0::double precision
- Optimizer: Pivotal Optimizer (GPORCA) version 2.72.0
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=24)
+         ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
+               Hash Cond: (qp_non_eq_a.f = qp_non_eq_b.f)
+               ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
+               ->  Hash  (cost=431.00..431.00 rows=1 width=12)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
+                                 Filter: (CASE WHEN ((f)::text = '-0'::text) THEN '1'::double precision ELSE '-1'::double precision END < '0'::double precision)
+(10 rows)
 
 SELECT * FROM qp_non_eq_a INNER JOIN qp_non_eq_b ON qp_non_eq_a.f = qp_non_eq_b.f AND CASE WHEN qp_non_eq_b.f::text = '-0' THEN 1 ELSE -1::float8 END < '0';
  i | f  | i | f 
@@ -3815,18 +3848,19 @@ SELECT * FROM qp_non_eq_a INNER JOIN qp_non_eq_b ON qp_non_eq_a.f = qp_non_eq_b.
 (2 rows)
 
 EXPLAIN SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND qp_non_eq_a.i = ANY('{1,2,3}'::integer[]);
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=24)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
-         Hash Cond: qp_non_eq_a.i = qp_non_eq_b.i
-         ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
-               Filter: (i = ANY ('{1,2,3}'::integer[])) AND (i = 1 OR i = 2 OR i = 3)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=12)
-               ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: i = 1 OR i = 2 OR i = 3
- Optimizer: Pivotal Optimizer (GPORCA) version 2.72.0
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=24)
+         ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
+               Hash Cond: (qp_non_eq_a.i = vector_region.i)
+               ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
+                     Filter: ((i = ANY ('{1,2,3}'::integer[])) AND (i = ANY ('{1,2,3}'::integer[])))
+               ->  Hash  (cost=431.00..431.00 rows=1 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
+                                 Filter: (i = ANY ('{1,2,3}'::integer[]))
+(11 rows)
 
 SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND qp_non_eq_a.i = ANY('{1,2,3}'::integer[]);
  i | f | i | f  
@@ -3835,17 +3869,18 @@ SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND q
 (1 row)
 
 EXPLAIN SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND qp_non_eq_a.i = ANY('{1,2,3}'::numeric[]);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=24)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
-         Hash Cond: qp_non_eq_a.i = qp_non_eq_b.i
-         ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
-               Filter: i::numeric = ANY ('{1,2,3}'::numeric[])
-         ->  Hash  (cost=431.00..431.00 rows=1 width=12)
-               ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.72.0
-(8 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=24)
+         ->  Hash Join  (cost=0.00..862.00 rows=1 width=24)
+               Hash Cond: (qp_non_eq_a.i = vector_region.i)
+               ->  Seq Scan on qp_non_eq_a  (cost=0.00..431.00 rows=1 width=12)
+                     Filter: ((i)::numeric = ANY ('{1,2,3}'::numeric[]))
+               ->  Hash  (cost=431.00..431.00 rows=1 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
+                           ->  Seq Scan on qp_non_eq_b  (cost=0.00..431.00 rows=1 width=12)
+(10 rows)
 
 SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND qp_non_eq_a.i = ANY('{1,2,3}'::numeric[]);
  i | f | i | f  
@@ -3860,11 +3895,7 @@ SELECT * FROM qp_non_eq_a, qp_non_eq_b WHERE qp_non_eq_a.i = qp_non_eq_b.i AND q
 -- be rescanned.
 -- ----------------------------------------------------------------------
 CREATE TABLE qp_nl_tab1 (c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE qp_nl_tab2 (c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO qp_nl_tab1 values (1, 0), (1, 1);
 INSERT INTO qp_nl_tab2 values (1, 1), (1, 1);
 ANALYZE qp_nl_tab2;
@@ -3880,13 +3911,8 @@ SELECT * FROM qp_nl_tab1 t1 WHERE t1.c1 + 5 > ANY(SELECT t2.c2 FROM qp_nl_tab2 t
 -- ----------------------------------------------------------------------
 DROP TABLE IF EXISTS t1;
 DROP TABLE IF EXISTS supplier;
-NOTICE:  table "supplier" does not exist, skipping
 create table t1(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table supplier(city text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'city' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 values (1, 1), (2, 2), (3, 3);
 insert into supplier values ('a'),('b'),('c'),('d'),('e');
 analyze t1;
@@ -3894,38 +3920,38 @@ analyze supplier;
 set optimizer_enforce_subplans = 1;
 -- with TVF
 explain select x1.a, (select count(*) from generate_series(1, x1.a)) from t1 x1;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882708.48 rows=3 width=12)
-   ->  Seq Scan on t1 x1  (cost=0.00..882708.48 rows=334 width=12)
-         SubPlan 1
-           ->  Aggregate  (cost=0.00..0.00 rows=1 width=8)
-                 ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(6 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..882708.48 rows=334 width=12)
+         ->  Seq Scan on t1 x1  (cost=0.00..882708.48 rows=334 width=12)
+               SubPlan 1
+                 ->  Aggregate  (cost=0.00..0.00 rows=1 width=8)
+                       ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=1)
+(7 rows)
 
 select x1.a, (select count(*) from generate_series(1, x1.a)) from t1 x1;
  a | count 
 ---+-------
- 1 |     1
  2 |     2
  3 |     3
+ 1 |     1
 (3 rows)
 
 -- with limit
 explain select t1.a, (select count(*) c from (select city from supplier limit t1.a) x) from t1;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324051.59 rows=3 width=12)
-   ->  Seq Scan on t1  (cost=0.00..1324051.59 rows=334 width=12)
-         SubPlan 1
-           ->  Aggregate  (cost=0.00..431.00 rows=1 width=8)
-                 ->  Limit  (cost=0.00..431.00 rows=5 width=1)
-                       ->  Materialize  (cost=0.00..431.00 rows=5 width=1)
-                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=5 width=1)
-                                   ->  Seq Scan on supplier  (cost=0.00..431.00 rows=2 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1324051.59 rows=334 width=12)
+         ->  Seq Scan on t1  (cost=0.00..1324051.59 rows=334 width=12)
+               SubPlan 1
+                 ->  Aggregate  (cost=0.00..431.00 rows=1 width=8)
+                       ->  Limit  (cost=0.00..431.00 rows=5 width=1)
+                             ->  Materialize  (cost=0.00..431.00 rows=5 width=1)
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=5 width=1)
+                                         ->  Seq Scan on supplier  (cost=0.00..431.00 rows=2 width=1)
+(10 rows)
 
 select t1.a, (select count(*) c from (select city from supplier limit t1.a) x) from t1;
  a | c 
@@ -3937,27 +3963,27 @@ select t1.a, (select count(*) c from (select city from supplier limit t1.a) x) f
 
 -- with nested join
 explain select t1.*, (select count(*) as ct from generate_series(1, a), t1) from t1;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1808684647.64 rows=3 width=16)
-   ->  Seq Scan on t1  (cost=0.00..1808684647.64 rows=334 width=16)
-         SubPlan 1
-           ->  Aggregate  (cost=0.00..1765431.58 rows=1 width=8)
-                 ->  Nested Loop  (cost=0.00..1765431.58 rows=1000 width=1)
-                       Join Filter: true
-                       ->  Materialize  (cost=0.00..431.00 rows=3 width=1)
-                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=1)
-                                   ->  Seq Scan on t1 t1_1  (cost=0.00..431.00 rows=1 width=1)
-                       ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(11 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1808684647.64 rows=334 width=16)
+         ->  Seq Scan on t1  (cost=0.00..1808684647.64 rows=334 width=16)
+               SubPlan 1
+                 ->  Aggregate  (cost=0.00..1765431.58 rows=1 width=8)
+                       ->  Nested Loop  (cost=0.00..1765431.58 rows=3000 width=1)
+                             Join Filter: true
+                             ->  Materialize  (cost=0.00..431.00 rows=3 width=1)
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=1)
+                                         ->  Seq Scan on t1 t1_1  (cost=0.00..431.00 rows=1 width=1)
+                             ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=1)
+(12 rows)
 
 select t1.*, (select count(*) as ct from generate_series(1, a), t1) from t1;
  a | b | ct 
 ---+---+----
- 1 | 1 |  3
  2 | 2 |  6
  3 | 3 |  9
+ 1 | 1 |  3
 (3 rows)
 
 explain select * from t1 where 0 < (select count(*) from generate_series(1, a), t1);
@@ -3966,24 +3992,24 @@ explain select * from t1 where 0 < (select count(*) from generate_series(1, a), 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1808684647.65 rows=3 width=8)
    ->  Result  (cost=0.00..1808684647.65 rows=1 width=8)
          Filter: (0 < (SubPlan 1))
-         ->  Seq Scan on t1  (cost=0.00..1808684647.64 rows=334 width=16)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..1808684647.64 rows=334 width=16)
+               ->  Seq Scan on t1  (cost=0.00..1808684647.64 rows=334 width=16)
          SubPlan 1
            ->  Aggregate  (cost=0.00..1765431.58 rows=1 width=8)
-                 ->  Nested Loop  (cost=0.00..1765431.58 rows=1000 width=1)
+                 ->  Nested Loop  (cost=0.00..1765431.58 rows=3000 width=1)
                        Join Filter: true
                        ->  Materialize  (cost=0.00..431.00 rows=3 width=1)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=1)
                                    ->  Seq Scan on t1 t1_1  (cost=0.00..431.00 rows=1 width=1)
                        ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=1)
- Optimizer: PQO version 3.27.0
-(13 rows)
+(14 rows)
 
 select * from t1 where 0 < (select count(*) from generate_series(1, a), t1);
  a | b 
 ---+---
- 1 | 1
  2 | 2
  3 | 3
+ 1 | 1
 (3 rows)
 
 reset optimizer_enforce_subplans;
@@ -4075,27 +4101,28 @@ WHERE EXISTS (
 );
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because no plan has been computed for required properties in GPORCA
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on skip_correlated_t1
-         Filter: (SubPlan 1)
-         SubPlan 1
-           ->  Nested Loop Left Join
-                 ->  Materialize
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             ->  Seq Scan on skip_correlated_t2
-                 ->  Materialize
-                       ->  Nested Loop Left Anti Semi (Not-In) Join
-                             Join Filter: (skip_correlated_t3.a <> skip_correlated_t1.a)
-                             ->  Materialize
-                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                         ->  Seq Scan on skip_correlated_t3
-                             ->  Materialize
-                                   ->  Broadcast Motion 3:3  (slice4; segments: 3)
-                                         ->  Seq Scan on skip_correlated_t2 skip_correlated_t2_1
- Optimizer: Postgres query optimizer
-(18 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on skip_correlated_t1
+               Filter: (SubPlan 1)
+               SubPlan 1
+                 ->  Nested Loop Left Join
+                       ->  Materialize
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                   ->  Seq Scan on skip_correlated_t2
+                       ->  Materialize
+                             ->  Nested Loop Left Anti Semi (Not-In) Join
+                                   Join Filter: (vector_region_1.c1 <> skip_correlated_t1.a)
+                                   ->  Materialize
+                                         ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                               ->  Custom Scan (VectorRegion)
+                                                     ->  Seq Scan on skip_correlated_t3
+                                   ->  Materialize
+                                         ->  Broadcast Motion 3:3  (slice4; segments: 3)
+                                               ->  Seq Scan on skip_correlated_t2 skip_correlated_t2_1
+(20 rows)
 
 DROP TABLE skip_correlated_t1;
 DROP TABLE skip_correlated_t2;
@@ -4125,19 +4152,20 @@ SELECT (
         SELECT a FROM skip_correlated_distributed WHERE a = c
     )
 ) FROM skip_correlated_replicated;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Result
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Seq Scan on skip_correlated_replicated
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on skip_correlated_replicated
    SubPlan 1
      ->  Result
-           Filter: (skip_correlated_distributed.a = skip_correlated_replicated.c)
+           Filter: (vector_region_1.a = vector_region.c)
            ->  Materialize
                  ->  Gather Motion 3:1  (slice2; segments: 3)
-                       ->  Seq Scan on skip_correlated_distributed
- Optimizer: GPORCA
-(10 rows)
+                       ->  Custom Scan (VectorRegion)
+                             ->  Seq Scan on skip_correlated_distributed
+(12 rows)
 
 SELECT (
     SELECT (
@@ -4157,18 +4185,19 @@ SELECT (
         SELECT b FROM skip_correlated_random WHERE b = a
     )
 ) FROM skip_correlated_distributed;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                    QUERY PLAN                                     
+-----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on skip_correlated_distributed
-         SubPlan 1
-           ->  Result
-                 Filter: (skip_correlated_random.b = skip_correlated_distributed.a)
-                 ->  Materialize
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             ->  Seq Scan on skip_correlated_random
- Optimizer: GPORCA
-(9 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on skip_correlated_distributed
+               SubPlan 1
+                 ->  Result
+                       Filter: (vector_region_1.b = skip_correlated_distributed.a)
+                       ->  Materialize
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Seq Scan on skip_correlated_random
+(11 rows)
 
 SELECT (
     SELECT (
@@ -4188,15 +4217,16 @@ SELECT (
         SELECT c FROM skip_correlated_replicated WHERE c = a
     )
 ) FROM skip_correlated_distributed;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on skip_correlated_distributed
-         SubPlan 1
-           ->  Seq Scan on skip_correlated_replicated
-                 Filter: (c = skip_correlated_distributed.a)
- Optimizer: GPORCA
-(6 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on skip_correlated_distributed
+               SubPlan 1
+                 ->  Custom Scan (VectorRegion)
+                       ->  Seq Scan on skip_correlated_replicated
+                             Filter: (c = skip_correlated_distributed.a)
+(8 rows)
 
 SELECT (
     SELECT (
@@ -4228,21 +4258,22 @@ SELECT (
         ) 
     )
 ) AS l1 FROM skip_correlated_replicated ORDER BY l1;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Sort
    Sort Key: ((SubPlan 1))
    ->  Result
          ->  Gather Motion 1:1  (slice1; segments: 1)
-               ->  Seq Scan on skip_correlated_replicated
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on skip_correlated_replicated
          SubPlan 1
            ->  Result
-                 Filter: (skip_correlated_distributed.a = skip_correlated_replicated.c)
+                 Filter: (vector_region_1.a = vector_region.c)
                  ->  Materialize
                        ->  Gather Motion 3:1  (slice2; segments: 3)
-                             ->  Seq Scan on skip_correlated_distributed
- Optimizer: GPORCA
-(12 rows)
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on skip_correlated_distributed
+(14 rows)
 
 SELECT (
     SELECT (
@@ -4266,13 +4297,14 @@ SELECT (
         ) as l3 FROM skip_correlated_random ORDER BY l3 LIMIT 1
     )
 ) AS l1 FROM skip_correlated_replicated ORDER BY l1;
-                                                                                 QUERY PLAN                                                                                  
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                           QUERY PLAN                                                            
+---------------------------------------------------------------------------------------------------------------------------------
  Sort
    Sort Key: ((SubPlan 2))
    ->  Result
          ->  Gather Motion 1:1  (slice1; segments: 1)
-               ->  Seq Scan on skip_correlated_replicated
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on skip_correlated_replicated
          SubPlan 2
            ->  Limit
                  ->  Sort
@@ -4280,15 +4312,16 @@ SELECT (
                        ->  Result
                              ->  Materialize
                                    ->  Gather Motion 3:1  (slice2; segments: 3)
-                                         ->  Seq Scan on skip_correlated_random
+                                         ->  Custom Scan (VectorRegion)
+                                               ->  Seq Scan on skip_correlated_random
                              SubPlan 1
                                ->  Result
-                                     Filter: ((skip_correlated_distributed.a = skip_correlated_replicated.c) AND (skip_correlated_distributed.a = skip_correlated_random.b))
+                                     Filter: ((vector_region_1.a = vector_region.c) AND (vector_region_1.a = vector_region_2.b))
                                      ->  Materialize
                                            ->  Gather Motion 3:1  (slice3; segments: 3)
-                                                 ->  Seq Scan on skip_correlated_distributed
- Optimizer: GPORCA
-(20 rows)
+                                                 ->  Custom Scan (VectorRegion)
+                                                       ->  Seq Scan on skip_correlated_distributed
+(23 rows)
 
 SELECT (
     SELECT (
@@ -4321,7 +4354,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
              ->  Limit
                    ->  Seq Scan on gp_segment_configuration
                          Filter: (dbid = gp_distribution_policy.numsegments)
- Optimizer: Postgres-based planner
 (8 rows)
 
 DROP TABLE skip_correlated_distributed;
@@ -4343,16 +4375,17 @@ WHERE NOT EXISTS (
     FROM B
     WHERE (a.j = b.i AND a.i = b.i)
 );
-                                  QUERY PLAN
-------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=8)
-   ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: ((a.j = b.i) AND (a.i = b.i))
-         ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
-         ->  Hash  (cost=431.00..431.00 rows=2 width=4)
-               ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
- Optimizer: GPORCA
-(7 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=8)
+         ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=8)
+               Hash Cond: ((a.j = vector_region.i) AND (a.i = vector_region.i))
+               ->  Seq Scan on a  (cost=0.00..431.00 rows=2 width=8)
+               ->  Hash  (cost=431.00..431.00 rows=2 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                           ->  Seq Scan on b  (cost=0.00..431.00 rows=2 width=4)
+(9 rows)
 
 SELECT *
 FROM a
@@ -4363,9 +4396,9 @@ WHERE NOT EXISTS (
 );
  i  | j  
 ----+----
- 78 | -1
  19 |  5
  99 | 62
+ 78 | -1
 (3 rows)
 
 -- ----------------------------------------------------------------------

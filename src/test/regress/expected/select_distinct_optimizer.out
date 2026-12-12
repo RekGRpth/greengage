@@ -130,26 +130,29 @@ SELECT DISTINCT p.age FROM person* p ORDER BY age using >;
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Aggregate
    Output: count()
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  GroupAggregate
-               Group Key: tenk1.two, tenk1.four, tenk1.two
-               ->  Sort
-                     Output: two, four
-                     Sort Key: tenk1.two, tenk1.four, tenk1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: two, four
-                           Hash Key: two, four, two
-                           ->  Streaming HashAggregate
-                                 Output: two, four
-                                 Group Key: tenk1.two, tenk1.four, tenk1.two
-                                 ->  Seq Scan on public.tenk1
-                                       Output: two, four
+         ->  Custom Scan (VectorRegion)
+               ->  GroupAggregate
+                     Group Key: vector_region.two, vector_region.four, vector_region.two
+                     ->  Sort
+                           Output: vector_region.two, vector_region.four
+                           Sort Key: vector_region.two, vector_region.four, vector_region.two
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Output: vector_region.two, vector_region.four
+                                 Hash Key: vector_region.two, vector_region.four, vector_region.two
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.two, vector_region.four
+                                       ->  Streaming HashAggregate
+                                             Output: tenk1.two, tenk1.four
+                                             Group Key: tenk1.two, tenk1.four, tenk1.two
+                                             ->  Seq Scan on public.tenk1
+                                                   Output: tenk1.two, tenk1.four
  Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(20 rows)
 
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
@@ -343,80 +346,92 @@ EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.54 rows=1 width=8)
    ->  Nested Loop  (cost=0.00..1324032.54 rows=1 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
+         Join Filter: (vector_region.a IS DISTINCT FROM vector_region_1.a)
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-               ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
-         ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+               ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(9 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.54 rows=1 width=8)
-   ->  Nested Loop Left Join  (cost=0.00..1324032.54 rows=1 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
-         ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
-         ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.54 rows=1 width=8)
+         ->  Nested Loop Left Join  (cost=0.00..1324032.54 rows=1 width=8)
+               Join Filter: (distinct_1.a IS DISTINCT FROM vector_region.a)
+               ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+               ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                 ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.54 rows=1 width=8)
-   ->  Nested Loop Left Join  (cost=0.00..1324032.54 rows=1 width=8)
-         Join Filter: (distinct_1.a IS DISTINCT FROM distinct_2.a)
-         ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
-         ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.54 rows=1 width=8)
+         ->  Nested Loop Left Join  (cost=0.00..1324032.54 rows=1 width=8)
+               Join Filter: (vector_region.a IS DISTINCT FROM distinct_2.a)
+               ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+               ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                 ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+(10 rows)
 
 EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=8)
    ->  Hash Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: (NOT (distinct_1.a IS DISTINCT FROM distinct_2.a))
-         ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+         Hash Cond: (NOT (vector_region.a IS DISTINCT FROM vector_region_1.a))
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+               ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(9 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=8)
    ->  Hash Left Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: (NOT (distinct_1.a IS DISTINCT FROM distinct_2.a))
-         ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+         Hash Cond: (NOT (vector_region.a IS DISTINCT FROM vector_region_1.a))
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+               ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(9 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=8)
    ->  Hash Left Join  (cost=0.00..862.00 rows=1 width=8)
-         Hash Cond: (NOT (distinct_2.a IS DISTINCT FROM distinct_1.a))
-         ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
+         Hash Cond: (NOT (vector_region.a IS DISTINCT FROM vector_region_1.a))
+         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+               ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(9 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 |  
  2 |  
+ 1 |  
  2 | 1
    | 1
 (4 rows)
@@ -433,10 +448,10 @@ SELECT * FROM distinct_1 left join  distinct_2 on distinct_1.a IS DISTINCT FROM 
 SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 2 | 1
-   | 1
  2 |  
  1 |  
+ 2 | 1
+   | 1
 (4 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -457,8 +472,8 @@ SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FR
 SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 | 1
    |  
+ 1 | 1
 (2 rows)
 
 DROP TABLE distinct_1;
@@ -545,8 +560,8 @@ SELECT * FROM t1_issue_15033;
 (1 row)
 
 INSERT INTO t2_issue_15033 VALUES(10);
-DETAIL:  Failing row contains (10).
 ERROR:  new row for relation "t2_issue_15033" violates check constraint "t2_issue_15033_check"
+DETAIL:  Failing row contains (10).
 SELECT * FROM t2_issue_15033;
  c 
 ---

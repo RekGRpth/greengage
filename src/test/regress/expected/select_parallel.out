@@ -18,20 +18,21 @@ set max_parallel_workers_per_gather=4;
 -- Parallel Append with partial-subplans
 explain (costs off)
   select round(avg(aa)), sum(aa) from a_star;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Append
-                     ->  Seq Scan on a_star
-                     ->  Seq Scan on b_star
-                     ->  Seq Scan on c_star
-                     ->  Seq Scan on d_star
-                     ->  Seq Scan on e_star
-                     ->  Seq Scan on f_star
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on a_star
+                           ->  Seq Scan on b_star
+                           ->  Seq Scan on c_star
+                           ->  Seq Scan on d_star
+                           ->  Seq Scan on e_star
+                           ->  Seq Scan on f_star
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select round(avg(aa)), sum(aa) from a_star a1;
  round | sum 
@@ -44,20 +45,21 @@ alter table c_star set (parallel_workers = 0);
 alter table d_star set (parallel_workers = 0);
 explain (costs off)
   select round(avg(aa)), sum(aa) from a_star;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Append
-                     ->  Seq Scan on a_star
-                     ->  Seq Scan on b_star
-                     ->  Seq Scan on c_star
-                     ->  Seq Scan on d_star
-                     ->  Seq Scan on e_star
-                     ->  Seq Scan on f_star
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on a_star
+                           ->  Seq Scan on b_star
+                           ->  Seq Scan on c_star
+                           ->  Seq Scan on d_star
+                           ->  Seq Scan on e_star
+                           ->  Seq Scan on f_star
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select round(avg(aa)), sum(aa) from a_star a2;
  round | sum 
@@ -72,20 +74,21 @@ alter table e_star set (parallel_workers = 0);
 alter table f_star set (parallel_workers = 0);
 explain (costs off)
   select round(avg(aa)), sum(aa) from a_star;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Append
-                     ->  Seq Scan on a_star
-                     ->  Seq Scan on b_star
-                     ->  Seq Scan on c_star
-                     ->  Seq Scan on d_star
-                     ->  Seq Scan on e_star
-                     ->  Seq Scan on f_star
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on a_star
+                           ->  Seq Scan on b_star
+                           ->  Seq Scan on c_star
+                           ->  Seq Scan on d_star
+                           ->  Seq Scan on e_star
+                           ->  Seq Scan on f_star
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select round(avg(aa)), sum(aa) from a_star a3;
  round | sum 
@@ -103,20 +106,21 @@ alter table f_star reset (parallel_workers);
 set enable_parallel_append to off;
 explain (costs off)
   select round(avg(aa)), sum(aa) from a_star;
-                     QUERY PLAN                      
------------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Append
-                     ->  Seq Scan on a_star
-                     ->  Seq Scan on b_star
-                     ->  Seq Scan on c_star
-                     ->  Seq Scan on d_star
-                     ->  Seq Scan on e_star
-                     ->  Seq Scan on f_star
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on a_star
+                           ->  Seq Scan on b_star
+                           ->  Seq Scan on c_star
+                           ->  Seq Scan on d_star
+                           ->  Seq Scan on e_star
+                           ->  Seq Scan on f_star
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select round(avg(aa)), sum(aa) from a_star a4;
  round | sum 
@@ -143,41 +147,44 @@ create table part_pa_test_p2 partition of part_pa_test for values from (0) to (m
 explain (costs off)
 	select (select max((select pa1.b from part_pa_test pa1 where pa1.a = pa2.a)))
 	from part_pa_test pa2;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Append
-                     ->  Seq Scan on part_pa_test_p1 pa2
-                     ->  Seq Scan on part_pa_test_p2 pa2_1
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on part_pa_test_p1 pa2
+                           ->  Seq Scan on part_pa_test_p2 pa2_1
                SubPlan 1
                  ->  Result
-                       Filter: (pa1.a = pa2.a)
+                       Filter: (vector_region_1.c2 = vector_region.c1)
                        ->  Materialize
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                   ->  Append
-                                         ->  Seq Scan on part_pa_test_p1 pa1
-                                         ->  Seq Scan on part_pa_test_p2 pa1_1
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Append
+                                               ->  Seq Scan on part_pa_test_p1 pa1
+                                               ->  Seq Scan on part_pa_test_p2 pa1_1
    SubPlan 2
      ->  Result
  Optimizer: Postgres query optimizer
-(17 rows)
+(19 rows)
 
 drop table part_pa_test;
 -- test with leader participation disabled
 set parallel_leader_participation = off;
 explain (costs off)
   select count(*) from tenk1 where stringu1 = 'GRAAAA';
-                       QUERY PLAN                        
----------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
-                     Filter: (stringu1 = 'GRAAAA'::name)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
+                           Filter: (stringu1 = 'GRAAAA'::name)
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 select count(*) from tenk1 where stringu1 = 'GRAAAA';
  count 
@@ -190,15 +197,16 @@ select count(*) from tenk1 where stringu1 = 'GRAAAA';
 set max_parallel_workers = 0;
 explain (costs off)
   select count(*) from tenk1 where stringu1 = 'GRAAAA';
-                       QUERY PLAN                        
----------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
-                     Filter: (stringu1 = 'GRAAAA'::name)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
+                           Filter: (stringu1 = 'GRAAAA'::name)
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 select count(*) from tenk1 where stringu1 = 'GRAAAA';
  count 
@@ -213,8 +221,8 @@ alter table tenk1 set (parallel_workers = 4);
 explain (verbose, costs off)
 select sp_parallel_restricted(unique1) from tenk1
   where stringu1 = 'GRAAAA' order by 1;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: (sp_parallel_restricted(unique1))
    Merge Key: (sp_parallel_restricted(unique1))
@@ -231,18 +239,21 @@ select sp_parallel_restricted(unique1) from tenk1
 -- test parallel plan when group by expression is in target list.
 explain (costs off)
 	select length(stringu1) from tenk1 group by length(stringu1);
-                         QUERY PLAN
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: (length((stringu1)::text))
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: (length((stringu1)::text))
-               ->  HashAggregate
-                     Group Key: length((stringu1)::text)
-                     ->  Seq Scan on tenk1
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region_1.c1
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region_1.c1
+                     ->  Custom Scan (VectorRegion)
+                           ->  HashAggregate
+                                 Group Key: vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(9 rows)
+(12 rows)
 
 select length(stringu1) from tenk1 group by length(stringu1);
  length 
@@ -252,21 +263,23 @@ select length(stringu1) from tenk1 group by length(stringu1);
 
 explain (costs off)
 	select stringu1, count(*) from tenk1 group by stringu1 order by stringu1;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: stringu1
+   Merge Key: vector_region_1.c1
    ->  Sort
-         Sort Key: stringu1
-         ->  Finalize HashAggregate
-               Group Key: stringu1
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: stringu1
-                     ->  Partial HashAggregate
-                           Group Key: stringu1
-                           ->  Seq Scan on tenk1
+         Sort Key: vector_region_1.c1
+         ->  Custom Scan (VectorRegion)
+               ->  Finalize HashAggregate
+                     Group Key: vector_region.c1
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Partial HashAggregate
+                                       Group Key: tenk1.stringu1
+                                       ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(10 rows)
+(14 rows)
 
 -- test that parallel plan for aggregates is not selected when
 -- target list contains parallel restricted clause.
@@ -287,15 +300,16 @@ explain (costs off)
 -- test prepared statement
 prepare tenk1_count(integer) As select  count((unique1)) from tenk1 where hundred > $1;
 explain (costs off) execute tenk1_count(1);
-                   QUERY PLAN                   
-------------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
-                     Filter: (hundred > 1)
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
+                           Filter: (hundred > 1)
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 execute tenk1_count(1);
  count 
@@ -309,19 +323,21 @@ alter table tenk2 set (parallel_workers = 0);
 explain (costs off)
 	select count(*) from tenk1 where (two, four) not in
 	(select hundred, thousand from tenk2 where thousand > 100);
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Nested Loop Left Anti Semi (Not-In) Join
-               Join Filter: ((tenk1.two = tenk2.hundred) AND (tenk1.four = tenk2.thousand))
-               ->  Seq Scan on tenk1
-               ->  Materialize
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                           ->  Seq Scan on tenk2
-                                 Filter: (thousand > 100)
+         ->  Custom Scan (VectorRegion)
+               ->  Nested Loop Left Anti Semi (Not-In) Join
+                     Join Filter: ((tenk1.two = vector_region.c1) AND (tenk1.four = vector_region.c2))
+                     ->  Seq Scan on tenk1
+                     ->  Materialize
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on tenk2
+                                             Filter: (thousand > 100)
  Optimizer: Postgres query optimizer
-(10 rows)
+(12 rows)
 
 select count(*) from tenk1 where (two, four) not in
 	(select hundred, thousand from tenk2 where thousand > 100);
@@ -342,9 +358,10 @@ explain (costs off)
          SubPlan 1
            ->  Materialize
                  ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                       ->  Seq Scan on tenk2
+                       ->  Custom Scan (VectorRegion)
+                             ->  Seq Scan on tenk2
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 alter table tenk2 reset (parallel_workers);
 -- test parallel plan for a query containing initplan.
@@ -361,13 +378,15 @@ explain (costs off)
    InitPlan 1 (returns $1)  (slice2)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice3; segments: 3)
-                 ->  Partial Aggregate
-                       ->  Seq Scan on tenk2
+                 ->  Custom Scan (VectorRegion)
+                       ->  Partial Aggregate
+                             ->  Seq Scan on tenk2
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on tenk1
-               Filter: (unique1 = $1)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on tenk1
+                     Filter: (unique1 = $1)
  Optimizer: Postgres query optimizer
-(10 rows)
+(12 rows)
 
 select count(*) from tenk1
     where tenk1.unique1 = (Select max(tenk2.unique1) from tenk2);
@@ -487,24 +506,26 @@ select count(*) from tenk1
   left join (select tenk2.unique1 from tenk2 order by 1 limit 1000) ss
   on tenk1.unique1 < ss.unique1 + 1
   where tenk1.unique1 < 2;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Aggregate
    ->  Nested Loop Left Join
-         Join Filter: (tenk1.unique1 < (tenk2.unique1 + 1))
+         Join Filter: (vector_region.c1 < (vector_region_1.unique1 + 1))
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Seq Scan on tenk1
-                     Filter: (unique1 < 2)
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1
+                           Filter: (unique1 < 2)
          ->  Materialize
                ->  Limit
                      ->  Gather Motion 3:1  (slice2; segments: 3)
-                           Merge Key: tenk2.unique1
+                           Merge Key: vector_region_1.unique1
                            ->  Limit
-                                 ->  Sort
-                                       Sort Key: tenk2.unique1
-                                       ->  Seq Scan on tenk2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Sort
+                                             Sort Key: tenk2.unique1
+                                             ->  Seq Scan on tenk2
  Optimizer: Postgres query optimizer
-(15 rows)
+(17 rows)
 
 select count(*) from tenk1
   left join (select tenk2.unique1 from tenk2 order by 1 limit 1000) ss
@@ -537,22 +558,23 @@ END $$;
 set work_mem='64kB';  --set small work mem to force lossy pages
 explain (costs off)
 	select count(*) from tenk1, tenk2 where tenk1.hundred > 1 and tenk2.thousand=0;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Nested Loop
-                     ->  Seq Scan on tenk2
-                           Filter: (thousand = 0)
-                     ->  Materialize
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                 ->  Bitmap Heap Scan on tenk1
-                                       Recheck Cond: (hundred > 1)
-                                       ->  Bitmap Index Scan on tenk1_hundred
-                                             Index Cond: (hundred > 1)
+               ->  Custom Scan (VectorRegion)
+                     ->  Nested Loop
+                           ->  Seq Scan on tenk2
+                                 Filter: (thousand = 0)
+                           ->  Materialize
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Bitmap Heap Scan on tenk1
+                                             Recheck Cond: (hundred > 1)
+                                             ->  Bitmap Index Scan on tenk1_hundred
+                                                   Index Cond: (hundred > 1)
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 select count(*) from tenk1, tenk2 where tenk1.hundred > 1 and tenk2.thousand=0;
  count 
@@ -575,20 +597,20 @@ alter table tenk2 set (parallel_workers = 0);
 explain (analyze, timing off, summary off, costs off)
    select count(*) from tenk1, tenk2 where tenk1.hundred > 1
         and tenk2.thousand=0;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Partial Aggregate (actual rows=1 loops=1)
-               ->  Nested Loop (actual rows=49000 loops=1)
-                     ->  Seq Scan on tenk2 (actual rows=5 loops=1)
-                           Filter: (thousand = 0)
-                           Rows Removed by Filter: 3363
-                     ->  Materialize (actual rows=9800 loops=5)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=9800 loops=1)
-                                 ->  Seq Scan on tenk1 (actual rows=3320 loops=1)
-                                       Filter: (hundred > 1)
-                                       Rows Removed by Filter: 66
+               ->  Custom Scan (VectorRegion) (actual rows=49000 loops=1)
+                     ->  Nested Loop (actual rows=49000 loops=1)
+                           ->  Seq Scan on tenk2 (never executed)
+                                 Filter: (thousand = 0)
+                           ->  Materialize (actual rows=9800 loops=5)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=9800 loops=1)
+                                       ->  Custom Scan (VectorRegion) (never executed)
+                                             ->  Seq Scan on tenk1 (never executed)
+                                                   Filter: (hundred > 1)
  Optimizer: Postgres query optimizer
 (13 rows)
 
@@ -617,13 +639,12 @@ select * from explain_parallel_sort_stats();
    ->  Values Scan on "*VALUES*" (actual rows=3 loops=1)
    ->  Materialize (actual rows=10000 loops=3)
          ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=10000 loops=1)
-               Merge Key: tenk1.ten
-               ->  Sort (actual rows=3386 loops=1)
-                     Sort Key: tenk1.ten
-                     Sort Method:  quicksort  Memory: xxx
-                     Executor Memory: xxx  Segments: 3  Max: 203kB (segment 1)
-                     ->  Seq Scan on tenk1 (actual rows=3386 loops=1)
-                           Filter: (ten < 100)
+               Merge Key: vector_region.ten
+               ->  Custom Scan (VectorRegion) (actual rows=3386 loops=1)
+                     ->  Sort (actual rows=3386 loops=1)
+                           Sort Key: tenk1.ten
+                           ->  Seq Scan on tenk1 (never executed)
+                                 Filter: (ten < 100)
  Optimizer: Postgres query optimizer
 (11 rows)
 
@@ -664,19 +685,20 @@ reset enable_nestloop;
 set enable_hashagg = false;
 explain (costs off)
    select count(*) from tenk1 group by twenty;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize GroupAggregate
-   Group Key: twenty
+   Group Key: vector_region.c1
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: twenty
-         ->  Partial GroupAggregate
-               Group Key: twenty
-               ->  Sort
-                     Sort Key: twenty
-                     ->  Seq Scan on tenk1
+         Merge Key: vector_region.c1
+         ->  Custom Scan (VectorRegion)
+               ->  Partial GroupAggregate
+                     Group Key: tenk1.twenty
+                     ->  Sort
+                           Sort Key: tenk1.twenty
+                           ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(10 rows)
+(11 rows)
 
 select count(*) from tenk1 group by twenty;
  count 
@@ -712,41 +734,43 @@ end;
 $$ language plpgsql PARALLEL SAFE;
 explain (costs off, verbose)
     select ten, sp_simple_func(ten) from tenk1 where ten < 100 order by ten;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ten, (sp_simple_func(ten))
-   Merge Key: ten
+   Output: vector_region.c1, (sp_simple_func(vector_region.c1))
+   Merge Key: vector_region.c1
    ->  Result
-         Output: ten, sp_simple_func(ten)
-         ->  Sort
-               Output: ten
-               Sort Key: tenk1.ten
-               ->  Seq Scan on public.tenk1
-                     Output: ten
-                     Filter: (tenk1.ten < 100)
+         Output: vector_region.c1, sp_simple_func(vector_region.c1)
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.c1
+               ->  Sort
+                     Output: tenk1.ten
+                     Sort Key: tenk1.ten
+                     ->  Seq Scan on public.tenk1
+                           Output: tenk1.ten
+                           Filter: (tenk1.ten < 100)
  Optimizer: Postgres query optimizer
- Settings: enable_hashagg=off, min_parallel_table_scan_size=0, optimizer=off, parallel_setup_cost=0, parallel_tuple_cost=0
-(13 rows)
+(15 rows)
 
 drop function sp_simple_func(integer);
 -- test handling of SRFs in targetlist (bug in 10.0)
 explain (costs off)
    select count(*), generate_series(1,2) from tenk1 group by twenty;
-                      QUERY PLAN                      
-------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  ProjectSet
    ->  Finalize GroupAggregate
-         Group Key: twenty
+         Group Key: vector_region.c1
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: twenty
-               ->  Partial GroupAggregate
-                     Group Key: twenty
-                     ->  Sort
-                           Sort Key: twenty
-                           ->  Seq Scan on tenk1
+               Merge Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)
+                     ->  Partial GroupAggregate
+                           Group Key: tenk1.twenty
+                           ->  Sort
+                                 Sort Key: tenk1.twenty
+                                 ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 select count(*), generate_series(1,2) from tenk1 group by twenty;
  count | generate_series 
@@ -797,19 +821,20 @@ select count(*), generate_series(1,2) from tenk1 group by twenty;
 set parallel_leader_participation = off;
 explain (costs off)
    select count(*) from tenk1 group by twenty;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Finalize GroupAggregate
-   Group Key: twenty
+   Group Key: vector_region.c1
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: twenty
-         ->  Partial GroupAggregate
-               Group Key: twenty
-               ->  Sort
-                     Sort Key: twenty
-                     ->  Seq Scan on tenk1
+         Merge Key: vector_region.c1
+         ->  Custom Scan (VectorRegion)
+               ->  Partial GroupAggregate
+                     Group Key: tenk1.twenty
+                     ->  Sort
+                           Sort Key: tenk1.twenty
+                           ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(10 rows)
+(11 rows)
 
 select count(*) from tenk1 group by twenty;
  count 
@@ -851,18 +876,19 @@ select * from
    ->  Materialize
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Finalize GroupAggregate
-                     Group Key: tenk1.string4
+                     Group Key: vector_region.c1
                      ->  Sort
-                           Sort Key: tenk1.string4
+                           Sort Key: vector_region.c1
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: tenk1.string4
-                                 ->  Partial GroupAggregate
-                                       Group Key: tenk1.string4
-                                       ->  Sort
-                                             Sort Key: tenk1.string4
-                                             ->  Seq Scan on tenk1
+                                 Hash Key: vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Partial GroupAggregate
+                                             Group Key: tenk1.string4
+                                             ->  Sort
+                                                   Sort Key: tenk1.string4
+                                                   ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(16 rows)
+(17 rows)
 
 select * from
   (select string4, count(unique2)
@@ -872,16 +898,16 @@ select * from
 ---------+-------+---
  AAAAxx  |  2500 | 1
  HHHHxx  |  2500 | 1
- OOOOxx  |  2500 | 1
  VVVVxx  |  2500 | 1
+ OOOOxx  |  2500 | 1
  AAAAxx  |  2500 | 2
  HHHHxx  |  2500 | 2
- OOOOxx  |  2500 | 2
  VVVVxx  |  2500 | 2
+ OOOOxx  |  2500 | 2
  AAAAxx  |  2500 | 3
  HHHHxx  |  2500 | 3
- OOOOxx  |  2500 | 3
  VVVVxx  |  2500 | 3
+ OOOOxx  |  2500 | 3
 (12 rows)
 
 reset enable_material;
@@ -893,10 +919,11 @@ select avg(unique1::int8) from tenk1;
 ------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 select avg(unique1::int8) from tenk1;
           avg          
@@ -907,17 +934,18 @@ select avg(unique1::int8) from tenk1;
 -- gather merge test with a LIMIT
 explain (costs off)
   select fivethous from tenk1 order by fivethous limit 4;
-                   QUERY PLAN                   
-------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: fivethous
+         Merge Key: vector_region.fivethous
          ->  Limit
-               ->  Sort
-                     Sort Key: fivethous
-                     ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: tenk1.fivethous
+                           ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 select fivethous from tenk1 order by fivethous limit 4;
  fivethous 
@@ -932,17 +960,18 @@ select fivethous from tenk1 order by fivethous limit 4;
 set max_parallel_workers = 0;
 explain (costs off)
    select string4 from tenk1 order by string4 limit 5;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: string4
+         Merge Key: vector_region.string4
          ->  Limit
-               ->  Sort
-                     Sort Key: string4
-                     ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: tenk1.string4
+                           ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 select string4 from tenk1 order by string4 limit 5;
  string4 
@@ -960,17 +989,18 @@ select string4 from tenk1 order by string4 limit 5;
 set parallel_leader_participation = off;
 explain (costs off)
    select string4 from tenk1 order by string4 limit 5;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: string4
+         Merge Key: vector_region.string4
          ->  Limit
-               ->  Sort
-                     Sort Key: string4
-                     ->  Seq Scan on tenk1
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: tenk1.string4
+                           ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(8 rows)
+(9 rows)
 
 select string4 from tenk1 order by string4 limit 5;
  string4 
@@ -1044,54 +1074,60 @@ reset role;
 explain (costs off, verbose)
   select count(*) from tenk1 a where (unique1, two) in
     (select unique1, row_number() over() from tenk1 b);
-                                                                                               QUERY PLAN                                                                                                
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                  QUERY PLAN                                                                                                   
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Output: (PARTIAL count(*))
-         ->  Partial Aggregate
-               Output: PARTIAL count(*)
-               ->  Hash Semi Join
-                     Hash Cond: ((a.unique1 = b.unique1) AND (a.two = (row_number() OVER (?))))
-                     ->  Seq Scan on public.tenk1 a
-                           Output: a.unique1, a.unique2, a.two, a.four, a.ten, a.twenty, a.hundred, a.thousand, a.twothousand, a.fivethous, a.tenthous, a.odd, a.even, a.stringu1, a.stringu2, a.string4
-                     ->  Hash
-                           Output: b.unique1, (row_number() OVER (?))
-                           ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                                 Output: b.unique1, (row_number() OVER (?))
-                                 Hash Key: b.unique1
-                                 ->  WindowAgg
-                                       Output: b.unique1, row_number() OVER (?)
-                                       ->  Gather Motion 3:1  (slice3; segments: 3)
-                                             Output: b.unique1
-                                             ->  Seq Scan on public.tenk1 b
-                                                   Output: b.unique1
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL count(*))
+               ->  Partial Aggregate
+                     Output: PARTIAL count(*)
+                     ->  Hash Semi Join
+                           Hash Cond: ((a.unique1 = vector_region.c1) AND (a.two = (row_number() OVER (?))))
+                           ->  Seq Scan on public.tenk1 a
+                                 Output: a.unique1, a.unique2, a.two, a.four, a.ten, a.twenty, a.hundred, a.thousand, a.twothousand, a.fivethous, a.tenthous, a.odd, a.even, a.stringu1, a.stringu2, a.string4
+                           ->  Hash
+                                 Output: vector_region.c1, (row_number() OVER (?))
+                                 ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                                       Output: vector_region.c1, (row_number() OVER (?))
+                                       Hash Key: vector_region.c1
+                                       ->  WindowAgg
+                                             Output: vector_region.c1, row_number() OVER (?)
+                                             ->  Gather Motion 3:1  (slice3; segments: 3)
+                                                   Output: vector_region.c1
+                                                   ->  Custom Scan (VectorRegion)
+                                                         Output: vector_region.c1
+                                                         ->  Seq Scan on public.tenk1 b
+                                                               Output: b.unique1
  Optimizer: Postgres query optimizer
- Settings: min_parallel_table_scan_size=0, parallel_setup_cost=0, parallel_tuple_cost=0
-(23 rows)
+(27 rows)
 
 -- LIMIT/OFFSET within sub-selects can't be pushed to workers.
 explain (costs off)
   select * from tenk1 a where two in
     (select two from tenk1 b where stringu1 like '%AAAA' limit 3);
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.two = b.two)
-         ->  Seq Scan on tenk1 a
-         ->  Hash
-               ->  Broadcast Motion 1:3  (slice2; segments: 1)
-                     ->  HashAggregate
-                           Group Key: b.two
-                           ->  Limit
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.two = vector_region_1.c1)
+               ->  Seq Scan on tenk1 a
+               ->  Hash
+                     ->  Broadcast Motion 1:3  (slice2; segments: 1)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  HashAggregate
+                                       Group Key: vector_region.two
                                        ->  Limit
-                                             ->  Seq Scan on tenk1 b
-                                                   Filter: (stringu1 ~~ '%AAAA'::text)
+                                             ->  Gather Motion 3:1  (slice3; segments: 3)
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Limit
+                                                               ->  Seq Scan on tenk1 b
+                                                                     Filter: (stringu1 ~~ '%AAAA'::text)
  Optimizer: Postgres query optimizer
-(14 rows)
+(17 rows)
 
 -- to increase the parallel query test coverage
 SAVEPOINT settings;
@@ -1100,9 +1136,10 @@ EXPLAIN (analyze, timing off, summary off, costs off) SELECT * FROM tenk1;
                               QUERY PLAN                              
 ----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=10000 loops=1)
-   ->  Seq Scan on tenk1 (actual rows=3386 loops=1)
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on tenk1 (never executed)
  Optimizer: Postgres query optimizer
-(3 rows)
+(4 rows)
 
 ROLLBACK TO SAVEPOINT settings;
 -- provoke error in worker
@@ -1122,16 +1159,18 @@ EXPLAIN (COSTS OFF)
 SELECT unique1 FROM tenk1 WHERE fivethous = tenthous + 1
 UNION ALL
 SELECT unique1 FROM tenk1 WHERE fivethous = tenthous + 1;
-                     QUERY PLAN                     
-----------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Seq Scan on tenk1
-               Filter: (fivethous = (tenthous + 1))
-         ->  Seq Scan on tenk1 tenk1_1
-               Filter: (fivethous = (tenthous + 1))
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on tenk1
+                     Filter: (fivethous = (tenthous + 1))
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on tenk1 tenk1_1
+                     Filter: (fivethous = (tenthous + 1))
  Optimizer: Postgres query optimizer
-(7 rows)
+(9 rows)
 
 ROLLBACK TO SAVEPOINT settings;
 -- can't use multiple subqueries under a single Gather node due to initPlans
@@ -1142,31 +1181,35 @@ UNION ALL
 SELECT unique1 FROM tenk1 WHERE fivethous =
 	(SELECT unique2 FROM tenk1 WHERE fivethous = 1 LIMIT 1)
 ORDER BY 1;
-                                QUERY PLAN                                
---------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: tenk1.unique1
+   Merge Key: vector_region.c1
    ->  Sort
-         Sort Key: tenk1.unique1
+         Sort Key: vector_region.c1
          ->  Append
-               ->  Seq Scan on tenk1
-                     Filter: (fivethous = $0)
+               ->  Custom Scan (VectorRegion)
                      InitPlan 1 (returns $0)  (slice2)
                        ->  Limit
                              ->  Gather Motion 3:1  (slice3; segments: 3)
-                                   ->  Limit
-                                         ->  Seq Scan on tenk1 tenk1_2
-                                               Filter: (fivethous = 1)
-               ->  Seq Scan on tenk1 tenk1_1
-                     Filter: (fivethous = $1)
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Limit
+                                               ->  Seq Scan on tenk1 tenk1_2
+                                                     Filter: (fivethous = 1)
+                     ->  Seq Scan on tenk1
+                           Filter: (fivethous = $0)
+               ->  Custom Scan (VectorRegion)
                      InitPlan 2 (returns $1)  (slice4)
                        ->  Limit
                              ->  Gather Motion 3:1  (slice5; segments: 3)
-                                   ->  Limit
-                                         ->  Seq Scan on tenk1 tenk1_3
-                                               Filter: (fivethous = 1)
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Limit
+                                               ->  Seq Scan on tenk1 tenk1_3
+                                                     Filter: (fivethous = 1)
+                     ->  Seq Scan on tenk1 tenk1_1
+                           Filter: (fivethous = $1)
  Optimizer: Postgres query optimizer
-(22 rows)
+(26 rows)
 
 -- test interaction with SRFs
 SELECT * FROM information_schema.foreign_data_wrapper_options
@@ -1187,13 +1230,14 @@ CREATE TABLE fooarr(f1 text, f2 int[], f3 text);
 INSERT INTO fooarr VALUES('1', ARRAY[1,2], 'one');
 PREPARE pstmt(text, int[]) AS SELECT * FROM fooarr WHERE f1 = $1 AND f2 = $2;
 EXPLAIN (COSTS OFF) EXECUTE pstmt('1', make_some_array(1,2));
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on fooarr
-         Filter: ((f1 = '1'::text) AND (f2 = '{1,2}'::integer[]))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on fooarr
+               Filter: ((f1 = '1'::text) AND (f2 = '{1,2}'::integer[]))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 EXECUTE pstmt('1', make_some_array(1,2));
  f1 |  f2   | f3  
@@ -1212,16 +1256,18 @@ SELECT 1 FROM tenk1_vw_sec
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Subquery Scan on tenk1_vw_sec
          Filter: ((SubPlan 1) < 100)
-         ->  Seq Scan on tenk1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on tenk1
          SubPlan 1
            ->  Aggregate
                  ->  Result
-                       Filter: (int4_tbl.f1 < tenk1_vw_sec.unique1)
+                       Filter: (vector_region_1.c1 < tenk1_vw_sec.unique1)
                        ->  Materialize
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                   ->  Seq Scan on int4_tbl
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Seq Scan on int4_tbl
  Optimizer: Postgres query optimizer
-(12 rows)
+(14 rows)
 
 rollback;
 -- test that function option SET ROLE works in parallel workers.

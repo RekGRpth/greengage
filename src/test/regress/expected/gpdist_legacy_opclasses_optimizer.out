@@ -165,40 +165,44 @@ create table modern_text (t text) distributed by (t);
 insert into modern_text values ('foo'), ('1');
 -- Only legacy opclasses used. ORCA can deal with this
 explain (costs off) select * from legacy_int a inner join legacy_int b on a.id = b.id;
-                      QUERY PLAN                       
--------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.id = b.id)
-         ->  Seq Scan on legacy_int a
-         ->  Hash
-               ->  Seq Scan on legacy_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.id = vector_region.id)
+               ->  Seq Scan on legacy_int a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on legacy_int b
  Optimizer: Pivotal Optimizer (GPORCA) version 3.9.0
-(7 rows)
+(9 rows)
 
 select * from legacy_int a inner join legacy_int b on a.id = b.id;
  id | id 
 ----+----
+  3 |  3
   1 |  1
   2 |  2
-  3 |  3
 (3 rows)
 
 -- A mixture of legacy and modern opclasses. Needs a Redistribute motion. ORCA
 -- can't handle this, and falls back.
 explain (costs off) select * from legacy_int a inner join modern_int b on a.id = b.id;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.id = b.id)
-         ->  Seq Scan on legacy_int a
-         ->  Hash
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: b.id
-                     ->  Seq Scan on modern_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.id = vector_region.c1)
+               ->  Seq Scan on legacy_int a
+               ->  Hash
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on modern_int b
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 select * from legacy_int a inner join modern_int b on a.id = b.id;
  id | id 
@@ -209,16 +213,18 @@ select * from legacy_int a inner join modern_int b on a.id = b.id;
 
 -- for the sake of completeness, modern opclasses only. No problem for ORCA.
 explain (costs off) select * from modern_int a inner join modern_int b on a.id = b.id;
-                      QUERY PLAN                       
--------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.id = b.id)
-         ->  Seq Scan on modern_int a
-         ->  Hash
-               ->  Seq Scan on modern_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.id = vector_region.id)
+               ->  Seq Scan on modern_int a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on modern_int b
  Optimizer: Pivotal Optimizer (GPORCA) version 3.9.0
-(7 rows)
+(9 rows)
 
 select * from modern_int a inner join modern_int b on a.id = b.id;
  id | id 
@@ -233,18 +239,21 @@ select * from modern_int a inner join modern_int b on a.id = b.id;
 -- the ORCA translator code is conservative, and falls back if there are any mixed
 -- use, even if it would be safe.
 explain (costs off) select * from legacy_int a inner join modern_text b on a.id::text = b.t;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: ((a.id)::text = b.t)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: (a.id)::text
-               ->  Seq Scan on legacy_int a
-         ->  Hash
-               ->  Seq Scan on modern_text b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: ((vector_region.c1)::text = vector_region_1.c1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (vector_region.c1)::text
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on legacy_int a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on modern_text b
  Optimizer: Postgres query optimizer
-(9 rows)
+(12 rows)
 
 select * from legacy_int a inner join modern_text b on a.id::text = b.t;
  id | t 
@@ -258,64 +267,72 @@ create table legacy_domain_over_int(id intdom) distributed by(id cdbhash_int4_op
 insert into legacy_domain_over_int values (1), (2), (3);
 analyze legacy_domain_over_int;
 explain (costs off) select * from legacy_domain_over_int a inner join legacy_domain_over_int b on a.id = b.id;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: ((a.id)::integer = (b.id)::integer)
-         ->  Seq Scan on legacy_domain_over_int a
-         ->  Hash
-               ->  Seq Scan on legacy_domain_over_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: ((a.id)::integer = (vector_region.id)::integer)
+               ->  Seq Scan on legacy_domain_over_int a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on legacy_domain_over_int b
  Optimizer: Pivotal Optimizer (GPORCA) version 3.9.0
-(7 rows)
+(9 rows)
 
 explain (costs off) select * from legacy_int a inner join legacy_domain_over_int b on a.id = b.id;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.id = (b.id)::integer)
-         ->  Seq Scan on legacy_int a
-         ->  Hash
-               ->  Seq Scan on legacy_domain_over_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.id = (vector_region.id)::integer)
+               ->  Seq Scan on legacy_int a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on legacy_domain_over_int b
  Optimizer: Pivotal Optimizer (GPORCA) version 3.9.0
-(7 rows)
+(9 rows)
 
 explain (costs off) select * from modern_int a inner join legacy_domain_over_int b on a.id = b.id;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (a.id = (b.id)::integer)
-         ->  Seq Scan on modern_int a
-         ->  Hash
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: b.id
-                     ->  Seq Scan on legacy_domain_over_int b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (a.id = (vector_region.c1)::integer)
+               ->  Seq Scan on modern_int a
+               ->  Hash
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on legacy_domain_over_int b
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 create type colors as enum ('red', 'green', 'blue');
 create table legacy_enum(color colors) distributed by(color cdbhash_enum_ops);
 insert into legacy_enum values ('red'), ('green'), ('blue');
 explain (costs off) select * from legacy_enum a inner join legacy_enum b on a.color = b.color;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: ((a.color)::anyenum = (b.color)::anyenum)
-         ->  Seq Scan on legacy_enum a
-         ->  Hash
-               ->  Seq Scan on legacy_enum b
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: ((a.color)::anyenum = (vector_region.color)::anyenum)
+               ->  Seq Scan on legacy_enum a
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on legacy_enum b
  Optimizer: Pivotal Optimizer (GPORCA) version 3.41.0
-(7 rows)
+(9 rows)
 
 select * from legacy_enum a inner join legacy_enum b on a.color = b.color;
  color | color 
 -------+-------
- blue  | blue
- red   | red
  green | green
+ red   | red
+ blue  | blue
 (3 rows)
 
 --
@@ -420,14 +437,15 @@ analyze try_distinct_array;
 insert into try_distinct_array select 'n',string_to_array('1~1','~')::int[];
 -- Aggregate with grouping column that does not have legacy hashop
 explain (costs off) select distinct test_array from try_distinct_array;
-                   QUERY PLAN                   
-------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  HashAggregate
-   Group Key: test_array
+   Group Key: vector_region.test_array
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on try_distinct_array
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on try_distinct_array
  Optimizer: Pivotal Optimizer (GPORCA)
-(5 rows)
+(6 rows)
 
 select distinct test_array from try_distinct_array;
  test_array 
@@ -437,17 +455,19 @@ select distinct test_array from try_distinct_array;
 
 -- Hash join on column that does not have legacy hashop
 explain (costs off) select * from try_distinct_array a, try_distinct_array b where a.test_array=b.test_array;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Hash Join
-   Hash Cond: ((a.test_array)::anyarray = (b.test_array)::anyarray)
+   Hash Cond: ((vector_region.test_array)::anyarray = (vector_region_1.test_array)::anyarray)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on try_distinct_array a
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on try_distinct_array a
    ->  Hash
          ->  Gather Motion 3:1  (slice2; segments: 3)
-               ->  Seq Scan on try_distinct_array b
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on try_distinct_array b
  Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+(10 rows)
 
 select * from try_distinct_array a, try_distinct_array b where a.test_array=b.test_array;
  test_char | test_array | test_char | test_array 

@@ -42,8 +42,8 @@ create table lp_bc partition of lp for values in ('b', 'c');
 create table lp_g partition of lp for values in ('g');
 create table lp_null partition of lp for values in (null);
 explain (costs off) select * from lp;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 6 (out of 6)
@@ -51,7 +51,7 @@ explain (costs off) select * from lp;
 (4 rows)
 
 explain (costs off) select * from lp where a > 'a' and a < 'd';
-                           QUERY PLAN                            
+                        QUERY PLAN                         
 -----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
@@ -61,7 +61,7 @@ explain (costs off) select * from lp where a > 'a' and a < 'd';
 (5 rows)
 
 explain (costs off) select * from lp where a > 'a' and a <= 'd';
-                            QUERY PLAN                            
+                         QUERY PLAN                         
 ------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
@@ -71,8 +71,8 @@ explain (costs off) select * from lp where a > 'a' and a <= 'd';
 (5 rows)
 
 explain (costs off) select * from lp where a = 'a';
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 1 (out of 6)
@@ -81,8 +81,8 @@ explain (costs off) select * from lp where a = 'a';
 (5 rows)
 
 explain (costs off) select * from lp where 'a' = a;	/* commuted */
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 1 (out of 6)
@@ -91,8 +91,8 @@ explain (costs off) select * from lp where 'a' = a;	/* commuted */
 (5 rows)
 
 explain (costs off) select * from lp where a is not null;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 5 (out of 6)
@@ -101,8 +101,8 @@ explain (costs off) select * from lp where a is not null;
 (5 rows)
 
 explain (costs off) select * from lp where a is null;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 1 (out of 6)
@@ -111,7 +111,7 @@ explain (costs off) select * from lp where a is null;
 (5 rows)
 
 explain (costs off) select * from lp where a = 'a' or a = 'c';
-                     QUERY PLAN                      
+                        QUERY PLAN                        
 ----------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on lp
@@ -121,7 +121,7 @@ explain (costs off) select * from lp where a = 'a' or a = 'c';
 (5 rows)
 
 explain (costs off) select * from lp where a is not null and (a = 'a' or a = 'c');
-                                       QUERY PLAN                                       
+                                    QUERY PLAN                                    
 ----------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on lp
@@ -131,8 +131,8 @@ explain (costs off) select * from lp where a is not null and (a = 'a' or a = 'c'
 (5 rows)
 
 explain (costs off) select * from lp where a <> 'g';
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 4 (out of 6)
@@ -141,7 +141,7 @@ explain (costs off) select * from lp where a <> 'g';
 (5 rows)
 
 explain (costs off) select * from lp where a <> 'a' and a <> 'd';
-                            QUERY PLAN                             
+                         QUERY PLAN                          
 -------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
@@ -151,8 +151,8 @@ explain (costs off) select * from lp where a <> 'a' and a <> 'd';
 (5 rows)
 
 explain (costs off) select * from lp where a not in ('a', 'd');
-                      QUERY PLAN                      
-------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 4 (out of 6)
@@ -166,28 +166,30 @@ create table coll_pruning_a partition of coll_pruning for values in ('a');
 create table coll_pruning_b partition of coll_pruning for values in ('b');
 create table coll_pruning_def partition of coll_pruning default;
 explain (costs off) select * from coll_pruning where a collate "C" = 'a' collate "C";
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on coll_pruning_a
-         Filter: (a = 'a'::text COLLATE "C")
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on coll_pruning_a
+               Filter: (a = 'a'::text COLLATE "C")
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- collation doesn't match the partitioning collation, no pruning occurs
 explain (costs off) select * from coll_pruning where a collate "POSIX" = 'a' collate "POSIX";
-                          QUERY PLAN                           
----------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on coll_pruning_a
-               Filter: ((a)::text = 'a'::text COLLATE "POSIX")
-         ->  Seq Scan on coll_pruning_b
-               Filter: ((a)::text = 'a'::text COLLATE "POSIX")
-         ->  Seq Scan on coll_pruning_def
-               Filter: ((a)::text = 'a'::text COLLATE "POSIX")
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on coll_pruning_a
+                     Filter: ((a)::text = 'a'::text COLLATE "POSIX")
+               ->  Seq Scan on coll_pruning_b
+                     Filter: ((a)::text = 'a'::text COLLATE "POSIX")
+               ->  Seq Scan on coll_pruning_def
+                     Filter: ((a)::text = 'a'::text COLLATE "POSIX")
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 create table rlp (a int, b varchar) partition by range (a);
 create table rlp_default partition of rlp default partition by list (a);
@@ -216,528 +218,563 @@ explain (costs off) select * from rlp where a < 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rlp1
-         Filter: (a < 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp1
+               Filter: (a < 1)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where 1 > a;	/* commuted */
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rlp1
-         Filter: (1 > a)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp1
+               Filter: (1 > a)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a <= 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a <= 1)
-         ->  Seq Scan on rlp2
-               Filter: (a <= 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a <= 1)
+               ->  Seq Scan on rlp2
+                     Filter: (a <= 1)
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from rlp where a = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp2
-         Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp2
+               Filter: (a = 1)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a = 1::bigint;		/* same as above */
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp2
-         Filter: (a = '1'::bigint)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp2
+               Filter: (a = '1'::bigint)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a = 1::numeric;		/* no pruning */
-                     QUERY PLAN                      
------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp2
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp3abcd
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp3efgh
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp3nullxy
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp3_default
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp4_1
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp4_2
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp4_default
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp5_1
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp5_default
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp_default_10
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp_default_30
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp_default_null
-               Filter: ((a)::numeric = '1'::numeric)
-         ->  Seq Scan on rlp_default_default
-               Filter: ((a)::numeric = '1'::numeric)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp2
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp3abcd
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp3efgh
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp3_default
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp4_2
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp4_default
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp5_1
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp5_default
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp_default_10
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp_default_30
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp_default_null
+                     Filter: ((a)::numeric = '1'::numeric)
+               ->  Seq Scan on rlp_default_default
+                     Filter: ((a)::numeric = '1'::numeric)
  Optimizer: Postgres query optimizer
-(33 rows)
+(34 rows)
 
 explain (costs off) select * from rlp where a <= 10;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a <= 10)
-         ->  Seq Scan on rlp2
-               Filter: (a <= 10)
-         ->  Seq Scan on rlp_default_10
-               Filter: (a <= 10)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a <= 10)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a <= 10)
+               ->  Seq Scan on rlp2
+                     Filter: (a <= 10)
+               ->  Seq Scan on rlp_default_10
+                     Filter: (a <= 10)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a <= 10)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from rlp where a > 10;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: (a > 10)
-         ->  Seq Scan on rlp3efgh
-               Filter: (a > 10)
-         ->  Seq Scan on rlp3nullxy
-               Filter: (a > 10)
-         ->  Seq Scan on rlp3_default
-               Filter: (a > 10)
-         ->  Seq Scan on rlp4_1
-               Filter: (a > 10)
-         ->  Seq Scan on rlp4_2
-               Filter: (a > 10)
-         ->  Seq Scan on rlp4_default
-               Filter: (a > 10)
-         ->  Seq Scan on rlp5_1
-               Filter: (a > 10)
-         ->  Seq Scan on rlp5_default
-               Filter: (a > 10)
-         ->  Seq Scan on rlp_default_30
-               Filter: (a > 10)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a > 10)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp3efgh
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp3_default
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp4_1
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp4_2
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp4_default
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp5_1
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp5_default
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp_default_30
+                     Filter: (a > 10)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a > 10)
  Optimizer: Postgres query optimizer
-(25 rows)
+(26 rows)
 
 explain (costs off) select * from rlp where a < 15;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a < 15)
-         ->  Seq Scan on rlp2
-               Filter: (a < 15)
-         ->  Seq Scan on rlp_default_10
-               Filter: (a < 15)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a < 15)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a < 15)
+               ->  Seq Scan on rlp2
+                     Filter: (a < 15)
+               ->  Seq Scan on rlp_default_10
+                     Filter: (a < 15)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a < 15)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from rlp where a <= 15;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp2
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp3abcd
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp3efgh
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp3nullxy
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp3_default
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp_default_10
-               Filter: (a <= 15)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a <= 15)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp2
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp3abcd
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp3efgh
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp3_default
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp_default_10
+                     Filter: (a <= 15)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a <= 15)
  Optimizer: Postgres query optimizer
-(19 rows)
+(20 rows)
 
 explain (costs off) select * from rlp where a > 15 and b = 'ab';
-                          QUERY PLAN                           
----------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_1
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_2
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_default
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp5_1
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp5_default
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_30
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_default
-               Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_2
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_default
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp5_1
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp5_default
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_30
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_default
+                     Filter: ((a > 15) AND ((b)::text = 'ab'::text))
  Optimizer: Postgres query optimizer
-(19 rows)
+(20 rows)
 
 explain (costs off) select * from rlp where a = 16;
-                QUERY PLAN                
-------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: (a = 16)
-         ->  Seq Scan on rlp3efgh
-               Filter: (a = 16)
-         ->  Seq Scan on rlp3nullxy
-               Filter: (a = 16)
-         ->  Seq Scan on rlp3_default
-               Filter: (a = 16)
  Optimizer: Postgres query optimizer
-(11 rows)
-
-explain (costs off) select * from rlp where a = 16 and b in ('not', 'in', 'here');
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp3_default
-         Filter: ((a = 16) AND ((b)::text = ANY ('{not,in,here}'::text[])))
  Optimizer: Postgres query optimizer
-(4 rows)
-
-explain (costs off) select * from rlp where a = 16 and b < 'ab';
-                       QUERY PLAN                        
----------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp3_default
-         Filter: (((b)::text < 'ab'::text) AND (a = 16))
  Optimizer: Postgres query optimizer
-(4 rows)
-
-explain (costs off) select * from rlp where a = 16 and b <= 'ab';
-                           QUERY PLAN                           
-----------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: (((b)::text <= 'ab'::text) AND (a = 16))
-         ->  Seq Scan on rlp3_default
-               Filter: (((b)::text <= 'ab'::text) AND (a = 16))
  Optimizer: Postgres query optimizer
-(7 rows)
-
-explain (costs off) select * from rlp where a = 16 and b is null;
                  QUERY PLAN                 
 --------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp3nullxy
-         Filter: ((b IS NULL) AND (a = 16))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: (a = 16)
+               ->  Seq Scan on rlp3efgh
+                     Filter: (a = 16)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (a = 16)
+               ->  Seq Scan on rlp3_default
+                     Filter: (a = 16)
  Optimizer: Postgres query optimizer
-(4 rows)
+(12 rows)
+
+explain (costs off) select * from rlp where a = 16 and b in ('not', 'in', 'here');
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp3_default
+               Filter: ((a = 16) AND ((b)::text = ANY ('{not,in,here}'::text[])))
+ Optimizer: Postgres query optimizer
+(5 rows)
+
+explain (costs off) select * from rlp where a = 16 and b < 'ab';
+                          QUERY PLAN                           
+---------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp3_default
+               Filter: (((b)::text < 'ab'::text) AND (a = 16))
+ Optimizer: Postgres query optimizer
+(5 rows)
+
+explain (costs off) select * from rlp where a = 16 and b <= 'ab';
+                              QUERY PLAN                              
+----------------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: (((b)::text <= 'ab'::text) AND (a = 16))
+               ->  Seq Scan on rlp3_default
+                     Filter: (((b)::text <= 'ab'::text) AND (a = 16))
+ Optimizer: Postgres query optimizer
+(8 rows)
+
+explain (costs off) select * from rlp where a = 16 and b is null;
+                    QUERY PLAN                    
+--------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp3nullxy
+               Filter: ((b IS NULL) AND (a = 16))
+ Optimizer: Postgres query optimizer
+(5 rows)
 
 explain (costs off) select * from rlp where a = 16 and b is not null;
-                      QUERY PLAN                      
-------------------------------------------------------
+                         QUERY PLAN                         
+------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: ((b IS NOT NULL) AND (a = 16))
-         ->  Seq Scan on rlp3efgh
-               Filter: ((b IS NOT NULL) AND (a = 16))
-         ->  Seq Scan on rlp3nullxy
-               Filter: ((b IS NOT NULL) AND (a = 16))
-         ->  Seq Scan on rlp3_default
-               Filter: ((b IS NOT NULL) AND (a = 16))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: ((b IS NOT NULL) AND (a = 16))
+               ->  Seq Scan on rlp3efgh
+                     Filter: ((b IS NOT NULL) AND (a = 16))
+               ->  Seq Scan on rlp3nullxy
+                     Filter: ((b IS NOT NULL) AND (a = 16))
+               ->  Seq Scan on rlp3_default
+                     Filter: ((b IS NOT NULL) AND (a = 16))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from rlp where a is null;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp_default_null
-         Filter: (a IS NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp_default_null
+               Filter: (a IS NULL)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a is not null;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp2
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp3abcd
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp3efgh
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp3nullxy
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp3_default
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp4_1
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp4_2
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp4_default
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp5_1
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp5_default
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp_default_10
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp_default_30
-               Filter: (a IS NOT NULL)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a IS NOT NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp2
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp3abcd
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp3efgh
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp3_default
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp4_1
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp4_2
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp4_default
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp5_1
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp5_default
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp_default_10
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp_default_30
+                     Filter: (a IS NOT NULL)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a IS NOT NULL)
  Optimizer: Postgres query optimizer
-(31 rows)
+(32 rows)
 
 explain (costs off) select * from rlp where a > 30;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp5_1
-               Filter: (a > 30)
-         ->  Seq Scan on rlp5_default
-               Filter: (a > 30)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a > 30)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp5_1
+                     Filter: (a > 30)
+               ->  Seq Scan on rlp5_default
+                     Filter: (a > 30)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a > 30)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from rlp where a = 30;	/* only default is scanned */
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp_default_30
-         Filter: (a = 30)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp_default_30
+               Filter: (a = 30)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a <= 31;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp2
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp3abcd
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp3efgh
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp3nullxy
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp3_default
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp4_1
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp4_2
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp4_default
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp5_1
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp_default_10
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp_default_30
-               Filter: (a <= 31)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a <= 31)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp2
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp3abcd
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp3efgh
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp3_default
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp4_1
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp4_2
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp4_default
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp5_1
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp_default_10
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp_default_30
+                     Filter: (a <= 31)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a <= 31)
  Optimizer: Postgres query optimizer
-(29 rows)
+(30 rows)
 
 explain (costs off) select * from rlp where a = 1 or a = 7;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 2:1  (slice1; segments: 2)
-   ->  Seq Scan on rlp2
-         Filter: ((a = 1) OR (a = 7))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp2
+               Filter: ((a = 1) OR (a = 7))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a = 1 or b = 'ab';
-                         QUERY PLAN                          
--------------------------------------------------------------
+                            QUERY PLAN                             
+-------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp2
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp3abcd
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_1
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_2
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp4_default
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp5_1
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp5_default
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_10
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_30
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_null
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
-         ->  Seq Scan on rlp_default_default
-               Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp2
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp3abcd
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_2
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp4_default
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp5_1
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp5_default
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_10
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_30
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_null
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
+               ->  Seq Scan on rlp_default_default
+                     Filter: ((a = 1) OR ((b)::text = 'ab'::text))
  Optimizer: Postgres query optimizer
-(27 rows)
+(28 rows)
 
 explain (costs off) select * from rlp where a > 20 and a < 27;
-                  QUERY PLAN                   
------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp4_1
-               Filter: ((a > 20) AND (a < 27))
-         ->  Seq Scan on rlp4_2
-               Filter: ((a > 20) AND (a < 27))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a > 20) AND (a < 27))
+               ->  Seq Scan on rlp4_2
+                     Filter: ((a > 20) AND (a < 27))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from rlp where a = 29;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp4_default
-         Filter: (a = 29)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp4_default
+               Filter: (a = 29)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a >= 29;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp4_default
-               Filter: (a >= 29)
-         ->  Seq Scan on rlp5_1
-               Filter: (a >= 29)
-         ->  Seq Scan on rlp5_default
-               Filter: (a >= 29)
-         ->  Seq Scan on rlp_default_30
-               Filter: (a >= 29)
-         ->  Seq Scan on rlp_default_default
-               Filter: (a >= 29)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp4_default
+                     Filter: (a >= 29)
+               ->  Seq Scan on rlp5_1
+                     Filter: (a >= 29)
+               ->  Seq Scan on rlp5_default
+                     Filter: (a >= 29)
+               ->  Seq Scan on rlp_default_30
+                     Filter: (a >= 29)
+               ->  Seq Scan on rlp_default_default
+                     Filter: (a >= 29)
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 explain (costs off) select * from rlp where a < 1 or (a > 20 and a < 25);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp1
-               Filter: ((a < 1) OR ((a > 20) AND (a < 25)))
-         ->  Seq Scan on rlp4_1
-               Filter: ((a < 1) OR ((a > 20) AND (a < 25)))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp1
+                     Filter: ((a < 1) OR ((a > 20) AND (a < 25)))
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a < 1) OR ((a > 20) AND (a < 25)))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 -- redundant clauses are eliminated
 explain (costs off) select * from rlp where a > 1 and a = 10;	/* only default */
-                QUERY PLAN                
-------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on rlp_default_10
-         Filter: ((a > 1) AND (a = 10))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rlp_default_10
+               Filter: ((a > 1) AND (a = 10))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from rlp where a > 1 and a >=15;	/* rlp3 onwards, including default */
-                  QUERY PLAN                   
------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on rlp3abcd
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp3efgh
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp3nullxy
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp3_default
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp4_1
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp4_2
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp4_default
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp5_1
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp5_default
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp_default_30
-               Filter: ((a > 1) AND (a >= 15))
-         ->  Seq Scan on rlp_default_default
-               Filter: ((a > 1) AND (a >= 15))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3abcd
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp3efgh
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp3nullxy
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp3_default
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp4_1
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp4_2
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp4_default
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp5_1
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp5_default
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp_default_30
+                     Filter: ((a > 1) AND (a >= 15))
+               ->  Seq Scan on rlp_default_default
+                     Filter: ((a > 1) AND (a >= 15))
  Optimizer: Postgres query optimizer
-(25 rows)
+(26 rows)
 
 explain (costs off) select * from rlp where a = 1 and a = 3;	/* empty */
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer
 (3 rows)
 
 explain (costs off) select * from rlp where (a = 1 and a = 3) or (a > 1 and a = 15);
-                               QUERY PLAN                                
--------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on rlp2
-               Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
-         ->  Seq Scan on rlp3abcd
-               Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
-         ->  Seq Scan on rlp3efgh
-               Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
-         ->  Seq Scan on rlp3nullxy
-               Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
-         ->  Seq Scan on rlp3_default
-               Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp2
+                     Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
+               ->  Seq Scan on rlp3abcd
+                     Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
+               ->  Seq Scan on rlp3efgh
+                     Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
+               ->  Seq Scan on rlp3nullxy
+                     Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
+               ->  Seq Scan on rlp3_default
+                     Filter: (((a = 1) AND (a = 3)) OR ((a > 1) AND (a = 15)))
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 -- multi-column keys
 create table mc3p (a int, b int, c int) partition by range (a, abs(b), c);
@@ -751,304 +788,313 @@ create table mc3p5 partition of mc3p for values from (11, 1, 1) to (20, 10, 10);
 create table mc3p6 partition of mc3p for values from (20, 10, 10) to (20, 20, 20);
 create table mc3p7 partition of mc3p for values from (20, 20, 20) to (maxvalue, maxvalue, maxvalue);
 explain (costs off) select * from mc3p where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (a = 1)
-         ->  Seq Scan on mc3p1
-               Filter: (a = 1)
-         ->  Seq Scan on mc3p_default
-               Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (a = 1)
+               ->  Seq Scan on mc3p1
+                     Filter: (a = 1)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a = 1)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from mc3p where a = 1 and abs(b) < 1;
-                    QUERY PLAN                    
---------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: ((a = 1) AND (abs(b) < 1))
-         ->  Seq Scan on mc3p_default
-               Filter: ((a = 1) AND (abs(b) < 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: ((a = 1) AND (abs(b) < 1))
+               ->  Seq Scan on mc3p_default
+                     Filter: ((a = 1) AND (abs(b) < 1))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from mc3p where a = 1 and abs(b) = 1;
-                    QUERY PLAN                    
---------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: ((a = 1) AND (abs(b) = 1))
-         ->  Seq Scan on mc3p1
-               Filter: ((a = 1) AND (abs(b) = 1))
-         ->  Seq Scan on mc3p_default
-               Filter: ((a = 1) AND (abs(b) = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: ((a = 1) AND (abs(b) = 1))
+               ->  Seq Scan on mc3p1
+                     Filter: ((a = 1) AND (abs(b) = 1))
+               ->  Seq Scan on mc3p_default
+                     Filter: ((a = 1) AND (abs(b) = 1))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from mc3p where a = 1 and abs(b) = 1 and c < 8;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: ((c < 8) AND (a = 1) AND (abs(b) = 1))
-         ->  Seq Scan on mc3p1
-               Filter: ((c < 8) AND (a = 1) AND (abs(b) = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: ((c < 8) AND (a = 1) AND (abs(b) = 1))
+               ->  Seq Scan on mc3p1
+                     Filter: ((c < 8) AND (a = 1) AND (abs(b) = 1))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 explain (costs off) select * from mc3p where a = 10 and abs(b) between 5 and 35;
-                              QUERY PLAN                               
------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on mc3p1
-               Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
-         ->  Seq Scan on mc3p2
-               Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
-         ->  Seq Scan on mc3p3
-               Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
-         ->  Seq Scan on mc3p4
-               Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
-         ->  Seq Scan on mc3p_default
-               Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p1
+                     Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
+               ->  Seq Scan on mc3p2
+                     Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
+               ->  Seq Scan on mc3p3
+                     Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
+               ->  Seq Scan on mc3p4
+                     Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
+               ->  Seq Scan on mc3p_default
+                     Filter: ((a = 10) AND (abs(b) >= 5) AND (abs(b) <= 35))
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 explain (costs off) select * from mc3p where a > 10;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p5
-               Filter: (a > 10)
-         ->  Seq Scan on mc3p6
-               Filter: (a > 10)
-         ->  Seq Scan on mc3p7
-               Filter: (a > 10)
-         ->  Seq Scan on mc3p_default
-               Filter: (a > 10)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p5
+                     Filter: (a > 10)
+               ->  Seq Scan on mc3p6
+                     Filter: (a > 10)
+               ->  Seq Scan on mc3p7
+                     Filter: (a > 10)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a > 10)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from mc3p where a >= 10;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p1
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p2
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p3
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p4
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p5
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p6
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p7
-               Filter: (a >= 10)
-         ->  Seq Scan on mc3p_default
-               Filter: (a >= 10)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p1
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p2
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p3
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p4
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p5
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p6
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p7
+                     Filter: (a >= 10)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a >= 10)
  Optimizer: Postgres query optimizer
-(19 rows)
+(20 rows)
 
 explain (costs off) select * from mc3p where a < 10;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (a < 10)
-         ->  Seq Scan on mc3p1
-               Filter: (a < 10)
-         ->  Seq Scan on mc3p_default
-               Filter: (a < 10)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (a < 10)
+               ->  Seq Scan on mc3p1
+                     Filter: (a < 10)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a < 10)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from mc3p where a <= 10 and abs(b) < 10;
-                     QUERY PLAN                      
------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: ((a <= 10) AND (abs(b) < 10))
-         ->  Seq Scan on mc3p1
-               Filter: ((a <= 10) AND (abs(b) < 10))
-         ->  Seq Scan on mc3p2
-               Filter: ((a <= 10) AND (abs(b) < 10))
-         ->  Seq Scan on mc3p_default
-               Filter: ((a <= 10) AND (abs(b) < 10))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: ((a <= 10) AND (abs(b) < 10))
+               ->  Seq Scan on mc3p1
+                     Filter: ((a <= 10) AND (abs(b) < 10))
+               ->  Seq Scan on mc3p2
+                     Filter: ((a <= 10) AND (abs(b) < 10))
+               ->  Seq Scan on mc3p_default
+                     Filter: ((a <= 10) AND (abs(b) < 10))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from mc3p where a = 11 and abs(b) = 0;
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc3p_default
-         Filter: ((a = 11) AND (abs(b) = 0))
- Optimizer: Postgres query optimizer
-(4 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc3p_default
+               Filter: ((a = 11) AND (abs(b) = 0))
+(5 rows)
 
 explain (costs off) select * from mc3p where a = 20 and abs(b) = 10 and c = 100;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc3p6
-         Filter: ((a = 20) AND (c = 100) AND (abs(b) = 10))
- Optimizer: Postgres query optimizer
-(4 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc3p6
+               Filter: ((a = 20) AND (c = 100) AND (abs(b) = 10))
+(5 rows)
 
 explain (costs off) select * from mc3p where a > 20;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p7
-               Filter: (a > 20)
-         ->  Seq Scan on mc3p_default
-               Filter: (a > 20)
- Optimizer: Postgres query optimizer
-(7 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p7
+                     Filter: (a > 20)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a > 20)
+(8 rows)
 
 explain (costs off) select * from mc3p where a >= 20;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p5
-               Filter: (a >= 20)
-         ->  Seq Scan on mc3p6
-               Filter: (a >= 20)
-         ->  Seq Scan on mc3p7
-               Filter: (a >= 20)
-         ->  Seq Scan on mc3p_default
-               Filter: (a >= 20)
- Optimizer: Postgres query optimizer
-(11 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p5
+                     Filter: (a >= 20)
+               ->  Seq Scan on mc3p6
+                     Filter: (a >= 20)
+               ->  Seq Scan on mc3p7
+                     Filter: (a >= 20)
+               ->  Seq Scan on mc3p_default
+                     Filter: (a >= 20)
+(12 rows)
 
 explain (costs off) select * from mc3p where (a = 1 and abs(b) = 1 and c = 1) or (a = 10 and abs(b) = 5 and c = 10) or (a > 11 and a < 20);
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p1
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
-         ->  Seq Scan on mc3p2
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
-         ->  Seq Scan on mc3p5
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
-         ->  Seq Scan on mc3p_default
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
- Optimizer: Postgres query optimizer
-(11 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p1
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
+               ->  Seq Scan on mc3p2
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
+               ->  Seq Scan on mc3p5
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
+               ->  Seq Scan on mc3p_default
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)))
+(12 rows)
 
 explain (costs off) select * from mc3p where (a = 1 and abs(b) = 1 and c = 1) or (a = 10 and abs(b) = 5 and c = 10) or (a > 11 and a < 20) or a < 1;
-                                                                    QUERY PLAN                                                                    
---------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
-         ->  Seq Scan on mc3p1
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
-         ->  Seq Scan on mc3p2
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
-         ->  Seq Scan on mc3p5
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
-         ->  Seq Scan on mc3p_default
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
- Optimizer: Postgres query optimizer
-(13 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
+               ->  Seq Scan on mc3p1
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
+               ->  Seq Scan on mc3p2
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
+               ->  Seq Scan on mc3p5
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
+               ->  Seq Scan on mc3p_default
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1))
+(14 rows)
 
 explain (costs off) select * from mc3p where (a = 1 and abs(b) = 1 and c = 1) or (a = 10 and abs(b) = 5 and c = 10) or (a > 11 and a < 20) or a < 1 or a = 1;
-                                                                         QUERY PLAN                                                                          
--------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
-         ->  Seq Scan on mc3p1
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
-         ->  Seq Scan on mc3p2
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
-         ->  Seq Scan on mc3p5
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
-         ->  Seq Scan on mc3p_default
-               Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
- Optimizer: Postgres query optimizer
-(13 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
+               ->  Seq Scan on mc3p1
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
+               ->  Seq Scan on mc3p2
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
+               ->  Seq Scan on mc3p5
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
+               ->  Seq Scan on mc3p_default
+                     Filter: (((a = 1) AND (abs(b) = 1) AND (c = 1)) OR ((a = 10) AND (abs(b) = 5) AND (c = 10)) OR ((a > 11) AND (a < 20)) OR (a < 1) OR (a = 1))
+(14 rows)
 
 explain (costs off) select * from mc3p where a = 1 or abs(b) = 1 or c = 1;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p1
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p2
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p3
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p4
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p5
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p6
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p7
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
-         ->  Seq Scan on mc3p_default
-               Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
- Optimizer: Postgres query optimizer
-(21 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p1
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p2
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p3
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p4
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p5
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p6
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p7
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+               ->  Seq Scan on mc3p_default
+                     Filter: ((a = 1) OR (abs(b) = 1) OR (c = 1))
+(22 rows)
 
 explain (costs off) select * from mc3p where (a = 1 and abs(b) = 1) or (a = 10 and abs(b) = 10);
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 2:1  (slice1; segments: 2)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
-         ->  Seq Scan on mc3p1
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
-         ->  Seq Scan on mc3p2
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
-         ->  Seq Scan on mc3p3
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
-         ->  Seq Scan on mc3p4
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
-         ->  Seq Scan on mc3p_default
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
- Optimizer: Postgres query optimizer
-(15 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+               ->  Seq Scan on mc3p1
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+               ->  Seq Scan on mc3p2
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+               ->  Seq Scan on mc3p3
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+               ->  Seq Scan on mc3p4
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+               ->  Seq Scan on mc3p_default
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 10)))
+(16 rows)
 
 explain (costs off) select * from mc3p where (a = 1 and abs(b) = 1) or (a = 10 and abs(b) = 9);
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 2:1  (slice1; segments: 2)
-   ->  Append
-         ->  Seq Scan on mc3p0
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
-         ->  Seq Scan on mc3p1
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
-         ->  Seq Scan on mc3p2
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
-         ->  Seq Scan on mc3p_default
-               Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
- Optimizer: Postgres query optimizer
-(11 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc3p0
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
+               ->  Seq Scan on mc3p1
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
+               ->  Seq Scan on mc3p2
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
+               ->  Seq Scan on mc3p_default
+                     Filter: (((a = 1) AND (abs(b) = 1)) OR ((a = 10) AND (abs(b) = 9)))
+(12 rows)
 
 -- a simpler multi-column keys case
 create table mc2p (a int, b int) partition by range (a, b);
@@ -1060,102 +1106,110 @@ create table mc2p3 partition of mc2p for values from (2, minvalue) to (2, 1);
 create table mc2p4 partition of mc2p for values from (2, 1) to (2, maxvalue);
 create table mc2p5 partition of mc2p for values from (2, maxvalue) to (maxvalue, maxvalue);
 explain (costs off) select * from mc2p where a < 2;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc2p0
-               Filter: (a < 2)
-         ->  Seq Scan on mc2p1
-               Filter: (a < 2)
-         ->  Seq Scan on mc2p2
-               Filter: (a < 2)
-         ->  Seq Scan on mc2p_default
-               Filter: (a < 2)
- Optimizer: Postgres query optimizer
-(11 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc2p0
+                     Filter: (a < 2)
+               ->  Seq Scan on mc2p1
+                     Filter: (a < 2)
+               ->  Seq Scan on mc2p2
+                     Filter: (a < 2)
+               ->  Seq Scan on mc2p_default
+                     Filter: (a < 2)
+(12 rows)
 
 explain (costs off) select * from mc2p where a = 2 and b < 1;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p3
-         Filter: ((b < 1) AND (a = 2))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p3
+               Filter: ((b < 1) AND (a = 2))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from mc2p where a > 1;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on mc2p2
-               Filter: (a > 1)
-         ->  Seq Scan on mc2p3
-               Filter: (a > 1)
-         ->  Seq Scan on mc2p4
-               Filter: (a > 1)
-         ->  Seq Scan on mc2p5
-               Filter: (a > 1)
-         ->  Seq Scan on mc2p_default
-               Filter: (a > 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on mc2p2
+                     Filter: (a > 1)
+               ->  Seq Scan on mc2p3
+                     Filter: (a > 1)
+               ->  Seq Scan on mc2p4
+                     Filter: (a > 1)
+               ->  Seq Scan on mc2p5
+                     Filter: (a > 1)
+               ->  Seq Scan on mc2p_default
+                     Filter: (a > 1)
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 explain (costs off) select * from mc2p where a = 1 and b > 1;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p2
-         Filter: ((b > 1) AND (a = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p2
+               Filter: ((b > 1) AND (a = 1))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- all partitions but the default one should be pruned
 explain (costs off) select * from mc2p where a = 1 and b is null;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p_default
-         Filter: ((b IS NULL) AND (a = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p_default
+               Filter: ((b IS NULL) AND (a = 1))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from mc2p where a is null and b is null;
-                  QUERY PLAN                   
------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p_default
-         Filter: ((a IS NULL) AND (b IS NULL))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p_default
+               Filter: ((a IS NULL) AND (b IS NULL))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from mc2p where a is null and b = 1;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p_default
-         Filter: ((a IS NULL) AND (b = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p_default
+               Filter: ((a IS NULL) AND (b = 1))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from mc2p where a is null;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on mc2p_default
-         Filter: (a IS NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p_default
+               Filter: (a IS NULL)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from mc2p where b is null;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on mc2p_default
-         Filter: (b IS NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on mc2p_default
+               Filter: (b IS NULL)
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- boolean partitioning
 create table boolpart (a bool) partition by list (a);
@@ -1164,8 +1218,8 @@ create table boolpart_t partition of boolpart for values in ('true');
 create table boolpart_f partition of boolpart for values in ('false');
 insert into boolpart values (true), (false), (null);
 explain (costs off) select * from boolpart where a in (true, false);
-                      QUERY PLAN                      
-------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 2 (out of 3)
@@ -1174,8 +1228,8 @@ explain (costs off) select * from boolpart where a in (true, false);
 (5 rows)
 
 explain (costs off) select * from boolpart where a = false;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 1 (out of 3)
@@ -1184,8 +1238,8 @@ explain (costs off) select * from boolpart where a = false;
 (5 rows)
 
 explain (costs off) select * from boolpart where not a = false;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 1 (out of 3)
@@ -1194,8 +1248,8 @@ explain (costs off) select * from boolpart where not a = false;
 (5 rows)
 
 explain (costs off) select * from boolpart where a is true or a is not true;
-                       QUERY PLAN                       
---------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 3 (out of 3)
@@ -1204,8 +1258,8 @@ explain (costs off) select * from boolpart where a is true or a is not true;
 (5 rows)
 
 explain (costs off) select * from boolpart where a is not true;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 2 (out of 3)
@@ -1214,8 +1268,8 @@ explain (costs off) select * from boolpart where a is not true;
 (5 rows)
 
 explain (costs off) select * from boolpart where a is not true and a is not false;
-              QUERY PLAN               
----------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 1 (out of 3)
@@ -1224,8 +1278,8 @@ explain (costs off) select * from boolpart where a is not true and a is not fals
 (5 rows)
 
 explain (costs off) select * from boolpart where a is unknown;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 1 (out of 3)
@@ -1234,8 +1288,8 @@ explain (costs off) select * from boolpart where a is unknown;
 (5 rows)
 
 explain (costs off) select * from boolpart where a is not unknown;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on boolpart
          Number of partitions to scan: 2 (out of 3)
@@ -1358,106 +1412,116 @@ create table iboolpart_f partition of iboolpart for values in ('true');
 create table iboolpart_t partition of iboolpart for values in ('false');
 insert into iboolpart values (true), (false), (null);
 explain (costs off) select * from iboolpart where a in (true, false);
-                      QUERY PLAN                      
-------------------------------------------------------
+                         QUERY PLAN                         
+------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: (a = ANY ('{t,f}'::boolean[]))
-         ->  Seq Scan on iboolpart_f
-               Filter: (a = ANY ('{t,f}'::boolean[]))
-         ->  Seq Scan on iboolpart_default
-               Filter: (a = ANY ('{t,f}'::boolean[]))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: (a = ANY ('{t,f}'::boolean[]))
+               ->  Seq Scan on iboolpart_f
+                     Filter: (a = ANY ('{t,f}'::boolean[]))
+               ->  Seq Scan on iboolpart_default
+                     Filter: (a = ANY ('{t,f}'::boolean[]))
  Optimizer: Postgres-based planner
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from iboolpart where a = false;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on iboolpart_f
-         Filter: (NOT a)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on iboolpart_f
+               Filter: (NOT a)
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from iboolpart where not a = false;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on iboolpart_t
-         Filter: a
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on iboolpart_t
+               Filter: a
  Optimizer: Postgres-based planner
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from iboolpart where a is true or a is not true;
-                       QUERY PLAN                       
---------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: ((a IS TRUE) OR (a IS NOT TRUE))
-         ->  Seq Scan on iboolpart_f
-               Filter: ((a IS TRUE) OR (a IS NOT TRUE))
-         ->  Seq Scan on iboolpart_default
-               Filter: ((a IS TRUE) OR (a IS NOT TRUE))
  Optimizer: Postgres-based planner
-(9 rows)
-
-explain (costs off) select * from iboolpart where a is not true;
-                QUERY PLAN                 
--------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: (a IS NOT TRUE)
-         ->  Seq Scan on iboolpart_f
-               Filter: (a IS NOT TRUE)
-         ->  Seq Scan on iboolpart_default
-               Filter: (a IS NOT TRUE)
  Optimizer: Postgres-based planner
-(9 rows)
-
-explain (costs off) select * from iboolpart where a is not true and a is not false;
                           QUERY PLAN                          
 --------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
-         ->  Seq Scan on iboolpart_f
-               Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
-         ->  Seq Scan on iboolpart_default
-               Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: ((a IS TRUE) OR (a IS NOT TRUE))
+               ->  Seq Scan on iboolpart_f
+                     Filter: ((a IS TRUE) OR (a IS NOT TRUE))
+               ->  Seq Scan on iboolpart_default
+                     Filter: ((a IS TRUE) OR (a IS NOT TRUE))
  Optimizer: Postgres-based planner
-(9 rows)
+(10 rows)
+
+explain (costs off) select * from iboolpart where a is not true;
+                   QUERY PLAN                    
+-------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: (a IS NOT TRUE)
+               ->  Seq Scan on iboolpart_f
+                     Filter: (a IS NOT TRUE)
+               ->  Seq Scan on iboolpart_default
+                     Filter: (a IS NOT TRUE)
+ Optimizer: Postgres-based planner
+(10 rows)
+
+explain (costs off) select * from iboolpart where a is not true and a is not false;
+                             QUERY PLAN                             
+--------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
+               ->  Seq Scan on iboolpart_f
+                     Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
+               ->  Seq Scan on iboolpart_default
+                     Filter: ((a IS NOT TRUE) AND (a IS NOT FALSE))
+ Optimizer: Postgres-based planner
+(10 rows)
 
 explain (costs off) select * from iboolpart where a is unknown;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: (a IS UNKNOWN)
-         ->  Seq Scan on iboolpart_f
-               Filter: (a IS UNKNOWN)
-         ->  Seq Scan on iboolpart_default
-               Filter: (a IS UNKNOWN)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: (a IS UNKNOWN)
+               ->  Seq Scan on iboolpart_f
+                     Filter: (a IS UNKNOWN)
+               ->  Seq Scan on iboolpart_default
+                     Filter: (a IS UNKNOWN)
  Optimizer: Postgres-based planner
-(9 rows)
+(10 rows)
 
 explain (costs off) select * from iboolpart where a is not unknown;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on iboolpart_t
-               Filter: (a IS NOT UNKNOWN)
-         ->  Seq Scan on iboolpart_f
-               Filter: (a IS NOT UNKNOWN)
-         ->  Seq Scan on iboolpart_default
-               Filter: (a IS NOT UNKNOWN)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on iboolpart_t
+                     Filter: (a IS NOT UNKNOWN)
+               ->  Seq Scan on iboolpart_f
+                     Filter: (a IS NOT UNKNOWN)
+               ->  Seq Scan on iboolpart_default
+                     Filter: (a IS NOT UNKNOWN)
  Optimizer: Postgres-based planner
-(9 rows)
+(10 rows)
 
 select * from iboolpart where a in (true, false);
  a 
@@ -1552,43 +1616,46 @@ create table boolrangep_null partition of boolrangep default;
 NOTICE:  table has parent, setting distribution columns to match parent table
 -- try a more complex case that's been known to trip up pruning in the past
 explain (costs off)  select * from boolrangep where not a and not b and c = 25;
-                     QUERY PLAN                     
-----------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on boolrangep_ff1
-         Filter: ((NOT a) AND (NOT b) AND (c = 25))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on boolrangep_ff1
+               Filter: ((NOT a) AND (NOT b) AND (c = 25))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- ensure we prune boolrangep_tf
 explain (costs off)  select * from boolrangep where a is not true and not b and c = 25;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on boolrangep_ff1
-               Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
-         ->  Seq Scan on boolrangep_ff2
-               Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
-         ->  Seq Scan on boolrangep_ft
-               Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
-         ->  Seq Scan on boolrangep_null
-               Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on boolrangep_ff1
+                     Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
+               ->  Seq Scan on boolrangep_ff2
+                     Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
+               ->  Seq Scan on boolrangep_ft
+                     Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
+               ->  Seq Scan on boolrangep_null
+                     Filter: ((a IS NOT TRUE) AND (NOT b) AND (c = 25))
  Optimizer: Postgres-based planner
-(11 rows)
+(12 rows)
 
 -- ensure we prune everything apart from boolrangep_tf and boolrangep_null
 explain (costs off)  select * from boolrangep where a is not false and not b and c = 25;
-                            QUERY PLAN                             
--------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on boolrangep_tf
-               Filter: ((a IS NOT FALSE) AND (NOT b) AND (c = 25))
-         ->  Seq Scan on boolrangep_null
-               Filter: ((a IS NOT FALSE) AND (NOT b) AND (c = 25))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on boolrangep_tf
+                     Filter: ((a IS NOT FALSE) AND (NOT b) AND (c = 25))
+               ->  Seq Scan on boolrangep_null
+                     Filter: ((a IS NOT FALSE) AND (NOT b) AND (c = 25))
  Optimizer: Postgres-based planner
-(7 rows)
+(8 rows)
 
 -- test scalar-to-array operators
 create table coercepart (a varchar) partition by list (a);
@@ -1596,7 +1663,7 @@ create table coercepart_ab partition of coercepart for values in ('ab');
 create table coercepart_bc partition of coercepart for values in ('bc');
 create table coercepart_cd partition of coercepart for values in ('cd');
 explain (costs off) select * from coercepart where a in ('ab', to_char(125, '999'));
-                           QUERY PLAN                            
+                        QUERY PLAN                         
 -----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on coercepart
@@ -1606,7 +1673,7 @@ explain (costs off) select * from coercepart where a in ('ab', to_char(125, '999
 (5 rows)
 
 explain (costs off) select * from coercepart where a ~ any ('{ab}');
-                        QUERY PLAN                        
+                     QUERY PLAN                     
 ----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on coercepart
@@ -1616,7 +1683,7 @@ explain (costs off) select * from coercepart where a ~ any ('{ab}');
 (5 rows)
 
 explain (costs off) select * from coercepart where a !~ all ('{ab}');
-                        QUERY PLAN                         
+                     QUERY PLAN                      
 -----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on coercepart
@@ -1626,7 +1693,7 @@ explain (costs off) select * from coercepart where a !~ all ('{ab}');
 (5 rows)
 
 explain (costs off) select * from coercepart where a ~ any ('{ab,bc}');
-                         QUERY PLAN                          
+                      QUERY PLAN                       
 -------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on coercepart
@@ -1636,7 +1703,7 @@ explain (costs off) select * from coercepart where a ~ any ('{ab,bc}');
 (5 rows)
 
 explain (costs off) select * from coercepart where a !~ all ('{ab,bc}');
-                          QUERY PLAN                          
+                       QUERY PLAN                       
 --------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on coercepart
@@ -1741,96 +1808,113 @@ EXPLAIN (COSTS OFF) SELECT tableoid::regclass as part, a, b FROM part WHERE a IS
 --
 -- pruning won't work for mc3p, because some keys are Params
 explain (costs off) select * from mc2p t1, lateral (select count(*) from mc3p t2 where t2.a = t1.b and abs(t2.b) = 1 and t2.c = 1) s where t1.a = 1;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Nested Loop
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Append
-               ->  Seq Scan on mc2p1 t1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p2 t1_1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p_default t1_2
-                     Filter: (a = 1)
+         ->  Custom Scan (VectorRegion)
+               ->  Append
+                     ->  Seq Scan on mc2p1 t1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p2 t1_1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p_default t1_2
+                           Filter: (a = 1)
    ->  Materialize
          ->  Aggregate
                ->  Result
-                     Filter: (t2.a = t1.b)
+                     Filter: (vector_region_1.c1 = vector_region.c2)
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice2; segments: 3)
                                  ->  Append
-                                       ->  Seq Scan on mc3p0 t2
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p1 t2_1
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p2 t2_2
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p3 t2_3
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p4 t2_4
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p5 t2_5
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p6 t2_6
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p7 t2_7
-                                             Filter: ((c = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p_default t2_8
-                                             Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p0 t2
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p1 t2_1
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p2 t2_2
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p3 t2_3
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p4 t2_4
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p5 t2_5
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p6 t2_6
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p7 t2_7
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p_default t2_8
+                                                   Filter: ((c = 1) AND (abs(b) = 1))
  Optimizer: Postgres query optimizer
-(35 rows)
+(45 rows)
 
 -- pruning should work fine, because values for a prefix of keys (a, b) are
 -- available
 explain (costs off) select * from mc2p t1, lateral (select count(*) from mc3p t2 where t2.c = t1.b and abs(t2.b) = 1 and t2.a = 1) s where t1.a = 1;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Nested Loop
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Append
-               ->  Seq Scan on mc2p1 t1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p2 t1_1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p_default t1_2
-                     Filter: (a = 1)
+         ->  Custom Scan (VectorRegion)
+               ->  Append
+                     ->  Seq Scan on mc2p1 t1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p2 t1_1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p_default t1_2
+                           Filter: (a = 1)
    ->  Materialize
          ->  Aggregate
                ->  Result
-                     Filter: (t2.c = t1.b)
+                     Filter: (vector_region_1.c1 = vector_region.c2)
                      ->  Materialize
                            ->  Gather Motion 1:1  (slice2; segments: 1)
                                  ->  Append
-                                       ->  Seq Scan on mc3p0 t2
-                                             Filter: ((a = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p1 t2_1
-                                             Filter: ((a = 1) AND (abs(b) = 1))
-                                       ->  Seq Scan on mc3p_default t2_2
-                                             Filter: ((a = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p0 t2
+                                                   Filter: ((a = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p1 t2_1
+                                                   Filter: ((a = 1) AND (abs(b) = 1))
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mc3p_default t2_2
+                                                   Filter: ((a = 1) AND (abs(b) = 1))
  Optimizer: Postgres query optimizer
-(23 rows)
+(27 rows)
 
 -- also here, because values for all keys are provided
 explain (costs off) select * from mc2p t1, lateral (select count(*) from mc3p t2 where t2.a = 1 and abs(t2.b) = 1 and t2.c = 1) s where t1.a = 1;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          ->  Redistribute Motion 1:3  (slice2; segments: 1)
                Hash Key: 1
-               ->  Aggregate
-                     ->  Gather Motion 1:1  (slice3; segments: 1)
-                           ->  Seq Scan on mc3p1 t2
-                                 Filter: ((a = 1) AND (c = 1) AND (abs(b) = 1))
-         ->  Append
-               ->  Seq Scan on mc2p1 t1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p2 t1_1
-                     Filter: (a = 1)
-               ->  Seq Scan on mc2p_default t1_2
-                     Filter: (a = 1)
+               ->  Custom Scan (VectorRegion)
+                     ->  Aggregate
+                           ->  Gather Motion 1:1  (slice3; segments: 1)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on mc3p1 t2
+                                             Filter: ((a = 1) AND (c = 1) AND (abs(b) = 1))
+         ->  Custom Scan (VectorRegion)
+               ->  Append
+                     ->  Seq Scan on mc2p1 t1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p2 t1_1
+                           Filter: (a = 1)
+                     ->  Seq Scan on mc2p_default t1_2
+                           Filter: (a = 1)
  Optimizer: Postgres query optimizer
-(16 rows)
+(19 rows)
 
 --
 -- pruning with clauses containing <> operator
@@ -1841,8 +1925,8 @@ create table rp0 partition of rp for values from (minvalue) to (1);
 create table rp1 partition of rp for values from (1) to (2);
 create table rp2 partition of rp for values from (2) to (maxvalue);
 explain (costs off) select * from rp where a <> 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on rp
          Number of partitions to scan: 3 (out of 3)
@@ -1851,8 +1935,8 @@ explain (costs off) select * from rp where a <> 1;
 (5 rows)
 
 explain (costs off) select * from rp where a <> 1 and a <> 2;
-                  QUERY PLAN                   
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on rp
          Number of partitions to scan: 3 (out of 3)
@@ -1862,8 +1946,8 @@ explain (costs off) select * from rp where a <> 1 and a <> 2;
 
 -- null partition should be eliminated due to strict <> clause.
 explain (costs off) select * from lp where a <> 'a';
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
          Number of partitions to scan: 5 (out of 6)
@@ -1873,15 +1957,15 @@ explain (costs off) select * from lp where a <> 'a';
 
 -- ensure we detect contradictions in clauses; a can't be NULL and NOT NULL.
 explain (costs off) select * from lp where a <> 'a' and a is null;
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
 (3 rows)
 
 explain (costs off) select * from lp where (a <> 'a' and a <> 'd') or a is null;
-                                     QUERY PLAN                                     
+                                  QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on lp
@@ -1894,16 +1978,17 @@ explain (costs off) select * from lp where (a <> 'a' and a <> 'd') or a is null;
 -- which in this case are partitions of rlp that are themselves
 -- list-partitioned on b
 explain (costs off) select * from rlp where a = 15 and b <> 'ab' and b <> 'cd' and b <> 'xy' and b is not null;
-                                                                   QUERY PLAN                                                                   
-------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on rlp3efgh
-               Filter: ((b IS NOT NULL) AND ((b)::text <> 'ab'::text) AND ((b)::text <> 'cd'::text) AND ((b)::text <> 'xy'::text) AND (a = 15))
-         ->  Seq Scan on rlp3_default
-               Filter: ((b IS NOT NULL) AND ((b)::text <> 'ab'::text) AND ((b)::text <> 'cd'::text) AND ((b)::text <> 'xy'::text) AND (a = 15))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on rlp3efgh
+                     Filter: ((b IS NOT NULL) AND ((b)::text <> 'ab'::text) AND ((b)::text <> 'cd'::text) AND ((b)::text <> 'xy'::text) AND (a = 15))
+               ->  Seq Scan on rlp3_default
+                     Filter: ((b IS NOT NULL) AND ((b)::text <> 'ab'::text) AND ((b)::text <> 'cd'::text) AND ((b)::text <> 'xy'::text) AND (a = 15))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 --
 -- different collations for different keys with same expression
@@ -1914,41 +1999,44 @@ create table coll_pruning_multi2 partition of coll_pruning_multi for values from
 create table coll_pruning_multi3 partition of coll_pruning_multi for values from ('b', 'a') to ('b', 'e');
 -- no pruning, because no value for the leading key
 explain (costs off) select * from coll_pruning_multi where substr(a, 1) = 'e' collate "C";
-                          QUERY PLAN                          
---------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on coll_pruning_multi1
-               Filter: (substr(a, 1) = 'e'::text COLLATE "C")
-         ->  Seq Scan on coll_pruning_multi2
-               Filter: (substr(a, 1) = 'e'::text COLLATE "C")
-         ->  Seq Scan on coll_pruning_multi3
-               Filter: (substr(a, 1) = 'e'::text COLLATE "C")
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on coll_pruning_multi1
+                     Filter: (substr(a, 1) = 'e'::text COLLATE "C")
+               ->  Seq Scan on coll_pruning_multi2
+                     Filter: (substr(a, 1) = 'e'::text COLLATE "C")
+               ->  Seq Scan on coll_pruning_multi3
+                     Filter: (substr(a, 1) = 'e'::text COLLATE "C")
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- pruning, with a value provided for the leading key
 explain (costs off) select * from coll_pruning_multi where substr(a, 1) = 'a' collate "POSIX";
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on coll_pruning_multi1
-               Filter: (substr(a, 1) = 'a'::text COLLATE "POSIX")
-         ->  Seq Scan on coll_pruning_multi2
-               Filter: (substr(a, 1) = 'a'::text COLLATE "POSIX")
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on coll_pruning_multi1
+                     Filter: (substr(a, 1) = 'a'::text COLLATE "POSIX")
+               ->  Seq Scan on coll_pruning_multi2
+                     Filter: (substr(a, 1) = 'a'::text COLLATE "POSIX")
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 -- pruning, with values provided for both keys
 explain (costs off) select * from coll_pruning_multi where substr(a, 1) = 'e' collate "C" and substr(a, 1) = 'a' collate "POSIX";
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on coll_pruning_multi2
-         Filter: ((substr(a, 1) = 'e'::text COLLATE "C") AND (substr(a, 1) = 'a'::text COLLATE "POSIX"))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on coll_pruning_multi2
+               Filter: ((substr(a, 1) = 'e'::text COLLATE "C") AND (substr(a, 1) = 'a'::text COLLATE "POSIX"))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 --
 -- LIKE operators don't prune
@@ -1957,8 +2045,8 @@ create table like_op_noprune (a text) partition by list (a);
 create table like_op_noprune1 partition of like_op_noprune for values in ('ABC');
 create table like_op_noprune2 partition of like_op_noprune for values in ('BCD');
 explain (costs off) select * from like_op_noprune where a like '%BC';
-                QUERY PLAN                
--------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on like_op_noprune
          Number of partitions to scan: 2 (out of 2)
@@ -1973,8 +2061,8 @@ create table lparted_by_int2 (a smallint) partition by list (a);
 create table lparted_by_int2_1 partition of lparted_by_int2 for values in (1);
 create table lparted_by_int2_16384 partition of lparted_by_int2 for values in (16384);
 explain (costs off) select * from lparted_by_int2 where a = 100000000000000;
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -1985,8 +2073,8 @@ create table rparted_by_int2_1 partition of rparted_by_int2 for values from (1) 
 create table rparted_by_int2_16384 partition of rparted_by_int2 for values from (10) to (16384);
 -- all partitions pruned
 explain (costs off) select * from rparted_by_int2 where a > 100000000000000;
-             QUERY PLAN              
--------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -1995,8 +2083,8 @@ explain (costs off) select * from rparted_by_int2 where a > 100000000000000;
 create table rparted_by_int2_maxvalue partition of rparted_by_int2 for values from (16384) to (maxvalue);
 -- all partitions but rparted_by_int2_maxvalue pruned
 explain (costs off) select * from rparted_by_int2 where a > 100000000000000;
-                      QUERY PLAN                       
--------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on rparted_by_int2
          Number of partitions to scan: 1 (out of 3)
@@ -2040,211 +2128,228 @@ explain (costs off) select * from hp where a = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: (a = 1)
-         ->  Seq Scan on hp1
-               Filter: (a = 1)
-         ->  Seq Scan on hp2
-               Filter: (a = 1)
-         ->  Seq Scan on hp3
-               Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: (a = 1)
+               ->  Seq Scan on hp1
+                     Filter: (a = 1)
+               ->  Seq Scan on hp2
+                     Filter: (a = 1)
+               ->  Seq Scan on hp3
+                     Filter: (a = 1)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where b = 'xxx';
-                QUERY PLAN                
-------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: (b = 'xxx'::text)
-         ->  Seq Scan on hp1
-               Filter: (b = 'xxx'::text)
-         ->  Seq Scan on hp2
-               Filter: (b = 'xxx'::text)
-         ->  Seq Scan on hp3
-               Filter: (b = 'xxx'::text)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: (b = 'xxx'::text)
+               ->  Seq Scan on hp1
+                     Filter: (b = 'xxx'::text)
+               ->  Seq Scan on hp2
+                     Filter: (b = 'xxx'::text)
+               ->  Seq Scan on hp3
+                     Filter: (b = 'xxx'::text)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where a is null;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: (a IS NULL)
-         ->  Seq Scan on hp1
-               Filter: (a IS NULL)
-         ->  Seq Scan on hp2
-               Filter: (a IS NULL)
-         ->  Seq Scan on hp3
-               Filter: (a IS NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: (a IS NULL)
+               ->  Seq Scan on hp1
+                     Filter: (a IS NULL)
+               ->  Seq Scan on hp2
+                     Filter: (a IS NULL)
+               ->  Seq Scan on hp3
+                     Filter: (a IS NULL)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where b is null;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: (b IS NULL)
-         ->  Seq Scan on hp1
-               Filter: (b IS NULL)
-         ->  Seq Scan on hp2
-               Filter: (b IS NULL)
-         ->  Seq Scan on hp3
-               Filter: (b IS NULL)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: (b IS NULL)
+               ->  Seq Scan on hp1
+                     Filter: (b IS NULL)
+               ->  Seq Scan on hp2
+                     Filter: (b IS NULL)
+               ->  Seq Scan on hp3
+                     Filter: (b IS NULL)
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where a < 1 and b = 'xxx';
-                      QUERY PLAN                       
--------------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: ((a < 1) AND (b = 'xxx'::text))
-         ->  Seq Scan on hp1
-               Filter: ((a < 1) AND (b = 'xxx'::text))
-         ->  Seq Scan on hp2
-               Filter: ((a < 1) AND (b = 'xxx'::text))
-         ->  Seq Scan on hp3
-               Filter: ((a < 1) AND (b = 'xxx'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: ((a < 1) AND (b = 'xxx'::text))
+               ->  Seq Scan on hp1
+                     Filter: ((a < 1) AND (b = 'xxx'::text))
+               ->  Seq Scan on hp2
+                     Filter: ((a < 1) AND (b = 'xxx'::text))
+               ->  Seq Scan on hp3
+                     Filter: ((a < 1) AND (b = 'xxx'::text))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where a <> 1 and b = 'yyy';
-                       QUERY PLAN                       
---------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: ((a <> 1) AND (b = 'yyy'::text))
-         ->  Seq Scan on hp1
-               Filter: ((a <> 1) AND (b = 'yyy'::text))
-         ->  Seq Scan on hp2
-               Filter: ((a <> 1) AND (b = 'yyy'::text))
-         ->  Seq Scan on hp3
-               Filter: ((a <> 1) AND (b = 'yyy'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: ((a <> 1) AND (b = 'yyy'::text))
+               ->  Seq Scan on hp1
+                     Filter: ((a <> 1) AND (b = 'yyy'::text))
+               ->  Seq Scan on hp2
+                     Filter: ((a <> 1) AND (b = 'yyy'::text))
+               ->  Seq Scan on hp3
+                     Filter: ((a <> 1) AND (b = 'yyy'::text))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 explain (costs off) select * from hp where a <> 1 and b <> 'xxx';
-                       QUERY PLAN                        
----------------------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: ((a <> 1) AND (b <> 'xxx'::text))
-         ->  Seq Scan on hp1
-               Filter: ((a <> 1) AND (b <> 'xxx'::text))
-         ->  Seq Scan on hp2
-               Filter: ((a <> 1) AND (b <> 'xxx'::text))
-         ->  Seq Scan on hp3
-               Filter: ((a <> 1) AND (b <> 'xxx'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: ((a <> 1) AND (b <> 'xxx'::text))
+               ->  Seq Scan on hp1
+                     Filter: ((a <> 1) AND (b <> 'xxx'::text))
+               ->  Seq Scan on hp2
+                     Filter: ((a <> 1) AND (b <> 'xxx'::text))
+               ->  Seq Scan on hp3
+                     Filter: ((a <> 1) AND (b <> 'xxx'::text))
  Optimizer: Postgres query optimizer
-(11 rows)
+(12 rows)
 
 -- pruning should work if either a value or a IS NULL clause is provided for
 -- each of the keys
 explain (costs off) select * from hp where a is null and b is null;
-                  QUERY PLAN                   
------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp0
-         Filter: ((a IS NULL) AND (b IS NULL))
- Optimizer: Postgres query optimizer
-(4 rows)
-
-explain (costs off) select * from hp where a = 1 and b is null;
-                QUERY PLAN                 
--------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp1
-         Filter: ((b IS NULL) AND (a = 1))
- Optimizer: Postgres query optimizer
-(4 rows)
-
-explain (costs off) select * from hp where a = 1 and b = 'xxx';
-                   QUERY PLAN                    
--------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp0
-         Filter: ((a = 1) AND (b = 'xxx'::text))
- Optimizer: Postgres query optimizer
-(4 rows)
-
-explain (costs off) select * from hp where a is null and b = 'xxx';
                      QUERY PLAN                      
 -----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp2
-         Filter: ((a IS NULL) AND (b = 'xxx'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp0
+               Filter: ((a IS NULL) AND (b IS NULL))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
-explain (costs off) select * from hp where a = 2 and b = 'xxx';
+explain (costs off) select * from hp where a = 1 and b is null;
+ Optimizer: Postgres query optimizer
                    QUERY PLAN                    
 -------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp3
-         Filter: ((a = 2) AND (b = 'xxx'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp1
+               Filter: ((b IS NULL) AND (a = 1))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
+
+explain (costs off) select * from hp where a = 1 and b = 'xxx';
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp0
+               Filter: ((a = 1) AND (b = 'xxx'::text))
+ Optimizer: Postgres query optimizer
+(5 rows)
+
+explain (costs off) select * from hp where a is null and b = 'xxx';
+                        QUERY PLAN                         
+-----------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp2
+               Filter: ((a IS NULL) AND (b = 'xxx'::text))
+ Optimizer: Postgres query optimizer
+(5 rows)
+
+explain (costs off) select * from hp where a = 2 and b = 'xxx';
+                      QUERY PLAN                       
+-------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp3
+               Filter: ((a = 2) AND (b = 'xxx'::text))
+ Optimizer: Postgres query optimizer
+(5 rows)
 
 explain (costs off) select * from hp where a = 1 and b = 'abcde';
-                    QUERY PLAN                     
----------------------------------------------------
+                       QUERY PLAN                        
+---------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp2
-         Filter: ((a = 1) AND (b = 'abcde'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp2
+               Filter: ((a = 1) AND (b = 'abcde'::text))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from hp where (a = 1 and b = 'abcde') or (a = 2 and b = 'xxx') or (a is null and b is null);
-                                                          QUERY PLAN                                                           
--------------------------------------------------------------------------------------------------------------------------------
+                                                             QUERY PLAN                                                              
+-------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 2:1  (slice1; segments: 2)
-   ->  Append
-         ->  Seq Scan on hp0
-               Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
-         ->  Seq Scan on hp2
-               Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
-         ->  Seq Scan on hp3
-               Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on hp0
+                     Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
+               ->  Seq Scan on hp2
+                     Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
+               ->  Seq Scan on hp3
+                     Filter: (((a = 1) AND (b = 'abcde'::text)) OR ((a = 2) AND (b = 'xxx'::text)) OR ((a IS NULL) AND (b IS NULL)))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- test pruning when not all the partitions exist
 drop table hp1;
 drop table hp3;
 explain (costs off) select * from hp where a = 1 and b = 'abcde';
-                    QUERY PLAN                     
----------------------------------------------------
+                       QUERY PLAN                        
+---------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp2
-         Filter: ((a = 1) AND (b = 'abcde'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp2
+               Filter: ((a = 1) AND (b = 'abcde'::text))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from hp where a = 1 and b = 'abcde' and
   (c = 2 or c = 3);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on hp2
-         Filter: ((a = 1) AND (b = 'abcde'::text) AND ((c = 2) OR (c = 3)))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on hp2
+               Filter: ((a = 1) AND (b = 'abcde'::text) AND ((c = 2) OR (c = 3)))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 drop table hp2;
 explain (costs off) select * from hp where a = 1 and b = 'abcde' and
   (c = 2 or c = 3);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer
@@ -2576,8 +2681,8 @@ select explain_parallel_append('execute ab_q5 (33, 44, 55)');
 
 -- Test Parallel Append with PARAM_EXEC Params
 select explain_parallel_append('select count(*) from ab where (a = (select 1) or a = (select 3)) and b = 2');
-                        explain_parallel_append                         
-------------------------------------------------------------------------
+                           explain_parallel_append                            
+------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=N loops=N)
    InitPlan 1 (returns $0)  (slice2)
      ->  Result (actual rows=N loops=N)
@@ -2586,14 +2691,17 @@ select explain_parallel_append('select count(*) from ab where (a = (select 1) or
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=N loops=N)
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Append (actual rows=N loops=N)
-                     ->  Seq Scan on ab_a1_b2 (actual rows=N loops=N)
-                           Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
-                     ->  Seq Scan on ab_a2_b2 (never executed)
-                           Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
-                     ->  Seq Scan on ab_a3_b2 (actual rows=N loops=N)
-                           Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
+                     ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                           ->  Seq Scan on ab_a1_b2 (never executed)
+                                 Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
+                     ->  Custom Scan (VectorRegion) (never executed)
+                           ->  Seq Scan on ab_a2_b2 (never executed)
+                                 Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
+                     ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                           ->  Seq Scan on ab_a3_b2 (never executed)
+                                 Filter: ((b = 2) AND ((a = $0) OR (a = $1)))
  Optimizer: Postgres query optimizer
-(15 rows)
+(18 rows)
 
 -- Test pruning during parallel nested loop query
 create table lprt_a (a int not null);
@@ -2622,7 +2730,7 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
    ->  Gather Motion 1:1  (slice1; segments: 1) (actual rows=N loops=N)
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Merge Join (actual rows=N loops=N)
-                     Merge Cond: (ab_a1_b1.a = a.a)
+                     Merge Cond: (ab_a1_b1.a = vector_region.c1)
                      ->  Sort (actual rows=N loops=N)
                            Sort Key: ab_a1_b1.a
                            Sort Method:  quicksort  Memory: 25kB
@@ -2642,14 +2750,15 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
                                        ->  Bitmap Index Scan on ab_a1_b3_a_idx (actual rows=N loops=N)
                                              Index Cond: (a = ANY ('{0,0,1}'::integer[]))
                      ->  Sort (actual rows=N loops=N)
-                           Sort Key: a.a
+                           Sort Key: vector_region.c1
                            Sort Method:  quicksort  Memory: 30kB
                            Executor Memory: 29kB  Segments: 1  Max: 29kB (segment 1)
                            ->  Partition Selector (selector id: $0) (actual rows=N loops=N)
-                                 ->  Seq Scan on lprt_a a (actual rows=N loops=N)
-                                       Filter: (a = ANY ('{0,0,1}'::integer[]))
+                                 ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                                       ->  Seq Scan on lprt_a a (never executed)
+                                             Filter: (a = ANY ('{0,0,1}'::integer[]))
  Optimizer: Postgres query optimizer
-(31 rows)
+(32 rows)
 
 -- Ensure the same partitions are pruned when we make the nested loop
 -- parameter an Expr rather than a plain Param.
@@ -2661,30 +2770,31 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Nested Loop (actual rows=N loops=N)
                      ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=N loops=N)
-                           Hash Key: (a.a + 0)
-                           ->  Seq Scan on lprt_a a (actual rows=N loops=N)
-                                 Filter: (a = ANY ('{0,0,1}'::integer[]))
+                           Hash Key: (vector_region.c1 + 0)
+                           ->  Custom Scan (VectorRegion) (never executed)
+                                 ->  Seq Scan on lprt_a a (never executed)
+                                       Filter: (a = ANY ('{0,0,1}'::integer[]))
                      ->  Append (actual rows=N loops=N)
                            ->  Index Scan using ab_a1_b1_a_idx on ab_a1_b1 (actual rows=N loops=N)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a1_b2_a_idx on ab_a1_b2 (actual rows=N loops=N)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a1_b3_a_idx on ab_a1_b3 (actual rows=N loops=N)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a2_b1_a_idx on ab_a2_b1 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a2_b2_a_idx on ab_a2_b2 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a2_b3_a_idx on ab_a2_b3 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a3_b1_a_idx on ab_a3_b1 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a3_b2_a_idx on ab_a3_b2 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
                            ->  Index Scan using ab_a3_b3_a_idx on ab_a3_b3 (never executed)
-                                 Index Cond: (a = (a.a + 0))
+                                 Index Cond: (a = (vector_region.c1 + 0))
  Optimizer: Postgres query optimizer
-(28 rows)
+(29 rows)
 
 insert into lprt_a values(3),(3);
 select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on ab.a = a.a where a.a in(1, 0, 3)');
@@ -2694,7 +2804,7 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
    ->  Gather Motion 2:1  (slice1; segments: 2) (actual rows=N loops=N)
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Merge Join (actual rows=N loops=N)
-                     Merge Cond: (ab_a1_b1.a = a.a)
+                     Merge Cond: (ab_a1_b1.a = vector_region.c1)
                      ->  Sort (actual rows=N loops=N)
                            Sort Key: ab_a1_b1.a
                            Sort Method:  quicksort  Memory: 50kB
@@ -2726,14 +2836,15 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
                                        ->  Bitmap Index Scan on ab_a3_b3_a_idx (actual rows=N loops=N)
                                              Index Cond: (a = ANY ('{1,0,3}'::integer[]))
                      ->  Sort (actual rows=N loops=N)
-                           Sort Key: a.a
+                           Sort Key: vector_region.c1
                            Sort Method:  quicksort  Memory: 55kB
                            Executor Memory: 54kB  Segments: 2  Max: 29kB (segment 1)
                            ->  Partition Selector (selector id: $0) (actual rows=N loops=N)
-                                 ->  Seq Scan on lprt_a a (actual rows=N loops=N)
-                                       Filter: (a = ANY ('{1,0,3}'::integer[]))
+                                 ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                                       ->  Seq Scan on lprt_a a (never executed)
+                                             Filter: (a = ANY ('{1,0,3}'::integer[]))
  Optimizer: Postgres query optimizer
-(43 rows)
+(44 rows)
 
 select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on ab.a = a.a where a.a in(1, 0, 0)');
                                         explain_parallel_append                                        
@@ -2742,7 +2853,7 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
    ->  Gather Motion 1:1  (slice1; segments: 1) (actual rows=N loops=N)
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Merge Join (actual rows=N loops=N)
-                     Merge Cond: (ab_a1_b1.a = a.a)
+                     Merge Cond: (ab_a1_b1.a = vector_region.c1)
                      ->  Sort (actual rows=N loops=N)
                            Sort Key: ab_a1_b1.a
                            Sort Method:  quicksort  Memory: 25kB
@@ -2762,14 +2873,15 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
                                        ->  Bitmap Index Scan on ab_a1_b3_a_idx (actual rows=N loops=N)
                                              Index Cond: (a = ANY ('{1,0,0}'::integer[]))
                      ->  Sort (actual rows=N loops=N)
-                           Sort Key: a.a
+                           Sort Key: vector_region.c1
                            Sort Method:  quicksort  Memory: 30kB
                            Executor Memory: 29kB  Segments: 1  Max: 29kB (segment 1)
                            ->  Partition Selector (selector id: $0) (actual rows=N loops=N)
-                                 ->  Seq Scan on lprt_a a (actual rows=N loops=N)
-                                       Filter: (a = ANY ('{1,0,0}'::integer[]))
+                                 ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                                       ->  Seq Scan on lprt_a a (never executed)
+                                             Filter: (a = ANY ('{1,0,0}'::integer[]))
  Optimizer: Postgres query optimizer
-(31 rows)
+(32 rows)
 
 delete from lprt_a where a = 1;
 select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on ab.a = a.a where a.a in(1, 0, 0)');
@@ -2779,7 +2891,7 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
    ->  Gather Motion 1:1  (slice1; segments: 1) (actual rows=N loops=N)
          ->  Partial Aggregate (actual rows=N loops=N)
                ->  Merge Join (actual rows=N loops=N)
-                     Merge Cond: (ab_a1_b1.a = a.a)
+                     Merge Cond: (ab_a1_b1.a = vector_region.c1)
                      ->  Sort (actual rows=N loops=N)
                            Sort Key: ab_a1_b1.a
                            Sort Method:  quicksort  Memory: 25kB
@@ -2799,14 +2911,15 @@ select explain_parallel_append('select avg(ab.a) from ab inner join lprt_a a on 
                                        ->  Bitmap Index Scan on ab_a1_b3_a_idx (never executed)
                                              Index Cond: (a = ANY ('{1,0,0}'::integer[]))
                      ->  Sort (actual rows=N loops=N)
-                           Sort Key: a.a
+                           Sort Key: vector_region.c1
                            Sort Method:  quicksort  Memory: 30kB
                            Executor Memory: 29kB  Segments: 1  Max: 29kB (segment 1)
                            ->  Partition Selector (selector id: $0) (actual rows=N loops=N)
-                                 ->  Seq Scan on lprt_a a (actual rows=N loops=N)
-                                       Filter: (a = ANY ('{1,0,0}'::integer[]))
+                                 ->  Custom Scan (VectorRegion) (actual rows=N loops=N)
+                                       ->  Seq Scan on lprt_a a (never executed)
+                                             Filter: (a = ANY ('{1,0,0}'::integer[]))
  Optimizer: Postgres query optimizer
-(31 rows)
+(32 rows)
 
 reset enable_hashjoin;
 reset enable_mergejoin;
@@ -2817,19 +2930,21 @@ reset max_parallel_workers_per_gather;
 -- Test run-time partition pruning with an initplan
 explain (analyze, costs off, summary off, timing off)
 select * from ab where a = (select max(a) from lprt_a) and b = (select max(a)-1 from lprt_a);
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    InitPlan 1 (returns $0)  (slice2)
      ->  Finalize Aggregate (actual rows=1 loops=1)
            ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=3 loops=1)
-                 ->  Partial Aggregate (actual rows=1 loops=1)
-                       ->  Seq Scan on lprt_a (actual rows=100 loops=1)
+                 ->  Custom Scan (VectorRegion) (never executed)
+                       ->  Partial Aggregate (never executed)
+                             ->  Seq Scan on lprt_a (never executed)
    InitPlan 2 (returns $1)  (slice4)
      ->  Finalize Aggregate (actual rows=1 loops=1)
            ->  Gather Motion 3:1  (slice5; segments: 3) (actual rows=3 loops=1)
-                 ->  Partial Aggregate (actual rows=1 loops=1)
-                       ->  Seq Scan on lprt_a lprt_a_1 (actual rows=100 loops=1)
+                 ->  Custom Scan (VectorRegion) (never executed)
+                       ->  Partial Aggregate (never executed)
+                             ->  Seq Scan on lprt_a lprt_a_1 (never executed)
    ->  Append (actual rows=0 loops=1)
          ->  Bitmap Heap Scan on ab_a1_b1 (never executed)
                Recheck Cond: (a = $0)
@@ -2877,12 +2992,12 @@ select * from ab where a = (select max(a) from lprt_a) and b = (select max(a)-1 
                ->  Bitmap Index Scan on ab_a3_b3_a_idx (never executed)
                      Index Cond: (a = $0)
  Optimizer: Postgres query optimizer
-(58 rows)
+(60 rows)
 
 -- Test run-time partition pruning with UNION ALL parents
 explain (analyze, costs off, summary off, timing off)
 select * from (select * from ab where a = 1 union all select * from ab) ab where b = (select 1);
-                                  QUERY PLAN                                  
+                                     QUERY PLAN                                      
 -------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    InitPlan 1 (returns $0)  (slice2)
@@ -2904,31 +3019,40 @@ select * from (select * from ab where a = 1 union all select * from ab) ab where
                      Filter: (b = $0)
                      ->  Bitmap Index Scan on ab_a1_b3_a_idx (never executed)
                            Index Cond: (a = 1)
-         ->  Seq Scan on ab_a1_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a1_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a1_b3 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b3 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b3 (never executed)
-               Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a1_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a1_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a1_b3 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a2_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a2_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a2_b3 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a3_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a3_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a3_b3 (never executed)
+                     Filter: (b = $0)
  Optimizer: Postgres query optimizer
-(39 rows)
+(48 rows)
 
 -- A case containing a UNION ALL with a non-partitioned child.
 explain (analyze, costs off, summary off, timing off)
 select * from (select * from ab where a = 1 union all (values(10,5)) union all select * from ab) ab where b = (select 1);
-                                  QUERY PLAN                                  
+                                     QUERY PLAN                                      
 -------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    InitPlan 1 (returns $0)  (slice2)
@@ -2951,29 +3075,38 @@ select * from (select * from ab where a = 1 union all (values(10,5)) union all s
                      ->  Bitmap Index Scan on ab_a1_b3_a_idx (never executed)
                            Index Cond: (a = 1)
          ->  Result (actual rows=0 loops=1)
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 1)
                ->  Result (actual rows=0 loops=1)
                      One-Time Filter: (5 = $0)
-         ->  Seq Scan on ab_a1_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a1_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a1_b3 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a2_b3 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b1 (actual rows=0 loops=1)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b2 (never executed)
-               Filter: (b = $0)
-         ->  Seq Scan on ab_a3_b3 (never executed)
-               Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a1_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a1_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a1_b3 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a2_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a2_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a2_b3 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Seq Scan on ab_a3_b1 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a3_b2 (never executed)
+                     Filter: (b = $0)
+         ->  Custom Scan (VectorRegion) (never executed)
+               ->  Seq Scan on ab_a3_b3 (never executed)
+                     Filter: (b = $0)
  Optimizer: Postgres query optimizer
-(43 rows)
+(52 rows)
 
 -- Another UNION ALL test, but containing a mix of exec init and exec run-time pruning.
 create table xy_1 (x int, y int);
@@ -3101,7 +3234,7 @@ update ab_a1 set b = 3 from ab where ab.a = 1 and ab.a = ab_a1.a;
                            ->  Bitmap Index Scan on ab_a1_b3_a_idx (never executed)
                                  Index Cond: (a = 1)
  Optimizer: Postgres query optimizer
-(62 rows)
+(64 rows)
 
 table ab;
  a | b 
@@ -3142,10 +3275,10 @@ update ab_a1 set b = 3 from ab_a2 where ab_a2.b = (select 1);
 select tableoid::regclass, * from ab;
  tableoid | a | b 
 ----------+---+---
- ab_a1_b3 | 1 | 3
- ab_a1_b3 | 1 | 3
- ab_a1_b3 | 1 | 3
  ab_a2_b1 | 2 | 1
+ ab_a1_b3 | 1 | 3
+ ab_a1_b3 | 1 | 3
+ ab_a1_b3 | 1 | 3
 (4 rows)
 
 drop table ab, lprt_a;
@@ -3187,32 +3320,34 @@ select * from tbl1 join tprt on tbl1.col1 > tprt.col1;
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=6 loops=1)
    ->  Nested Loop (actual rows=4 loops=1)
-         Join Filter: (tbl1.col1 > tprt.col1)
+         Join Filter: (vector_region.col1 > tprt.col1)
          Rows Removed by Join Filter: 3
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=7 loops=1)
                ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
                      Number of partitions to scan: 6 (out of 6)
                      Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
-         ->  Seq Scan on tbl1 (actual rows=1 loops=8)
+         ->  Custom Scan (VectorRegion) (actual rows=1 loops=8)
+               ->  Seq Scan on tbl1 (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 explain (analyze, costs off, summary off, timing off)
 select * from tbl1 join tprt on tbl1.col1 = tprt.col1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   ->  Hash Join (actual rows=1 loops=1)
-         Hash Cond: (tbl1.col1 = tprt.col1)
-         Extra Text: (seg0)   Hash chain length 3.0 avg, 3 max, using 1 of 524288 buckets.
-         ->  Seq Scan on tbl1 (actual rows=1 loops=1)
-         ->  Hash (actual rows=3 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
-                     Number of partitions to scan: 6 (out of 6)
-                     Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=1 loops=1)
+               Hash Cond: (tbl1.col1 = tprt.col1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
+               ->  Seq Scan on tbl1 (never executed)
+               ->  Hash (actual rows=3 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
+                           Number of partitions to scan: 6 (out of 6)
+                           Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(12 rows)
 
 select tbl1.col1, tprt.col1 from tbl1
 inner join tprt on tbl1.col1 > tprt.col1
@@ -3244,32 +3379,34 @@ select * from tbl1 inner join tprt on tbl1.col1 > tprt.col1;
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=23 loops=1)
    ->  Nested Loop (actual rows=15 loops=1)
-         Join Filter: (tbl1.col1 > tprt.col1)
+         Join Filter: (vector_region.col1 > tprt.col1)
          Rows Removed by Join Filter: 6
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=7 loops=1)
                ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
                      Number of partitions to scan: 6 (out of 6)
                      Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
-         ->  Seq Scan on tbl1 (actual rows=3 loops=8)
+         ->  Custom Scan (VectorRegion) (actual rows=3 loops=8)
+               ->  Seq Scan on tbl1 (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 explain (analyze, costs off, summary off, timing off)
 select * from tbl1 inner join tprt on tbl1.col1 = tprt.col1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
-   ->  Hash Join (actual rows=2 loops=1)
-         Hash Cond: (tbl1.col1 = tprt.col1)
-         Extra Text: (seg2)   Hash chain length 3.0 avg, 3 max, using 1 of 524288 buckets.
-         ->  Seq Scan on tbl1 (actual rows=3 loops=1)
-         ->  Hash (actual rows=3 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
-                     Number of partitions to scan: 6 (out of 6)
-                     Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=2 loops=1)
+               Hash Cond: (tbl1.col1 = tprt.col1)
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
+               ->  Seq Scan on tbl1 (never executed)
+               ->  Hash (actual rows=3 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
+                           Number of partitions to scan: 6 (out of 6)
+                           Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+(12 rows)
 
 select tbl1.col1, tprt.col1 from tbl1
 inner join tprt on tbl1.col1 > tprt.col1
@@ -3320,15 +3457,16 @@ select * from tbl1 join tprt on tbl1.col1 < tprt.col1;
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Nested Loop (actual rows=1 loops=1)
-         Join Filter: (tbl1.col1 < tprt.col1)
+         Join Filter: (vector_region.col1 < tprt.col1)
          Rows Removed by Join Filter: 6
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=7 loops=1)
                ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
                      Number of partitions to scan: 6 (out of 6)
                      Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
-         ->  Seq Scan on tbl1 (actual rows=1 loops=8)
+         ->  Custom Scan (VectorRegion) (actual rows=1 loops=8)
+               ->  Seq Scan on tbl1 (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 select tbl1.col1, tprt.col1 from tbl1
 inner join tprt on tbl1.col1 < tprt.col1
@@ -3344,19 +3482,20 @@ delete from tbl1;
 insert into tbl1 values (10000);
 explain (analyze, costs off, summary off, timing off)
 select * from tbl1 join tprt on tbl1.col1 = tprt.col1;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Hash Join (actual rows=0 loops=1)
-         Hash Cond: (tbl1.col1 = tprt.col1)
-         ->  Seq Scan on tbl1 (actual rows=1 loops=1)
-         ->  Hash (actual rows=3 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
-                     Number of partitions to scan: 6 (out of 6)
-                     Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=0 loops=1)
+               Hash Cond: (tbl1.col1 = tprt.col1)
+               ->  Seq Scan on tbl1 (never executed)
+               ->  Hash (actual rows=3 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     ->  Dynamic Seq Scan on tprt (actual rows=3 loops=1)
+                           Number of partitions to scan: 6 (out of 6)
+                           Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+(11 rows)
 
 select tbl1.col1, tprt.col1 from tbl1
 inner join tprt on tbl1.col1 = tprt.col1
@@ -3493,13 +3632,14 @@ select * from listp where a = (select null::int);
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    InitPlan 1 (returns $0)  (slice2)
      ->  Result (actual rows=1 loops=1)
-   ->  Append (actual rows=0 loops=1)
-         ->  Seq Scan on listp_1_1 (never executed)
-               Filter: (a = $0)
-         ->  Seq Scan on listp_2_1 (never executed)
-               Filter: (a = $0)
+   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+         ->  Append (never executed)
+               ->  Seq Scan on listp_1_1 (never executed)
+                     Filter: (a = $0)
+               ->  Seq Scan on listp_2_1 (never executed)
+                     Filter: (a = $0)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 drop table listp;
 --
@@ -3525,7 +3665,7 @@ select * from stable_qual_pruning where a < localtimestamp;
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    ->  Dynamic Seq Scan on stable_qual_pruning (actual rows=0 loops=1)
          Number of partitions to scan: 2 (out of 3)
-         Filter: (a < 'Wed Dec 14 01:12:07.791747 2022'::timestamp without time zone)
+         Filter: (a < 'Sun Nov 29 18:50:03.362729 2026'::timestamp without time zone)
          Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
@@ -3547,8 +3687,8 @@ select * from stable_qual_pruning where a < '2000-02-01'::timestamptz;
 explain (analyze, costs off, summary off, timing off)
 select * from stable_qual_pruning
   where a = any(array['2010-02-01', '2020-01-01']::timestamp[]);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN           
+--------------------------------
  Result (actual rows=0 loops=1)
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -3570,12 +3710,12 @@ select * from stable_qual_pruning
 explain (analyze, costs off, summary off, timing off)
 select * from stable_qual_pruning
   where a = any(array['2000-02-01', localtimestamp]::timestamp[]);
-                                                         QUERY PLAN                                                          
------------------------------------------------------------------------------------------------------------------------------
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    ->  Dynamic Seq Scan on stable_qual_pruning (actual rows=0 loops=1)
          Number of partitions to scan: 1 (out of 3)
-         Filter: (a = ANY ('{"Tue Feb 01 00:00:00 2000","Wed Dec 14 01:12:07.840823 2022"}'::timestamp without time zone[]))
+         Filter: (a = ANY ('{"Tue Feb 01 00:00:00 2000","Sun Nov 29 18:50:03.3997 2026"}'::timestamp without time zone[]))
          Partitions scanned:  Avg 1.0 x 3 workers.  Max 1 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
@@ -3583,8 +3723,8 @@ select * from stable_qual_pruning
 explain (analyze, costs off, summary off, timing off)
 select * from stable_qual_pruning
   where a = any(array['2010-02-01', '2020-01-01']::timestamptz[]);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN           
+--------------------------------
  Result (actual rows=0 loops=1)
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -3640,15 +3780,16 @@ select * from mc3p where a < 3 and abs(b) = 1;
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
-   ->  Append (actual rows=2 loops=1)
-         ->  Seq Scan on mc3p0 (actual rows=1 loops=1)
-               Filter: ((a < 3) AND (abs(b) = 1))
-         ->  Seq Scan on mc3p1 (actual rows=1 loops=1)
-               Filter: ((a < 3) AND (abs(b) = 1))
-         ->  Seq Scan on mc3p2 (actual rows=1 loops=1)
-               Filter: ((a < 3) AND (abs(b) = 1))
+   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
+         ->  Append (never executed)
+               ->  Seq Scan on mc3p0 (never executed)
+                     Filter: ((a < 3) AND (abs(b) = 1))
+               ->  Seq Scan on mc3p1 (never executed)
+                     Filter: ((a < 3) AND (abs(b) = 1))
+               ->  Seq Scan on mc3p2 (never executed)
+                     Filter: ((a < 3) AND (abs(b) = 1))
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 --
 -- Check that pruning with composite range partitioning works correctly when
@@ -3706,51 +3847,53 @@ create table boolp_f partition of boolp for values in('f');
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (analyze, costs off, summary off, timing off)
 select * from boolp where a = (select value from boolvalues where value);
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Hash Join (actual rows=0 loops=1)
-         Hash Cond: (boolvalues.value = boolp.a)
-         ->  Redistribute Motion 1:3  (slice2) (never executed)
-               ->  Assert (actual rows=1 loops=1)
-                     Assert Cond: ((row_number() OVER (?)) = 1)
-                     ->  WindowAgg (actual rows=1 loops=1)
-                           ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
-                                 ->  Seq Scan on boolvalues (actual rows=1 loops=1)
-                                       Filter: value
-                                       Rows Removed by Filter: 1
-         ->  Hash (actual rows=0 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 2048kB
-               ->  Broadcast Motion 3:3  (slice4; segments: 3) (actual rows=0 loops=1)
-                     ->  Dynamic Seq Scan on boolp (actual rows=0 loops=1)
-                           Number of partitions to scan: 2 (out of 2)
-                           Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts (seg0).
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=0 loops=1)
+               Hash Cond: (vector_region.value = boolp.a)
+               ->  Redistribute Motion 1:3  (slice2) (never executed)
+                     ->  Assert (actual rows=1 loops=1)
+                           Assert Cond: ((row_number() OVER (?)) = 1)
+                           ->  WindowAgg (actual rows=1 loops=1)
+                                 ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
+                                       ->  Custom Scan (VectorRegion) (never executed)
+                                             ->  Seq Scan on boolvalues (never executed)
+                                                   Filter: value
+               ->  Hash (never executed)
+                     Buckets: 131072  Batches: 1  Memory Usage: 1024kB
+                     ->  Broadcast Motion 3:3  (slice4; segments: 3) (never executed)
+                           ->  Dynamic Seq Scan on boolp (actual rows=0 loops=1)
+                                 Number of partitions to scan: 2 (out of 2)
+                                 Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+(19 rows)
 
 explain (analyze, costs off, summary off, timing off)
 select * from boolp where a = (select value from boolvalues where not value);
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Hash Join (actual rows=0 loops=1)
-         Hash Cond: (boolvalues.value = boolp.a)
-         ->  Redistribute Motion 1:3  (slice2) (never executed)
-               ->  Assert (actual rows=1 loops=1)
-                     Assert Cond: ((row_number() OVER (?)) = 1)
-                     ->  WindowAgg (actual rows=1 loops=1)
-                           ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
-                                 ->  Seq Scan on boolvalues (actual rows=1 loops=1)
-                                       Filter: (NOT value)
-                                       Rows Removed by Filter: 1
-         ->  Hash (actual rows=0 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 2048kB
-               ->  Broadcast Motion 3:3  (slice4; segments: 3) (actual rows=0 loops=1)
-                     ->  Dynamic Seq Scan on boolp (actual rows=0 loops=1)
-                           Number of partitions to scan: 2 (out of 2)
-                           Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts (seg0).
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Hash Join (actual rows=0 loops=1)
+               Hash Cond: (vector_region.value = boolp.a)
+               ->  Redistribute Motion 1:3  (slice2) (never executed)
+                     ->  Assert (actual rows=1 loops=1)
+                           Assert Cond: ((row_number() OVER (?)) = 1)
+                           ->  WindowAgg (actual rows=1 loops=1)
+                                 ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
+                                       ->  Custom Scan (VectorRegion) (never executed)
+                                             ->  Seq Scan on boolvalues (never executed)
+                                                   Filter: (NOT value)
+               ->  Hash (never executed)
+                     Buckets: 131072  Batches: 1  Memory Usage: 1024kB
+                     ->  Broadcast Motion 3:3  (slice4; segments: 3) (never executed)
+                           ->  Dynamic Seq Scan on boolp (actual rows=0 loops=1)
+                                 Number of partitions to scan: 2 (out of 2)
+                                 Partitions scanned:  Avg 2.0 x 3 workers.  Max 2 parts (seg0).
  Optimizer: Pivotal Optimizer (GPORCA)
-(18 rows)
+(19 rows)
 
 drop table boolp;
 --
@@ -3844,8 +3987,8 @@ execute mt_q1(35);
 deallocate mt_q1;
 -- ensure initplan params properly prune partitions
 explain (analyze, costs off, summary off, timing off) select * from ma_test where a >= (select min(b) from ma_test_p2) order by b;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=20 loops=1)
    Merge Key: ma_test.b
    ->  Sort (actual rows=8 loops=1)
@@ -3886,8 +4029,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table pp_arrpart2 partition of pp_arrpart for values in ('{2, 3}', '{4, 5}');
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_arrpart where a = '{1}';
-                  QUERY PLAN                  
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_arrpart
          Number of partitions to scan: 1 (out of 2)
@@ -3896,8 +4039,8 @@ explain (costs off) select * from pp_arrpart where a = '{1}';
 (5 rows)
 
 explain (costs off) select * from pp_arrpart where a = '{1, 2}';
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -3914,8 +4057,8 @@ explain (costs off) select * from pp_arrpart where a in ('{4, 5}', '{1}');
 (5 rows)
 
 explain (costs off) update pp_arrpart set a = a where a = '{1}';
-                    QUERY PLAN                     
----------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on pp_arrpart
    ->  Dynamic Seq Scan on pp_arrpart
          Number of partitions to scan: 1 (out of 2)
@@ -3924,8 +4067,8 @@ explain (costs off) update pp_arrpart set a = a where a = '{1}';
 (5 rows)
 
 explain (costs off) delete from pp_arrpart where a = '{1}';
-                    QUERY PLAN                     
----------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on pp_arrpart
    ->  Dynamic Seq Scan on pp_arrpart
          Number of partitions to scan: 1 (out of 2)
@@ -3952,34 +4095,37 @@ select tableoid::regclass, * from pph_arrpart order by 1;
 (3 rows)
 
 explain (costs off) select * from pph_arrpart where a = '{1}';
-                QUERY PLAN                
-------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on pph_arrpart2
-         Filter: (a = '{1}'::integer[])
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on pph_arrpart2
+               Filter: (a = '{1}'::integer[])
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from pph_arrpart where a = '{1, 2}';
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on pph_arrpart1
-         Filter: (a = '{1,2}'::integer[])
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on pph_arrpart1
+               Filter: (a = '{1,2}'::integer[])
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from pph_arrpart where a in ('{4, 5}', '{1}');
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 2:1  (slice1; segments: 2)
-   ->  Append
-         ->  Seq Scan on pph_arrpart1
-               Filter: ((a = '{4,5}'::integer[]) OR (a = '{1}'::integer[]))
-         ->  Seq Scan on pph_arrpart2
-               Filter: ((a = '{4,5}'::integer[]) OR (a = '{1}'::integer[]))
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on pph_arrpart1
+                     Filter: ((a = '{4,5}'::integer[]) OR (a = '{1}'::integer[]))
+               ->  Seq Scan on pph_arrpart2
+                     Filter: ((a = '{4,5}'::integer[]) OR (a = '{1}'::integer[]))
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 drop table pph_arrpart;
 -- enum type list partition key
@@ -3992,8 +4138,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table pp_enumpart_blue partition of pp_enumpart for values in ('blue');
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_enumpart where a = 'blue';
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_enumpart
          Number of partitions to scan: 1 (out of 2)
@@ -4002,8 +4148,8 @@ explain (costs off) select * from pp_enumpart where a = 'blue';
 (5 rows)
 
 explain (costs off) select * from pp_enumpart where a = 'black';
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -4020,8 +4166,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table pp_recpart_23 partition of pp_recpart for values in ('(2,3)');
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_recpart where a = '(1,1)'::pp_rectype;
-                QUERY PLAN                 
--------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on pp_recpart
          Number of partitions to scan: 1 (out of 2)
@@ -4030,8 +4176,8 @@ explain (costs off) select * from pp_recpart where a = '(1,1)'::pp_rectype;
 (5 rows)
 
 explain (costs off) select * from pp_recpart where a = '(1,2)'::pp_rectype;
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -4048,8 +4194,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table pp_intrangepart2inf partition of pp_intrangepart for values in ('[2,)');
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_intrangepart where a = '[1,2]'::int4range;
-                QUERY PLAN                 
--------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_intrangepart
          Number of partitions to scan: 1 (out of 2)
@@ -4058,8 +4204,8 @@ explain (costs off) select * from pp_intrangepart where a = '[1,2]'::int4range;
 (5 rows)
 
 explain (costs off) select * from pp_intrangepart where a = '(1,2)'::int4range;
-              QUERY PLAN               
----------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
  Optimizer: Pivotal Optimizer (GPORCA)
@@ -4077,8 +4223,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table pp_lp2 partition of pp_lp for values in(2);
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4087,8 +4233,8 @@ explain (costs off) select * from pp_lp where a = 1;
 (5 rows)
 
 explain (costs off) update pp_lp set value = 10 where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4097,8 +4243,8 @@ explain (costs off) update pp_lp set value = 10 where a = 1;
 (5 rows)
 
 explain (costs off) delete from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4109,8 +4255,8 @@ explain (costs off) delete from pp_lp where a = 1;
 set enable_partition_pruning = off;
 set constraint_exclusion = 'partition'; -- this should not affect the result.
 explain (costs off) select * from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4119,8 +4265,8 @@ explain (costs off) select * from pp_lp where a = 1;
 (5 rows)
 
 explain (costs off) update pp_lp set value = 10 where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4129,8 +4275,8 @@ explain (costs off) update pp_lp set value = 10 where a = 1;
 (5 rows)
 
 explain (costs off) delete from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4140,8 +4286,8 @@ explain (costs off) delete from pp_lp where a = 1;
 
 set constraint_exclusion = 'off'; -- this should not affect the result.
 explain (costs off) select * from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4150,8 +4296,8 @@ explain (costs off) select * from pp_lp where a = 1;
 (5 rows)
 
 explain (costs off) update pp_lp set value = 10 where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4160,8 +4306,8 @@ explain (costs off) update pp_lp set value = 10 where a = 1;
 (5 rows)
 
 explain (costs off) delete from pp_lp where a = 1;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on pp_lp
    ->  Dynamic Seq Scan on pp_lp
          Number of partitions to scan: 1 (out of 2)
@@ -4188,17 +4334,18 @@ explain (costs off) select * from inh_lp where a = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Append
-         ->  Seq Scan on inh_lp
-               Filter: (a = 1)
-         ->  Seq Scan on inh_lp1
-               Filter: (a = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Append
+               ->  Seq Scan on inh_lp
+                     Filter: (a = 1)
+               ->  Seq Scan on inh_lp1
+                     Filter: (a = 1)
  Optimizer: Postgres query optimizer
-(7 rows)
+(8 rows)
 
 explain (costs off) update inh_lp set value = 10 where a = 1;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Update on inh_lp
    Update on inh_lp
    Update on inh_lp1
@@ -4210,8 +4357,8 @@ explain (costs off) update inh_lp set value = 10 where a = 1;
 (8 rows)
 
 explain (costs off) delete from inh_lp where a = 1;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Delete on inh_lp
    Delete on inh_lp
    Delete on inh_lp1
@@ -4250,8 +4397,8 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table pp_temp_part_def partition of pp_temp_parent default;
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from pp_temp_parent where true;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on pp_temp_parent
          Number of partitions to scan: 2 (out of 2)
@@ -4259,8 +4406,8 @@ explain (costs off) select * from pp_temp_parent where true;
 (4 rows)
 
 explain (costs off) select * from pp_temp_parent where a = 2;
-                QUERY PLAN                
-------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Dynamic Seq Scan on pp_temp_parent
          Number of partitions to scan: 1 (out of 2)
@@ -4308,22 +4455,24 @@ from (
       select 1, 1, 1
      ) s(a, b, c)
 where s.a = 1 and s.b = 1 and s.c = (select 1);
-                         QUERY PLAN                          
--------------------------------------------------------------
- Gather Motion 2:1  (slice1; segments: 2)
+                           QUERY PLAN                           
+----------------------------------------------------------------
+ Gather Motion 1:1  (slice1; segments: 1)
    InitPlan 1 (returns $0)  (slice2)
      ->  Result
    ->  Append
-         ->  Seq Scan on p1
-               Filter: ((a = 1) AND (b = 1) AND (c = $0))
-         ->  Seq Scan on q111
-               Filter: ((a = 1) AND (b = 1) AND (c = $0))
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on p1
+                     Filter: ((a = 1) AND (b = 1) AND (c = $0))
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on q111
+                     Filter: ((a = 1) AND (b = 1) AND (c = $0))
          ->  Result
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 1)
                ->  Result
                      One-Time Filter: (1 = $0)
  Optimizer: Postgres query optimizer
-(13 rows)
+(15 rows)
 
 select *
 from (
@@ -4362,7 +4511,7 @@ explain (costs off) execute q (1, 1);
          ->  Seq Scan on q111
                Filter: ((a = $1) AND (b = $2) AND (c = $0))
          ->  Result
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 1)
                ->  Result
                      One-Time Filter: ((1 = $1) AND (1 = $2) AND (1 = $0))
  Optimizer: Postgres query optimizer
@@ -4393,10 +4542,11 @@ select * from listp where a = (select 2) and b <> 10;
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    InitPlan 1 (returns $0)  (slice2)
      ->  Result (actual rows=1 loops=1)
-   ->  Seq Scan on listp1 (actual rows=0 loops=1)
-         Filter: ((b <> 10) AND (a = $0))
+   ->  Custom Scan (VectorRegion) (never executed)
+         ->  Seq Scan on listp1 (never executed)
+               Filter: ((b <> 10) AND (a = $0))
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 --
 -- check that a partition directly accessed in a query is excluded with
@@ -4410,10 +4560,11 @@ explain (costs off) select * from listp1 where a = 2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on listp1
-         Filter: (a = 2)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on listp1
+               Filter: (a = 2)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 explain (costs off) update listp1 set a = 1 where a = 2;
                          QUERY PLAN                         
@@ -4434,10 +4585,11 @@ explain (costs off) select * from listp1 where a = 2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Seq Scan on listp1
-         Filter: (a = 2)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on listp1
+               Filter: (a = 2)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 explain (costs off) update listp1 set a = 1 where a = 2;
                          QUERY PLAN                         
@@ -4469,13 +4621,14 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 -- Don't call get_steps_using_prefix() with the last partition key b plus
 -- an empty prefix
 explain (costs off) select * from rp_prefix_test1 where a <= 1 and b = 'a';
-                       QUERY PLAN                       
---------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rp_prefix_test1_p1
-         Filter: ((a <= 1) AND ((b)::text = 'a'::text))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rp_prefix_test1_p1
+               Filter: ((a <= 1) AND ((b)::text = 'a'::text))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 create table rp_prefix_test2 (a int, b int, c int) partition by range(a, b, c);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
@@ -4487,13 +4640,14 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 -- Don't call get_steps_using_prefix() with the last partition key c plus
 -- an invalid prefix (ie, b = 1)
 explain (costs off) select * from rp_prefix_test2 where a <= 1 and b = 1 and c >= 0;
-                     QUERY PLAN                      
------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rp_prefix_test2_p1
-         Filter: ((a <= 1) AND (c >= 0) AND (b = 1))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rp_prefix_test2_p1
+               Filter: ((a <= 1) AND (c >= 0) AND (b = 1))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 create table rp_prefix_test3 (a int, b int, c int, d int) partition by range(a, b, c, d);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
@@ -4505,25 +4659,27 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 -- Test that get_steps_using_prefix() handles a prefix that contains multiple
 -- clauses for the partition key b (ie, b >= 1 and b >= 2)
 explain (costs off) select * from rp_prefix_test3 where a >= 1 and b >= 1 and b >= 2 and c >= 2 and d >= 0;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rp_prefix_test3_p2
-         Filter: ((a >= 1) AND (b >= 1) AND (b >= 2) AND (c >= 2) AND (d >= 0))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rp_prefix_test3_p2
+               Filter: ((a >= 1) AND (b >= 1) AND (b >= 2) AND (c >= 2) AND (d >= 0))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 -- Test that get_steps_using_prefix() handles a prefix that contains multiple
 -- clauses for the partition key b (ie, b >= 1 and b = 2)  (This also tests
 -- that the caller arranges clauses in that prefix in the required order)
 explain (costs off) select * from rp_prefix_test3 where a >= 1 and b >= 1 and b = 2 and c = 2 and d >= 0;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on rp_prefix_test3_p2
-         Filter: ((a >= 1) AND (b >= 1) AND (d >= 0) AND (c >= 1) AND (b = 2) AND (c = 2))
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on rp_prefix_test3_p2
+               Filter: ((a >= 1) AND (b >= 1) AND (d >= 0) AND (c >= 1) AND (b = 2) AND (c = 2))
  Optimizer: Postgres query optimizer
-(4 rows)
+(5 rows)
 
 drop table rp_prefix_test1;
 drop table rp_prefix_test2;
@@ -4797,16 +4953,16 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 create table hp_contradict_test_p2 partition of hp_contradict_test for values with (modulus 2, remainder 1);
 NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from hp_contradict_test where a is null and a === 1 and b === 1;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer
 (3 rows)
 
 explain (costs off) select * from hp_contradict_test where a === 1 and b === 1 and a is null;
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
  Optimizer: Postgres query optimizer

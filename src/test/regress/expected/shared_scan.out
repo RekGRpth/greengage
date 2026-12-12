@@ -5,14 +5,8 @@
 CREATE SCHEMA shared_scan;
 SET search_path = shared_scan;
 CREATE TABLE foo (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bar (c int, d int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE jazz(e int, f int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'e' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO foo values (1, 2);
 INSERT INTO bar SELECT i, i from generate_series(1, 100)i;
 INSERT INTO jazz VALUES (2, 2), (3, 3);
@@ -40,26 +34,28 @@ $query$ AS qry \gset
 -- "wrong result" scenario will not be covered.
 EXPLAIN (COSTS OFF)
 :qry ;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: ((bar.c = jazz.e) AND (foo.b = jazz.f))
+   ->  Custom Scan (VectorRegion)
          ->  Hash Join
-               Hash Cond: (bar.c = foo.b)
-               ->  Seq Scan on bar
+               Hash Cond: ((bar.c = vector_region_1.c1) AND (vector_region.c2 = vector_region_1.c2))
+               ->  Hash Join
+                     Hash Cond: (bar.c = vector_region.c2)
+                     ->  Seq Scan on bar
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region.c2
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Append
+                                             ->  Seq Scan on foo
+                                             ->  Seq Scan on foo foo_1
                ->  Hash
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: foo.b
-                           ->  Append
-                                 ->  Seq Scan on foo
-                                 ->  Seq Scan on foo foo_1
-         ->  Hash
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                     Hash Key: jazz.f
-                     ->  Seq Scan on jazz
- Optimizer: Postgres query optimizer
-(17 rows)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: vector_region_1.c2
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on jazz
+(20 rows)
 
 SET statement_timeout = '15s';
 :qry ;
@@ -84,31 +80,27 @@ FROM (SELECT *,
 (1 row)
 
 CREATE TABLE t1 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t2 (a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- ORCA plan contains a Shared Scan producer with a unsorted Motion below it
 EXPLAIN (COSTS OFF)
 WITH cte AS (SELECT * FROM t1 WHERE random() < 0.1 LIMIT 10) SELECT a, 1, 1 FROM cte JOIN t2 USING (a);
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (t2.a = cte.a)
-         ->  Seq Scan on t2
-         ->  Hash
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                     Hash Key: cte.a
-                     ->  Subquery Scan on cte
-                           ->  Limit
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)
-                                       ->  Limit
-                                             ->  Seq Scan on t1
-                                                   Filter: (random() < '0.1'::double precision)
- Optimizer: Postgres query optimizer
-(14 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (t2.a = cte.a)
+               ->  Seq Scan on t2
+               ->  Hash
+                     ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                           Hash Key: cte.a
+                           ->  Subquery Scan on cte
+                                 ->  Limit
+                                       ->  Gather Motion 3:1  (slice3; segments: 3)
+                                             ->  Limit
+                                                   ->  Seq Scan on t1
+                                                         Filter: (random() < '0.1'::double precision)
+(15 rows)
 
 -- This functions returns one more column than expected.
 CREATE OR REPLACE FUNCTION col_mismatch_func1() RETURNS TABLE (field1 int, field2 int)
@@ -125,30 +117,29 @@ $$;
 SELECT col_mismatch_func1();
 ERROR:  structure of query does not match function result type
 DETAIL:  Number of returned columns (3) does not match expected column count (2).
-CONTEXT:  PL/pgSQL function col_mismatch_func1() line 6 at RETURN QUERY
 -- ORCA plan contains a Shared Scan producer with a sorted Motion below it
 EXPLAIN (COSTS OFF)
 WITH cte AS (SELECT * FROM t1 WHERE random() < 0.1 ORDER BY b LIMIT 10) SELECT a, 1, 1 FROM cte JOIN t2 USING (a);
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (t2.a = cte.a)
-         ->  Seq Scan on t2
-         ->  Hash
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                     Hash Key: cte.a
-                     ->  Subquery Scan on cte
-                           ->  Limit
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)
-                                       Merge Key: t1.b
-                                       ->  Limit
-                                             ->  Sort
-                                                   Sort Key: t1.b
-                                                   ->  Seq Scan on t1
-                                                         Filter: (random() < '0.1'::double precision)
- Optimizer: Postgres query optimizer
-(17 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (t2.a = cte.a)
+               ->  Seq Scan on t2
+               ->  Hash
+                     ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                           Hash Key: cte.a
+                           ->  Subquery Scan on cte
+                                 ->  Limit
+                                       ->  Gather Motion 3:1  (slice3; segments: 3)
+                                             Merge Key: t1.b
+                                             ->  Limit
+                                                   ->  Sort
+                                                         Sort Key: t1.b
+                                                         ->  Seq Scan on t1
+                                                               Filter: (random() < '0.1'::double precision)
+(18 rows)
 
 --- This functions returns one more column than expected.
 CREATE OR REPLACE FUNCTION col_mismatch_func2() RETURNS TABLE (field1 int, field2 int)
@@ -165,17 +156,10 @@ $$;
 SELECT col_mismatch_func2();
 ERROR:  structure of query does not match function result type
 DETAIL:  Number of returned columns (3) does not match expected column count (2).
-CONTEXT:  PL/pgSQL function col_mismatch_func2() line 6 at RETURN QUERY
 -- planner didn't support shared scan under subplan
 create table sisc1(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table sisc2(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table sisc3(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (COSTS OFF)
 with cte1 as (select * from sisc1),
 cte2 as (select * from sisc2),
@@ -186,7 +170,8 @@ select * from cte1 where ( EXISTS ( select cte2.a from cte2 left join cte3 on (E
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Subquery Scan on cte1
          Filter: (SubPlan 2)
-         ->  Seq Scan on sisc1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on sisc1
          SubPlan 2
            ->  Nested Loop Left Join
                  Join Filter: $1
@@ -194,16 +179,18 @@ select * from cte1 where ( EXISTS ( select cte2.a from cte2 left join cte3 on (E
                    ->  Subquery Scan on cte2
                          ->  Materialize
                                ->  Gather Motion 3:1  (slice5; segments: 3)
-                                     ->  Seq Scan on sisc2
+                                     ->  Custom Scan (VectorRegion)
+                                           ->  Seq Scan on sisc2
                  ->  Materialize
                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             ->  Seq Scan on sisc2 sisc2_1
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2 sisc2_1
                  ->  Materialize
                        ->  Materialize
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                   ->  Seq Scan on sisc3
- Optimizer: Postgres query optimizer
-(20 rows)
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  Seq Scan on sisc3
+(24 rows)
 
 with cte1 as (select * from sisc1),
 cte2 as (select * from sisc2),
@@ -231,9 +218,6 @@ drop table sisc3;
 --
 -- Helper function to count the number of temporary files in
 -- pgsql_tmp.
--- start_ignore
-create language plpython3u;
--- end_ignore
 create or replace function get_temp_file_num() returns setof int as
 $$
 import os
@@ -253,8 +237,8 @@ select sum(n) as num_temp_files_before from get_temp_file_num() n
 -- No error, 2 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i = 1;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -272,11 +256,11 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                                  ->  Subquery Scan on t2
                                        ->  Shared Scan (share slice:id 2:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc
-                                                   Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(21 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region.i
+                                                   ->  Seq Scan on shared_scan.sisc
+                                                         Output: sisc.i
+(23 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i = 1;
  count 
@@ -287,8 +271,8 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
 -- Error, 2 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -306,33 +290,33 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                                  ->  Subquery Scan on t2
                                        ->  Shared Scan (share slice:id 2:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc
-                                                   Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(21 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region.i
+                                                   ->  Seq Scan on shared_scan.sisc
+                                                         Output: sisc.i
+(23 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=156496)
+ERROR:  division by zero
 -- Explicit transaction, 2 SISC nodes
 begin;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback;
 -- Subtransaction, 2 SISC nodes
 begin;
 savepoint s1;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback to s1;
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=64495)
+ERROR:  division by zero
 rollback;
 -- No error, 3 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -356,11 +340,11 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                                  ->  Subquery Scan on t3
                                        ->  Shared Scan (share slice:id 3:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc
-                                                   Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(27 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region.i
+                                                   ->  Seq Scan on shared_scan.sisc
+                                                         Output: sisc.i
+(29 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1;
  count 
@@ -371,8 +355,8 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
 -- Error, 3 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -396,19 +380,19 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                                  ->  Subquery Scan on t3
                                        ->  Shared Scan (share slice:id 3:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc
-                                                   Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(27 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region.i
+                                                   ->  Seq Scan on shared_scan.sisc
+                                                         Output: sisc.i
+(29 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=156496)
+ERROR:  division by zero
 -- No error, 3 SISC nodes with 2 in the same slice
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1 and t1.i = t2.i;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -435,11 +419,11 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                                              Filter: (t2.i = 1)
                                              ->  Shared Scan (share slice:id 1:0)
                                                    Output: share0_ref1.i
-                                                   ->  Seq Scan on shared_scan.sisc
-                                                         Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(30 rows)
+                                                   ->  Custom Scan (VectorRegion)
+                                                         Output: vector_region.i
+                                                         ->  Seq Scan on shared_scan.sisc
+                                                               Output: sisc.i
+(32 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1 and t1.i = t2.i;
  count 
@@ -477,19 +461,19 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                            Output: share0_ref1.i
                            ->  Shared Scan (share slice:id 1:0)
                                  Output: share0_ref1.i
-                                 ->  Seq Scan on shared_scan.sisc
-                                       Output: sisc.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(29 rows)
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.i
+                                       ->  Seq Scan on shared_scan.sisc
+                                             Output: sisc.i
+(31 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1 and t1.i = t2.i;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=156496)
+ERROR:  division by zero
 -- No error, 2 different SISCs
 explain (verbose, costs off)
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i = 1;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -509,8 +493,10 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                              ->  Subquery Scan on t2
                                                    ->  Shared Scan (share slice:id 2:1)
                                                          Output: share1_ref1.i
-                                                         ->  Seq Scan on shared_scan.sisc
-                                                               Output: sisc.i
+                                                         ->  Custom Scan (VectorRegion)
+                                                               Output: vector_region.i
+                                                               ->  Seq Scan on shared_scan.sisc
+                                                                     Output: sisc.i
                            ->  Materialize
                                  ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                        ->  Subquery Scan on t3
@@ -521,11 +507,11 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                  ->  Subquery Scan on t4
                                        ->  Shared Scan (share slice:id 4:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc sisc_1
-                                                   Output: sisc_1.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(35 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region_1.i
+                                                   ->  Seq Scan on shared_scan.sisc sisc_1
+                                                         Output: sisc_1.i
+(39 rows)
 
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i = 1;
   count  
@@ -536,8 +522,8 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
 -- Error, 2 different SISCs
 explain (verbose, costs off)
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i/0 = 1;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count(*)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -557,8 +543,10 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                              ->  Subquery Scan on t2
                                                    ->  Shared Scan (share slice:id 2:1)
                                                          Output: share1_ref1.i
-                                                         ->  Seq Scan on shared_scan.sisc
-                                                               Output: sisc.i
+                                                         ->  Custom Scan (VectorRegion)
+                                                               Output: vector_region.i
+                                                               ->  Seq Scan on shared_scan.sisc
+                                                                     Output: sisc.i
                            ->  Materialize
                                  ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                        ->  Subquery Scan on t3
@@ -569,14 +557,14 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                  ->  Subquery Scan on t4
                                        ->  Shared Scan (share slice:id 4:0)
                                              Output: share0_ref1.i
-                                             ->  Seq Scan on shared_scan.sisc sisc_1
-                                                   Output: sisc_1.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(35 rows)
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region_1.i
+                                                   ->  Seq Scan on shared_scan.sisc sisc_1
+                                                         Output: sisc_1.i
+(39 rows)
 
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i/0 = 1;
-ERROR:  division by zero  (seg0 slice1 127.0.1.1:7002 pid=156369)
+ERROR:  division by zero
 -- InitPlan tests
 -- 1 CTE, 2 references in 2 InitPlans
 explain (costs off) with cte as materialized (select i from sisc2)
@@ -589,14 +577,14 @@ select (select count(*) from cte) as a, (select count(*) from cte) as b;
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 2:0)
-                             ->  Seq Scan on sisc2
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 4:0)
- Optimizer: Postgres-based planner
-(13 rows)
+(14 rows)
 
 with cte as materialized (select i from sisc2)
 select (select count(*) from cte) as a, (select count(*) from cte) as b;
@@ -628,7 +616,8 @@ from cte t4;
                                          Hash Key: t2.j
                                          ->  Subquery Scan on t2
                                                ->  Shared Scan (share slice:id 5:0)
-                                                     ->  Seq Scan on sisc2
+                                                     ->  Custom Scan (VectorRegion)
+                                                           ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice6)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice7; segments: 3)
@@ -636,8 +625,7 @@ from cte t4;
                        ->  Shared Scan (share slice:id 7:0)
    ->  Subquery Scan on t4
          ->  Shared Scan (share slice:id 1:0)
- Optimizer: Postgres-based planner
-(25 rows)
+(26 rows)
 
 with cte as materialized (select i, j from sisc2)
 select (select count(*) from cte t1 join cte t2 on t1.j = t2.j) as a,
@@ -645,16 +633,16 @@ select (select count(*) from cte t1 join cte t2 on t1.j = t2.j) as a,
 from cte t4;
  a  | b  | i  
 ----+----+----
- 10 | 10 |  1
- 10 | 10 |  5
- 10 | 10 |  6
- 10 | 10 |  9
- 10 | 10 | 10
  10 | 10 |  2
  10 | 10 |  3
  10 | 10 |  4
  10 | 10 |  7
  10 | 10 |  8
+ 10 | 10 |  5
+ 10 | 10 |  6
+ 10 | 10 |  9
+ 10 | 10 | 10
+ 10 | 10 |  1
 (10 rows)
 
 -- 1 CTE, 4 references in 3 nested InitPlans and main plan
@@ -672,7 +660,8 @@ from cte t4;
                    ->  Gather Motion 3:1  (slice5; segments: 3)
                          ->  Partial Aggregate
                                ->  Shared Scan (share slice:id 5:0)
-                                     ->  Seq Scan on sisc2
+                                     ->  Custom Scan (VectorRegion)
+                                           ->  Seq Scan on sisc2
            ->  Gather Motion 3:1  (slice3; segments: 3)
                  ->  Partial Aggregate
                        ->  Result
@@ -685,8 +674,7 @@ from cte t4;
                        ->  Shared Scan (share slice:id 7:0)
    ->  Subquery Scan on t4
          ->  Shared Scan (share slice:id 1:0)
- Optimizer: Postgres-based planner
-(22 rows)
+(23 rows)
 
 with cte as materialized (select i, j from sisc2)
 select (select count(*) from cte t1 where (select count(*) from cte t2) > 0) as a,
@@ -699,11 +687,11 @@ from cte t4;
  10 | 10 |  4
  10 | 10 |  7
  10 | 10 |  8
+ 10 | 10 |  1
  10 | 10 |  5
  10 | 10 |  6
  10 | 10 |  9
  10 | 10 | 10
- 10 | 10 |  1
 (10 rows)
 
 -- 2 CTEs, 4 references in 4 InitPlans
@@ -714,22 +702,24 @@ select (select count(j) from cte1),
        (select count(j) from cte2),
        (select count(j) from cte1),
        (select count(j) from cte2);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Result
    InitPlan 1 (returns $0)  (slice1)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 2:0)
-                             ->  Seq Scan on sisc2
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 4:1)
-                             ->  Seq Scan on sisc2 sisc2_1
-                                   Filter: (i > 0)
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2 sisc2_1
+                                         Filter: (i > 0)
    InitPlan 3 (returns $2)  (slice5)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice6; segments: 3)
@@ -740,8 +730,7 @@ select (select count(j) from cte1),
            ->  Gather Motion 3:1  (slice8; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 8:1)
- Optimizer: Postgres-based planner
-(25 rows)
+(27 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i > 0)
@@ -762,22 +751,24 @@ select (select count(j) from cte1),
        (select count(j) from cte2),
        (select count(j) from cte1),
        (select count(j) from cte2);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Result
    InitPlan 1 (returns $0)  (slice1)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 2:0)
-                             ->  Seq Scan on sisc2
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 1:1  (slice4; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 4:1)
-                             ->  Seq Scan on sisc2 sisc2_1
-                                   Filter: (i = 1)
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2 sisc2_1
+                                         Filter: (i = 1)
    InitPlan 3 (returns $2)  (slice5)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice6; segments: 3)
@@ -788,8 +779,7 @@ select (select count(j) from cte1),
            ->  Gather Motion 1:1  (slice8; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 8:1)
- Optimizer: Postgres-based planner
-(25 rows)
+(27 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)
@@ -810,22 +800,24 @@ select (select count(j) from cte1),
        (select count(j/0) from cte2),
        (select count(j) from cte1),
        (select count(j) from cte2);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Result
    InitPlan 1 (returns $0)  (slice1)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 2:0)
-                             ->  Seq Scan on sisc2
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 1:1  (slice4; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 4:1)
-                             ->  Seq Scan on sisc2 sisc2_1
-                                   Filter: (i = 1)
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2 sisc2_1
+                                         Filter: (i = 1)
    InitPlan 3 (returns $2)  (slice5)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice6; segments: 3)
@@ -836,8 +828,7 @@ select (select count(j) from cte1),
            ->  Gather Motion 1:1  (slice8; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 8:1)
- Optimizer: Postgres-based planner
-(25 rows)
+(27 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)
@@ -845,7 +836,7 @@ select (select count(j) from cte1),
        (select count(j/0) from cte2),
        (select count(j) from cte1),
        (select count(j) from cte2);
-ERROR:  division by zero  (seg1 slice4 127.0.1.1:7003 pid=174923)
+ERROR:  division by zero
 -- 2 CTEs, 4 references in 4 InitPlans with error in full dispatch
 explain (costs off)
 with cte1 as materialized (select i, j from sisc2),
@@ -854,22 +845,24 @@ select (select count(j) from cte1),
        (select count(j) from cte2),
        (select count(j/0) from cte1),
        (select count(j) from cte2);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Result
    InitPlan 1 (returns $0)  (slice1)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 2:0)
-                             ->  Seq Scan on sisc2
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 1:1  (slice4; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 4:1)
-                             ->  Seq Scan on sisc2 sisc2_1
-                                   Filter: (i = 1)
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on sisc2 sisc2_1
+                                         Filter: (i = 1)
    InitPlan 3 (returns $2)  (slice5)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice6; segments: 3)
@@ -880,8 +873,7 @@ select (select count(j) from cte1),
            ->  Gather Motion 1:1  (slice8; segments: 1)
                  ->  Partial Aggregate
                        ->  Shared Scan (share slice:id 8:1)
- Optimizer: Postgres-based planner
-(25 rows)
+(27 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)
@@ -889,7 +881,7 @@ select (select count(j) from cte1),
        (select count(j) from cte2),
        (select count(j/0) from cte1),
        (select count(j) from cte2);
-ERROR:  division by zero  (seg1 slice6 127.0.1.1:7003 pid=174923)
+ERROR:  division by zero
 -- All temporary files should have been cleaned up, so the number of files shouldn't be more than
 -- previously. It could be less if some previously existing file has been cleaned up in the meantime.
 select sum(n) as num_temp_files_after from get_temp_file_num() n
