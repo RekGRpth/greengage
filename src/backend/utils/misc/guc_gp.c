@@ -100,7 +100,6 @@ static int guc_array_compare(const void *a, const void *b);
 extern struct config_generic *find_option(const char *name, bool create_placeholders, int elevel);
 
 extern int listenerBacklog;
-extern int		gp_aocs_dec_cache_size_kb;
 
 /* GUC lists for gp_guc_list_init().  (List of struct config_generic) */
 List	   *gp_guc_list_for_explain;
@@ -561,7 +560,6 @@ static const struct config_enum_entry gp_postmaster_address_family_options[] = {
 };
 
 IndexCheckType gp_indexcheck_insert = INDEX_CHECK_NONE;
-
 
 struct config_bool ConfigureNamesBool_gp[] =
 {
@@ -3235,17 +3233,6 @@ struct config_int ConfigureNamesInt_gp[] =
 		128000, 1000, INT_MAX,
 #endif
 		gpvars_check_statement_mem, NULL, NULL
-	},
-
-	{
-		{"gp_aocs_dec_cache_size", PGC_USERSET, RESOURCES_MEM,
-			gettext_noop("Sets the decoded AOCS block cache size."),
-			gettext_noop("Decoded column blocks are cached until the end of the query and reused by repeated scans of the same relation within it.  Zero disables the cache."),
-			GUC_UNIT_KB | GUC_NOT_IN_SAMPLE
-		},
-		&gp_aocs_dec_cache_size_kb,
-		51200, 0, 2 * 1024 * 1024,
-		NULL, NULL, NULL
 	},
 
 	{
