@@ -128,7 +128,6 @@
 		"gp_autostats_lock_wait",
 		"gp_autostats_mode",
 		"gp_autostats_mode_in_functions",
-		"gp_aocs_dec_cache_size",
 		"gp_autostats_on_change_threshold",
 		"gp_autovacuum_scope",
 		"gp_cached_segworkers_threshold",
