@@ -3244,7 +3244,7 @@ struct config_int ConfigureNamesInt_gp[] =
 			GUC_UNIT_KB | GUC_NOT_IN_SAMPLE
 		},
 		&gp_aocs_dec_cache_size_kb,
-		0, 0, 2 * 1024 * 1024,
+		51200, 0, 2 * 1024 * 1024,
 		NULL, NULL, NULL
 	},
 
