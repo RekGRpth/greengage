@@ -102,6 +102,7 @@ struct VectorHashJoinState
 	bool		semi_join;		/* SEMI: emit the outer row on the first match */
 	bool		anti_join;		/* ANTI/LASJ: a matched row is never emitted */
 	bool		notin_join;		/* LASJ NOTIN: null probe keys never match */
+	bool		indf_join;		/* IS NOT DISTINCT clauses decide the match */
 	bool		hash_direct;	/* single key: hash straight from the batch */
 	/*
 	 * Single-key probe hashing resolved to the standard hash function's
@@ -157,12 +158,14 @@ VectorHashJoinPlanDeclineReason(HashJoin *join)
 	 * params are fixed before dispatch, so the polluted allParam is
 	 * harmless here; the agg region already runs with it.
 	 */
-	if (join->hashclauses == NIL ||
-		(join->hashqualclauses != NIL &&
-		 !IsA(outerPlan(join), CustomScan)) || join->hashkeys == NIL ||
-		join->join.plan.initPlan != NIL || join->join.plan.extParam != NULL)
-		return "the hash clauses, the residual join filter or the plan "
-			   "params are not region-friendly";
+	if (join->hashclauses == NIL)
+		return "the hash clauses are missing";
+	if (join->hashkeys == NIL)
+		return "the hash keys are missing";
+	if (join->join.plan.initPlan != NIL)
+		return "the join carries an init plan";
+	if (join->join.plan.extParam != NULL)
+		return "the join plan carries external params";
 
 	/*
 	 * The executor maps a SeqScan probe through its targetlist columns
@@ -424,6 +427,7 @@ VectorHashProbeFastGate(VectorHashJoinState *state)
 	state->anti_join = (join->join.jointype == JOIN_ANTI ||
 						join->join.jointype == JOIN_LASJ_NOTIN);
 	state->notin_join = (join->join.jointype == JOIN_LASJ_NOTIN);
+	state->indf_join = (join->hashqualclauses != NIL);
 
 	foreach(lc, join->join.plan.targetlist)
 	{
@@ -710,23 +714,54 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 			}
 
 			ExecStoreMinimalTuple(HJTUPLE_MINTUPLE(cursor), hslot, false);
-			for (k = 0; k < state->nkeys; k++)
+			if (state->indf_join)
 			{
-				bool		inner_null;
-				Datum		ival = slot_getattr(hslot,
-											   state->inner_key_attno[k],
-											   &inner_null);
-				Datum		oval = state->hash_direct
-					? state->probe_key
-					: state->hash_slot->tts_values[state->outer_key_pos[k] - 1];
+				/*
+				 * IS NOT DISTINCT join: the clauses decide the match,
+				 * like ExecScanHashBucket.  They read the probe row
+				 * through the outer slot and the stored tuple through
+				 * the inner slot; the strict key comparison above
+				 * cannot see null-safe matches, so it does not run.
+				 */
+				TupleTableSlot *oslot = hj->hj_OuterTupleSlot;
 
-				if (inner_null ||
-					!DatumGetBool(FunctionCall2Coll(&state->eq_fns[k],
-													state->eq_collations[k],
-													oval, ival)))
+				ExecClearTuple(oslot);
+				for (k = 0; k < state->outer_ncols; k++)
 				{
-					matched = false;
-					break;
+					AttrNumber	attno = state->outer_attnos[k];
+
+					oslot->tts_values[k] = VectorBatchGetDatum(batch, attno - 1, row);
+					oslot->tts_isnull[k] = VectorBatchIsNull(batch, attno - 1, row);
+				}
+				oslot->tts_nvalid = state->outer_ncols;
+				ExecStoreVirtualTuple(oslot);
+				slot_getallattrs(hslot);
+
+				ResetExprContext(econtext);
+				econtext->ecxt_outertuple = oslot;
+				econtext->ecxt_innertuple = hslot;
+				matched = ExecQual(hj->hashqualclauses, econtext);
+			}
+			else
+			{
+				for (k = 0; k < state->nkeys; k++)
+				{
+					bool		inner_null;
+					Datum		ival = slot_getattr(hslot,
+												   state->inner_key_attno[k],
+												   &inner_null);
+					Datum		oval = state->hash_direct
+						? state->probe_key
+						: state->hash_slot->tts_values[state->outer_key_pos[k] - 1];
+
+					if (inner_null ||
+						!DatumGetBool(FunctionCall2Coll(&state->eq_fns[k],
+														state->eq_collations[k],
+														oval, ival)))
+					{
+						matched = false;
+						break;
+					}
 				}
 			}
 			/*
