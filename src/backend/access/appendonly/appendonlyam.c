@@ -58,16 +58,12 @@
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "utils/datum.h"
-#include "utils/datumstream.h"
 #include "utils/faultinjector.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
 #include "utils/snapmgr.h"
 
-
-extern int		gp_aocs_dec_cache_size_kb;
-extern bool		aocs_dec_cache_active(void);
 
 static void AppendOnlyExecutionReadBlock_SetSegmentFileNum(
 											   AppendOnlyExecutorReadBlock *executorReadBlock,
@@ -262,7 +258,6 @@ SetNextFileSegForRead(AppendOnlyScanDesc scan)
 	AppendOnlyExecutionReadBlock_SetSegmentFileNum(
 												   &scan->executorReadBlock,
 												   segno);
-	scan->executorReadBlock.rnode = scan->aos_rd->rd_node;
 
 	AppendOnlyExecutionReadBlock_SetPositionInfo(
 												 &scan->executorReadBlock,
@@ -466,14 +461,6 @@ AppendOnlyExecutorReadBlock_GetContents(AppendOnlyExecutorReadBlock *executorRea
 {
 	VarBlockCheckError varBlockCheckError;
 
-	/* release the previous block's cache pin, if any */
-	if (executorReadBlock->dec_entry)
-	{
-		aocs_dec_unpin(executorReadBlock->dec_entry);
-		executorReadBlock->dec_entry = NULL;
-		executorReadBlock->dec_buf_cached = false;
-	}
-
 	if (!executorReadBlock->isCompressed)
 	{
 		if (!executorReadBlock->isLarge)
@@ -566,55 +553,13 @@ AppendOnlyExecutorReadBlock_GetContents(AppendOnlyExecutorReadBlock *executorRea
 		Assert(!executorReadBlock->isLarge);
 
 		/*
-		 * Decompress into the cached or a fresh buffer.
+		 * Decompress into our temporary buffer.
 		 */
-		{
-			void	   *hit = NULL;
+		executorReadBlock->dataBuffer = executorReadBlock->uncompressedBuffer;
 
-			if (aocs_dec_cache_active())
-				hit = aocs_dec_fetch_pin(executorReadBlock->rnode,
-										 executorReadBlock->segmentFileNum,
-										 executorReadBlock->headerOffsetInFile);
-			if (hit)
-			{
-				executorReadBlock->dataBuffer = aocs_dec_entry_buf(hit);
-				executorReadBlock->dec_entry = hit;
-				executorReadBlock->dec_buf_cached = true;
-			}
-			else
-			{
-				/* the cache owns the decoded buffer: allocate it in the
-				 * cache context so the ownership transfer is a pointer
-				 * move and the entry survives the scan */
-				uint8	   *fresh = MemoryContextAlloc(aocs_dec_cache_context(),
-													   executorReadBlock->dataLen);
-				uint8	   *stored;
-				void	   *entry = NULL;
-
-				executorReadBlock->dataBuffer = fresh;
-
-				AppendOnlyStorageRead_Content(executorReadBlock->storageRead,
-											  fresh,
-											  executorReadBlock->dataLen);
-
-				stored = aocs_dec_cache_active() ?
-					aocs_dec_store_take(executorReadBlock->rnode,
-										executorReadBlock->segmentFileNum,
-										executorReadBlock->headerOffsetInFile,
-										fresh,
-										executorReadBlock->dataLen,
-										&entry) : fresh;
-				executorReadBlock->dataBuffer = stored;
-				if (stored != fresh)
-				{
-					executorReadBlock->dec_entry = entry;
-					executorReadBlock->dec_buf_cached = true;
-					pfree(fresh);
-				}
-				else
-					executorReadBlock->dec_buf_cached = false;
-			}
-		}
+		AppendOnlyStorageRead_Content(executorReadBlock->storageRead,
+									  executorReadBlock->dataBuffer,
+									  executorReadBlock->dataLen);
 
 		elogif(Debug_appendonly_print_scan, LOG,
 			   "Append-only scan read decompressed block for table '%s' "
@@ -2404,7 +2349,6 @@ scanToFetchTuple(AppendOnlyFetchDesc aoFetchDesc,
 	AppendOnlyExecutionReadBlock_SetSegmentFileNum(
 												   &aoFetchDesc->executorReadBlock,
 												   aoFetchDesc->currentSegmentFile.num);
-	aoFetchDesc->executorReadBlock.rnode = aoFetchDesc->relation->rd_node;
 	AppendOnlyExecutionReadBlock_SetPositionInfo(
 												 &aoFetchDesc->executorReadBlock,
 												 aoFetchDesc->scanNextRowNum);

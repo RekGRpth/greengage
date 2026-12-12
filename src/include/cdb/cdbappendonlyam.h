@@ -181,15 +181,6 @@ typedef struct AppendOnlyExecutorReadBlock
 	
 	uint8			*singleRow;
 	int32			singleRowLen;
-
-	/*
-	 * Decoded-block cache: the segment-file identity and the pinned
-	 * entry.  Appended at the tail to keep the struct layout
-	 * backward-compatible.
-	 */
-	RelFileNode		rnode;
-	void		   *dec_entry;
-	bool			dec_buf_cached;
 } AppendOnlyExecutorReadBlock;
 
 /*

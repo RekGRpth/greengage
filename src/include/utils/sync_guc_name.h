@@ -46,7 +46,6 @@
 		"gp_default_storage_options",
 		"gp_detect_data_correctness",
 		"gp_disable_tuple_hints",
-		"gp_aocs_dec_cache_size",
 		"gp_enable_blkdir_sampling",
 		"gp_enable_interconnect_aggressive_retry",
 		"gp_enable_segment_copy_checking",

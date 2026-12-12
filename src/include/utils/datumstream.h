@@ -16,7 +16,6 @@
 #define DATUMSTREAM_H
 
 #include "catalog/pg_attribute.h"
-#include "storage/relfilenode.h"
 #include "utils/datumstreamblock.h"
 
 /*
@@ -168,45 +167,7 @@ typedef struct DatumStreamRead
 	/* AO Storage */
 	bool		need_close_file;
 
-	/*
-	 * Identity of the open segment file, for the decoded-block cache.
-	 * New fields are appended at the tail to keep the struct layout
-	 * backward-compatible.
-	 */
-	RelFileNode rnode;
-	int32		segno;
-
-	/*
-	 * When the current decoded block came from the decoded-block cache,
-	 * dec_cache_entry pins that cache entry (refcounted) and
-	 * dec_buf_cached is true; the entry lives until the partition ends.
-	 */
-	void	   *dec_cache_entry;
-	bool		dec_buf_cached;
-
 }	DatumStreamRead;
-
-/* Decoded-block cache API (AOCS and row-oriented AO compressed scans). */
-extern void *
-aocs_dec_fetch_pin(RelFileNode rnode, int32 segno, int64 offset);
-
-extern uint8 *
-aocs_dec_entry_buf(void *entry);
-
-extern void
-aocs_dec_unpin(void *entry);
-
-extern uint8 *
-aocs_dec_store_take(RelFileNode rnode, int32 segno, int64 offset,
-					uint8 *buf, int32 len, void **entry_out);
-
-/* true when the cache is usable: sized AND the vectorized execution
- * is enabled -- the cache pays off only for batched scans */
-extern bool
-aocs_dec_cache_active(void);
-
-extern MemoryContext
-aocs_dec_cache_context(void);
 
 /*
  * A structure contains the state when fetching rows
