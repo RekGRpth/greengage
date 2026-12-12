@@ -2347,6 +2347,20 @@ VectorRegionSortInput(VectorRegionState *state, const int *sort_attnos)
 	if (state->sort->sort_Done)
 		return;
 	state->css.ss.ps.state->es_direction = ForwardScanDirection;
+	/*
+	 * Park the cursor at the in-hand batch's end: after a sort restart
+	 * (fallback or rescan) the in-hand batch is the previous output batch,
+	 * whose by-ref values point into the sort's own (recycled) storage.
+	 * Leaving the cursor inside it would hand that dead batch back as
+	 * sort input; the first NextBatch below must fill a fresh one.
+	 */
+	if (state->nested_batches)
+	{
+		if (state->join_batch != NULL)
+			state->join_position = state->join_batch->nselected;
+	}
+	else
+		state->position = state->batch->nselected;
 	while (VectorRegionNextBatch(state))
 	{
 		/* re-read per iteration: the chain machine flips its ping-pong
