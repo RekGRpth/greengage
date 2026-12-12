@@ -652,6 +652,10 @@ create_datumstreamread(
 	CompressionState *compressionState;
 
 	acc->memctxt = CurrentMemoryContext;
+	MemSet(acc->ds_ring, 0, sizeof(acc->ds_ring));
+	MemSet(acc->ds_ring_len, 0, sizeof(acc->ds_ring_len));
+	acc->ds_ring_blocks = 0;
+	acc->ds_ring_batch_base = 0;
 
 	init_datumstream_info(
 						  &acc->typeInfo,
@@ -1191,32 +1195,42 @@ datumstreamread_block_content(DatumStreamRead * acc)
 
 		if (acc->getBlockInfo.isCompressed)
 		{
-			/* Compressed, need to decompress to our own buffer.  */
-			if (acc->large_object_buffer_size < acc->getBlockInfo.contentLen)
+			int			slot = acc->ds_ring_blocks % DS_BUF_RING;
+
+			/*
+			 * Decompress into the ring slot for this block: the slot
+			 * stays valid while the batch walks its rows and the
+			 * following DS_BUF_RING - 1 blocks, which lets one batch
+			 * span several compressed blocks without copying the
+			 * pass-by-reference values out.
+			 */
+			if (acc->ds_ring_len[slot] < acc->getBlockInfo.contentLen)
 			{
 				MemoryContext oldCtxt;
 
 				oldCtxt = MemoryContextSwitchTo(acc->memctxt);
 
-				if (acc->large_object_buffer)
+				if (acc->ds_ring[slot])
 				{
-					pfree(acc->large_object_buffer);
-					acc->large_object_buffer = NULL;
+					pfree(acc->ds_ring[slot]);
+					acc->ds_ring[slot] = NULL;
 
 					SIMPLE_FAULT_INJECTOR("malloc_failure");
 				}
 
-				acc->large_object_buffer_size = acc->getBlockInfo.contentLen;
-				acc->large_object_buffer = palloc(acc->getBlockInfo.contentLen);
+				acc->ds_ring_len[slot] = acc->getBlockInfo.contentLen;
+				acc->ds_ring[slot] = palloc(acc->getBlockInfo.contentLen);
 				MemoryContextSwitchTo(oldCtxt);
 			}
 
 			AppendOnlyStorageRead_Content(
 										  &acc->ao_read,
-										  (uint8 *) acc->large_object_buffer,
+										  (uint8 *) acc->ds_ring[slot],
 										  acc->getBlockInfo.contentLen);
 
-			acc->buffer_beginp = acc->large_object_buffer;
+			acc->buffer_beginp = acc->ds_ring[slot];
+			acc->ds_ring_blocks++;
+			elog(DEBUG1, "vring dec slot=%d total=" INT64_FORMAT, slot, acc->ds_ring_blocks);
 		}
 		else
 		{
