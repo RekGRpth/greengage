@@ -1491,29 +1491,42 @@ datumstreamread_block_content(DatumStreamRead * acc)
 
 			if (hit)
 			{
-				/* cache hit: skip the block read and the decompression */
+				/*
+				 * Cache hit: serve the block from the cached copy, but
+				 * still consume the compressed body through the storage
+				 * read - Content advances the buffered-read cursor past
+				 * the block, and skipping it would desynchronize every
+				 * following read.  The copy is cheap (the storage layer
+				 * already holds the block in its window); the saved
+				 * decompression is the point of the cache.
+				 */
+				AppendOnlyStorageRead_Content(
+											  &acc->ao_read,
+											  acc->large_object_buffer,
+											  acc->getBlockInfo.contentLen);
 				acc->buffer_beginp = hit->buf;
 				acc->dec_cache_entry = hit;
 				acc->dec_buf_cached = true;
-				return;
-			}
-
-			AppendOnlyStorageRead_Content(
-										  &acc->ao_read,
-										  acc->large_object_buffer,
-										  acc->getBlockInfo.contentLen);
-
-			if (gp_aocs_dec_cache_size_kb > 0)
-			{
-				stored = aocs_dec_store(&key, acc->large_object_buffer,
-										acc->getBlockInfo.contentLen);
-				acc->buffer_beginp = stored;
-				acc->dec_buf_cached = stored != acc->large_object_buffer;
 			}
 			else
 			{
-				acc->buffer_beginp = acc->large_object_buffer;
-				acc->dec_buf_cached = false;
+				AppendOnlyStorageRead_Content(
+											  &acc->ao_read,
+											  acc->large_object_buffer,
+											  acc->getBlockInfo.contentLen);
+
+				if (gp_aocs_dec_cache_size_kb > 0)
+				{
+					stored = aocs_dec_store(&key, acc->large_object_buffer,
+											acc->getBlockInfo.contentLen);
+					acc->buffer_beginp = stored;
+					acc->dec_buf_cached = stored != acc->large_object_buffer;
+				}
+				else
+				{
+					acc->buffer_beginp = acc->large_object_buffer;
+					acc->dec_buf_cached = false;
+				}
 			}
 		}
 		else
