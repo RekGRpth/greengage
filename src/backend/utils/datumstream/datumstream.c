@@ -1454,7 +1454,23 @@ datumstreamread_block_content(DatumStreamRead * acc)
 			AocsDecCacheKey key;
 			AocsDecCacheEntry *hit = NULL;
 			uint8	   *stored;
-			uint8	   *fresh;
+
+			/*
+			 * Grow the reusable decompression buffer in the stream's own
+			 * context first: the buffer must outlive the caller's
+			 * per-tuple resets, which the old large_object_buffer
+			 * mechanics guaranteed.
+			 */
+			if (acc->large_object_buffer_size < acc->getBlockInfo.contentLen)
+			{
+				MemoryContext oldCtxt = MemoryContextSwitchTo(acc->memctxt);
+
+				if (acc->large_object_buffer)
+					pfree(acc->large_object_buffer);
+				acc->large_object_buffer_size = acc->getBlockInfo.contentLen;
+				acc->large_object_buffer = palloc(acc->getBlockInfo.contentLen);
+				MemoryContextSwitchTo(oldCtxt);
+			}
 
 			/* release the pin on the previous block first */
 			if (acc->dec_cache_entry)
@@ -1480,30 +1496,23 @@ datumstreamread_block_content(DatumStreamRead * acc)
 				return;
 			}
 
-			fresh = palloc(acc->getBlockInfo.contentLen);
-
 			AppendOnlyStorageRead_Content(
 										  &acc->ao_read,
-										  fresh,
+										  acc->large_object_buffer,
 										  acc->getBlockInfo.contentLen);
 
-			stored = gp_aocs_dec_cache_size_kb > 0 ?
-				aocs_dec_store(&key, fresh, acc->getBlockInfo.contentLen) :
-				fresh;
-
-			acc->buffer_beginp = stored;
-			if (stored != fresh)
+			if (gp_aocs_dec_cache_size_kb > 0)
 			{
-				/* the cache owns the stored copy: pin it */
-				AocsDecCacheEntry *e = (AocsDecCacheEntry *)
-					hash_search(aocs_dec_htab, &key, HASH_FIND, NULL);
-
-				acc->dec_cache_entry = e;
-				acc->dec_buf_cached = true;
-				pfree(fresh);
+				stored = aocs_dec_store(&key, acc->large_object_buffer,
+										acc->getBlockInfo.contentLen);
+				acc->buffer_beginp = stored;
+				acc->dec_buf_cached = stored != acc->large_object_buffer;
 			}
 			else
+			{
+				acc->buffer_beginp = acc->large_object_buffer;
 				acc->dec_buf_cached = false;
+			}
 		}
 		else
 		{
