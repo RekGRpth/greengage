@@ -2898,3 +2898,60 @@ DROP TABLE vector_gset_dept;
 RESET default_table_access_method;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;
+-- ---- Join over a region probe: the chain capture reaches the leaves ----
+-- The q17 shape: the central join probes with an aggregated subquery
+-- output.  The capture pre-wraps the probe subtree first (an aggregate
+-- over a motion, a join chain of its own), and a join over such a
+-- region runs batched through the handout feed.  The pin shows the
+-- probe join captured inside a region over a region; removing the
+-- probe pre-capture or the CustomScan probe acceptance flips the
+-- joins row-wise and fails it.
+CREATE TABLE vector_jprobe_t (i int, q int, pk int, ep float8, disc float8)
+  DISTRIBUTED BY (i);
+INSERT INTO vector_jprobe_t
+SELECT i, i % 10, i % 100, i * 1.5, i % 20 FROM generate_series(1, 10000) i;
+CREATE TABLE vector_jprobe_p (pk int, br text) DISTRIBUTED BY (pk);
+INSERT INTO vector_jprobe_p
+SELECT i, 'b' || (i % 25) FROM generate_series(1, 200) i;
+ANALYZE vector_jprobe_t;
+ANALYZE vector_jprobe_p;
+SET gp_vectorized_execution = force;
+EXPLAIN (costs off)
+SELECT sum(t.ep * (1 - t.disc)) FROM vector_jprobe_t t, vector_jprobe_p p
+WHERE p.pk = t.pk AND p.br <> 'b1'
+  AND t.q < (SELECT 0.2 * avg(t2.q) FROM vector_jprobe_t t2
+             JOIN vector_jprobe_p p2 ON t2.pk = p2.pk
+             WHERE p2.br <> 'b1');
+SELECT count(*), sum((t.ep * (1 - t.disc))::numeric(12,2))
+FROM vector_jprobe_t t, vector_jprobe_p p
+WHERE p.pk = t.pk AND p.br <> 'b1'
+  AND t.q < (SELECT 0.2 * avg(t2.q) FROM vector_jprobe_t t2
+             JOIN vector_jprobe_p p2 ON t2.pk = p2.pk
+             WHERE p2.br <> 'b1');
+RESET gp_vectorized_execution;
+DROP TABLE vector_jprobe_t;
+DROP TABLE vector_jprobe_p;
+-- ---- Same-slice share producer arm stays row-wise ----
+-- A share's tuplestore feeds its consumers row-wise, so regions under
+-- the producer arm pay a batch-to-row conversion at every pull
+-- (TPC-DS q47 measured a 2x loss from exactly that tax).  The share
+-- guard suppresses the capture for the whole arm: the pin must show
+-- no VectorRegion inside it.
+CREATE TABLE vector_sshare (i1 int, i2 int, i3 int)
+  WITH (appendonly = true, orientation = column) DISTRIBUTED BY (i1);
+INSERT INTO vector_sshare
+SELECT i, i % 13, i % 7 FROM generate_series(1, 2000) i;
+ANALYZE vector_sshare;
+SET gp_vectorized_execution = force;
+EXPLAIN (costs off)
+WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+SELECT count(*) FROM rev r1, rev r2
+WHERE r1.i1 = r2.i1 AND r1.s > 3;
+SELECT count(*) FROM
+  (WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+   SELECT i1, s FROM rev) r1,
+  (WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+   SELECT i1, s FROM rev) r2
+WHERE r1.i1 = r2.i1 AND r1.s > 3;
+RESET gp_vectorized_execution;
+DROP TABLE vector_sshare;

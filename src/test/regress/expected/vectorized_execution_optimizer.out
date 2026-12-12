@@ -2774,12 +2774,11 @@ SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id) FROM vector_aoco_small;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_aoco_small.id
-                           ->  Sort
-                                 Sort Key: vector_aoco_small.id
-                                 ->  Seq Scan on vector_aoco_small
+               ->  GroupAggregate
+                     Group Key: vector_aoco_small.id
+                     ->  Sort
+                           Sort Key: vector_aoco_small.id
+                           ->  Seq Scan on vector_aoco_small
          ->  Redistribute Motion 1:3  (slice2)
                ->  Aggregate
                      ->  Limit
@@ -2795,7 +2794,7 @@ SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id) FROM vector_aoco_small;
                                                                ->  Gather Motion 3:1  (slice5; segments: 3)
                                                                      ->  Partial Aggregate
                                                                            ->  Shared Scan (share slice:id 5:0)
-(25 rows)
+(24 rows)
 
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id),
        percentile_disc(0.5) WITHIN GROUP (ORDER BY id)
@@ -5363,8 +5362,7 @@ SELECT count(*) FROM (
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on vector_xshare
+                     ->  Seq Scan on vector_xshare
                ->  Hash Join
                      Hash Cond: (share0_ref3.i1 = share0_ref2.i2)
                      ->  Shared Scan (share slice:id 1:0)
@@ -5373,7 +5371,7 @@ SELECT count(*) FROM (
                                  Hash Key: share0_ref2.i2
                                  ->  Result
                                        ->  Shared Scan (share slice:id 2:0)
-(15 rows)
+(14 rows)
 
 SELECT count(*) FROM (
   WITH cte AS (SELECT * FROM vector_xshare ORDER BY i2)
@@ -7410,3 +7408,122 @@ DROP TABLE vector_gset_dept;
 RESET default_table_access_method;
 RESET gp_vectorized_execution;
 DROP TABLE vector_window_t;
+-- ---- Join over a region probe: the chain capture reaches the leaves ----
+-- The q17 shape: the central join probes with an aggregated subquery
+-- output.  The capture pre-wraps the probe subtree first (an aggregate
+-- over a motion, a join chain of its own), and a join over such a
+-- region runs batched through the handout feed.  The pin shows the
+-- probe join captured inside a region over a region; removing the
+-- probe pre-capture or the CustomScan probe acceptance flips the
+-- joins row-wise and fails it.
+CREATE TABLE vector_jprobe_t (i int, q int, pk int, ep float8, disc float8)
+  DISTRIBUTED BY (i);
+INSERT INTO vector_jprobe_t
+SELECT i, i % 10, i % 100, i * 1.5, i % 20 FROM generate_series(1, 10000) i;
+CREATE TABLE vector_jprobe_p (pk int, br text) DISTRIBUTED BY (pk);
+INSERT INTO vector_jprobe_p
+SELECT i, 'b' || (i % 25) FROM generate_series(1, 200) i;
+ANALYZE vector_jprobe_t;
+ANALYZE vector_jprobe_p;
+SET gp_vectorized_execution = force;
+EXPLAIN (costs off)
+SELECT sum(t.ep * (1 - t.disc)) FROM vector_jprobe_t t, vector_jprobe_p p
+WHERE p.pk = t.pk AND p.br <> 'b1'
+  AND t.q < (SELECT 0.2 * avg(t2.q) FROM vector_jprobe_t t2
+             JOIN vector_jprobe_p p2 ON t2.pk = p2.pk
+             WHERE p2.br <> 'b1');
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     Hash Cond: (vector_region_2.pk = vector_region_3.pk)
+                     ->  Nested Loop
+                           Join Filter: ((vector_region_2.q)::numeric < ((0.2 * avg(vector_region_1.q))))
+                           ->  Broadcast Motion 1:3  (slice2)
+                                 ->  Finalize Aggregate
+                                       ->  Gather Motion 3:1  (slice3; segments: 3)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Partial Aggregate
+                                                         ->  Hash Join
+                                                               Hash Cond: (t2.pk = vector_region.pk)
+                                                               ->  Seq Scan on vector_jprobe_t t2
+                                                               ->  Hash
+                                                                     ->  Broadcast Motion 3:3  (slice4; segments: 3)
+                                                                           ->  Custom Scan (VectorRegion)
+                                                                                 ->  Seq Scan on vector_jprobe_p p2
+                                                                                       Filter: (br <> 'b1'::text)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on vector_jprobe_t t
+                     ->  Hash
+                           ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on vector_jprobe_p p
+                                             Filter: (br <> 'b1'::text)
+(28 rows)
+
+SELECT count(*), sum((t.ep * (1 - t.disc))::numeric(12,2))
+FROM vector_jprobe_t t, vector_jprobe_p p
+WHERE p.pk = t.pk AND p.br <> 'b1'
+  AND t.q < (SELECT 0.2 * avg(t2.q) FROM vector_jprobe_t t2
+             JOIN vector_jprobe_p p2 ON t2.pk = p2.pk
+             WHERE p2.br <> 'b1');
+ count |     sum      
+-------+--------------
+   900 | -30750000.00
+(1 row)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_jprobe_t;
+DROP TABLE vector_jprobe_p;
+-- ---- Same-slice share producer arm stays row-wise ----
+-- A share's tuplestore feeds its consumers row-wise, so regions under
+-- the producer arm pay a batch-to-row conversion at every pull
+-- (TPC-DS q47 measured a 2x loss from exactly that tax).  The share
+-- guard suppresses the capture for the whole arm: the pin must show
+-- no VectorRegion inside it.
+CREATE TABLE vector_sshare (i1 int, i2 int, i3 int)
+  WITH (appendonly = true, orientation = column) DISTRIBUTED BY (i1);
+INSERT INTO vector_sshare
+SELECT i, i % 13, i % 7 FROM generate_series(1, 2000) i;
+ANALYZE vector_sshare;
+SET gp_vectorized_execution = force;
+EXPLAIN (costs off)
+WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+SELECT count(*) FROM rev r1, rev r2
+WHERE r1.i1 = r2.i1 AND r1.s > 3;
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Sequence
+         ->  Shared Scan (share slice:id 1:0)
+               ->  HashAggregate
+                     Group Key: vector_sshare.i1
+                     ->  Seq Scan on vector_sshare
+         ->  Redistribute Motion 1:3  (slice2)
+               ->  Finalize Aggregate
+                     ->  Gather Motion 3:1  (slice3; segments: 3)
+                           ->  Partial Aggregate
+                                 ->  Hash Join
+                                       Hash Cond: (share0_ref3.i1 = share0_ref2.i1)
+                                       ->  Shared Scan (share slice:id 3:0)
+                                       ->  Hash
+                                             ->  Result
+                                                   Filter: (share0_ref2.s > 3)
+                                                   ->  Shared Scan (share slice:id 3:0)
+(18 rows)
+
+SELECT count(*) FROM
+  (WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+   SELECT i1, s FROM rev) r1,
+  (WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
+   SELECT i1, s FROM rev) r2
+WHERE r1.i1 = r2.i1 AND r1.s > 3;
+ count 
+-------
+   857
+(1 row)
+
+RESET gp_vectorized_execution;
+DROP TABLE vector_sshare;
