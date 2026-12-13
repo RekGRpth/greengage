@@ -146,6 +146,25 @@ plan_subtree_has_share_or_motion(VectorizeContext *ctx, Node *node)
 }
 
 static bool
+plan_subtree_has_cross_slice_share_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, ShareInputScan) && ((ShareInputScan *) node)->cross_slice)
+		return true;
+	if (plan_tree_walker(node, plan_subtree_has_cross_slice_share_walker,
+							 context, false))
+		return true;
+	return false;
+}
+
+static bool
+plan_subtree_has_cross_slice_share(VectorizeContext *ctx, Node *node)
+{
+	return plan_subtree_has_cross_slice_share_walker(node, &ctx->base);
+}
+
+static bool
 plan_has_cross_slice_share_walker(Node *node, void *context)
 {
 	CrossSliceShareContext *ctx = (CrossSliceShareContext *) context;
@@ -1175,9 +1194,15 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 
 	/*
 	 * Inside a share producer arm nothing captures (see the
-	 * ShareInputScan case below).
+	 * ShareInputScan case below), except under a cross-slice share:
+	 * there the arm's own scans and joins may capture, and only a
+	 * nested cross-slice share keeps the row executor - the producer
+	 * arm feeds the tuplestore and does not drain the handshake (see
+	 * the cross-slice note above).
 	 */
-	if (ctx->suppress_capture && is_plan_node(node))
+	if (ctx->suppress_capture && is_plan_node(node) &&
+		(!ctx->has_cross_slice_share ||
+			plan_subtree_has_cross_slice_share(ctx, node)))
 		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 
 	if (IsA(node, ShareInputScan))
@@ -1224,7 +1249,9 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 	 * capture; everything else keeps the row executor.
 	 */
 	if (ctx->has_cross_slice_share && is_plan_node(node) &&
-		plan_subtree_has_share_or_motion(ctx, node))
+		(ctx->suppress_capture
+			? plan_subtree_has_cross_slice_share(ctx, node)
+			: plan_subtree_has_share_or_motion(ctx, node)))
 		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 
 	if (IsA(node, HashJoin))
