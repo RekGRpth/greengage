@@ -2349,20 +2349,26 @@ VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 {
 	AggState   *agg = state->agg;
 	Instrumentation *instr = agg->ss.ps.instrument;
+	bool		opened = false;
 	int			pos;
 
 	/*
 	 * The region drives this entry directly, so ExecProcNode's wrapper
-	 * never runs; open the node's instrument here.  The per-batch and
-	 * per-row windows accumulate into one cycle, so the reported loops
-	 * count stays 1 (see InstrEndLoop).
+	 * never runs; open the node's instrument here.  The standard path
+	 * can reach this entry with the window already open (the node's own
+	 * ExecProcNode hook), so reuse a running window.  The windows
+	 * accumulate into one cycle, so the reported loops count stays 1
+	 * (see InstrEndLoop).
 	 */
-	if (instr)
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
 		InstrStartNode(instr);
+		opened = true;
+	}
 
 	if (batch->nselected == 0)
 	{
-		if (instr)
+		if (opened)
 			InstrStopNode(instr, 0);
 		return;
 	}
@@ -2435,7 +2441,7 @@ VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 	}
 	/* Transition garbage is bounded by the batch size; reset once. */
 	ResetExprContext(agg->tmpcontext);
-	if (instr)
+	if (opened)
 		InstrStopNode(instr, 0);
 }
 
@@ -2580,12 +2586,16 @@ TupleTableSlot *
 VectorAggNext(VectorAggState *state)
 {
 	Instrumentation *instr = state->agg->ss.ps.instrument;
+	bool		opened = false;
 	TupleTableSlot *result;
 
-	if (instr)
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
 		InstrStartNode(instr);
+		opened = true;
+	}
 	result = VectorAggNextBody(state);
-	if (instr)
+	if (opened)
 		InstrStopNode(instr, result != NULL && !TupIsNull(result) ? 1 : 0);
 	return result;
 }

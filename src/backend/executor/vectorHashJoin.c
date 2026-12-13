@@ -1284,10 +1284,16 @@ VectorHashBuildFromBatches(VectorHashJoinState *state, HashState *hashNode,
 	/*
 	 * This path replaces MultiExecHash, whose own instrument never runs
 	 * here; open the node's instrument once, like MultiExecHash does,
-	 * and count the built tuples at the end.
+	 * and count the built tuples at the end.  Reuse an already-running
+	 * window if the standard path opened one.
 	 */
-	if (instr)
+	bool		opened = false;
+
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
 		InstrStartNode(instr);
+		opened = true;
+	}
 
 	slot = MakeSingleTupleTableSlot(child->ps_ResultTupleDesc, &TTSOpsVirtual);
 	ncols = slot->tts_tupleDescriptor->natts;
@@ -1374,7 +1380,7 @@ VectorHashBuildFromBatches(VectorHashJoinState *state, HashState *hashNode,
 	if (hashtable->spaceUsed > hashtable->spacePeak)
 		hashtable->spacePeak = hashtable->spaceUsed;
 	hashtable->partialTuples = hashtable->totalTuples;
-	if (instr)
+	if (opened)
 		InstrStopNode(instr, hashtable->partialTuples);
 }
 

@@ -1507,6 +1507,7 @@ VectorMotionLeafNext(void *arg)
 	{
 		bool		tuples_only = false;
 		Instrumentation *instr = leaf->motion->ps.instrument;
+		bool		opened = false;
 		VectorBatch *batch;
 
 		/*
@@ -1515,10 +1516,13 @@ VectorMotionLeafNext(void *arg)
 		 * per-batch windows accumulate into one cycle, so the reported
 		 * loops count stays 1 (see InstrEndLoop).
 		 */
-		if (instr)
+		if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+		{
 			InstrStartNode(instr);
+			opened = true;
+		}
 		batch = MotionStateRecvBatch(leaf->motion, &tuples_only);
-		if (instr)
+		if (opened)
 			InstrStopNode(instr, batch != NULL ? (uint64) batch->nrows : 0);
 
 		if (batch == NULL)
