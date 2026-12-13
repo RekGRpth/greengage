@@ -382,16 +382,18 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 	bool		have_func = false;
 	/*
 	 * A sliding ROWS frame (k PRECEDING .. CURRENT ROW, constant k): the
-	 * sum aggregates run exact int64 add/retreat over a delay line.
+	 * sum aggregates run exact int64 add/retreat over a delay line.  The
+	 * start must be PRECEDING - a FOLLOWING start (or a FOLLOWING or
+	 * offset end) reads rows the delay line never holds, and the offsets
+	 * carry no direction, so the direction bits decide.
 	 */
 	bool		sliding_rows = false;
 
 	if ((mode_bits == FRAMEOPTION_ROWS) &&
 		(node->frameOptions & FRAMEOPTION_START_OFFSET) != 0 &&
-		((node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 ?
-		 node->endOffset == NULL :
-		 ((node->frameOptions & FRAMEOPTION_END_OFFSET) != 0 &&
-		  node->endOffset != NULL && IsA(node->endOffset, Const))) &&
+		(node->frameOptions & FRAMEOPTION_START_OFFSET_PRECEDING) != 0 &&
+		(node->frameOptions & FRAMEOPTION_END_CURRENT_ROW) != 0 &&
+		node->endOffset == NULL &&
 		(node->frameOptions & FRAMEOPTION_EXCLUSION) == 0 &&
 		(node->frameOptions & FRAMEOPTION_END_UNBOUNDED_FOLLOWING) == 0 &&
 		node->startOffset != NULL && IsA(node->startOffset, Const))
@@ -401,18 +403,7 @@ VectorWindowAggPlanDeclineReason(WindowAgg *node)
 		if (vwin_frame_offset(castNode(Const, node->startOffset),
 							  &start_off) &&
 			start_off >= 1 && start_off <= VW_LAG_MAX_OFFSET)
-		{
 			sliding_rows = true;
-			if ((node->frameOptions & FRAMEOPTION_END_OFFSET) != 0)
-			{
-				int64		end_off;
-
-				if (!vwin_frame_offset(castNode(Const, node->endOffset),
-									   &end_off) ||
-					end_off < 1 || end_off > VW_LAG_MAX_OFFSET)
-					sliding_rows = false;
-			}
-		}
 	}
 
 	if (node->plan.qual != NIL)
