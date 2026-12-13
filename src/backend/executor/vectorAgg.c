@@ -931,6 +931,7 @@ VectorAggWideGroupKeys(Agg *agg)
 	TargetEntry *te;
 	int			col;
 	int			slow = 0;
+	int			text_keys = 0;
 
 	if (agg->aggstrategy != AGG_HASHED)
 		return false;
@@ -951,24 +952,27 @@ VectorAggWideGroupKeys(Agg *agg)
 		{
 			/*
 			 * Text, varchar and bpchar keys intern into the fast group
-			 * table's arena (see fast_groups_supported), so they no
-			 * longer run the slow per-row path; every other
-			 * by-reference type does.
+			 * table's arena (see fast_groups_supported).  The interning
+			 * hashes the value's bytes per row PER KEY: one or two text
+			 * keys stay net-positive, three or more lose the per-row
+			 * hashing race to the single combined hash of the standard
+			 * table (query47's seven keys) and count as slow.
 			 */
 			Oid			typid = exprType((Node *) te->expr);
 
-			if (typid != TEXTOID && typid != VARCHAROID &&
-				typid != BPCHAROID)
+			if (typid == TEXTOID || typid == VARCHAROID ||
+				typid == BPCHAROID)
+				text_keys++;
+			else
 				slow++;
 		}
 		else if (typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8)
 			slow++;
 	}
 	/*
-	 * Text, varchar and bpchar keys intern into the fast group table,
-	 * so they no longer count as slow; the remaining slow keys
-	 * (numeric and other by-reference types) keep the measured
-	 * verdicts below.
+	 * Three or more text keys intern per row three-plus times and lose
+	 * (query47's seven keys); the remaining slow keys (numeric and
+	 * other by-reference types) keep the measured verdicts below.
 	 *
 	 * One slow key costs about what it saves; two or more lose to the
 	 * row executor consistently (query67's rollup levels), while
@@ -983,7 +987,7 @@ VectorAggWideGroupKeys(Agg *agg)
 	 * batch-to-wire round trips in one statement measured 1.2-2x losses
 	 * (query04/query11/query67 in both planners).
 	 */
-	return slow >= 2;
+	return slow >= 2 || text_keys >= 3;
 }
 
 
@@ -1019,6 +1023,7 @@ typedef struct VectorAggFastGroups
 	uint32	   *intern_len;		/* content length per id */
 	uint32	   *intern_hash;	/* content hash per id */
 	uint32		nintern;
+	int64		rows_seen;		/* input rows hashed through the fast table */
 	Size		mem_arena;		/* intern arrays + arena bytes, reset-stable */
 	Size		mem_used;
 	bool		converted;
@@ -1030,6 +1035,7 @@ fast_groups_supported(VectorAggState *state, VectorBatch *batch)
 	AggState   *agg = state->agg;
 	AggStatePerHash perhash = &agg->perhash[0];
 	int			col;
+	int			text_keys = 0;
 
 	if (agg->aggstrategy != AGG_HASHED || agg->num_hashes != 1 ||
 		agg->streaming || agg->hash_spill_mode)
@@ -1070,10 +1076,14 @@ fast_groups_supported(VectorAggState *state, VectorBatch *batch)
 			if (column->typid != TEXTOID && column->typid != VARCHAROID &&
 				column->typid != BPCHAROID)
 				return false;
+			text_keys++;
 		}
 		else if (typlen != 1 && typlen != 2 && typlen != 4 && typlen != 8)
 			return false;
 	}
+	/* the intern cost per row scales with the text key count */
+	if (text_keys >= 3)
+		return false;
 	return true;
 }
 
@@ -1440,6 +1450,8 @@ fast_lookup_group(VectorAggState *state, VectorAggFastGroups *t,
 	AggState   *agg = state->agg;
 	uint64		key[VFAST_WORDS];
 	uint32		h = fast_key_pack(t, batch, row, key);
+
+	t->rows_seen++;
 	uint32		idx = h & (t->nbuckets - 1);
 	uint32		e;
 
@@ -2439,6 +2451,29 @@ VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 
 		advance_row(state, pergroup, row);
 	}
+	/*
+	 * Project the fast table's memory against the estimated input size.
+	 * A table that would exhaust the limit mid-stream converts early:
+	 * the built groups rehash once while the discarded interning work
+	 * is still proportional to the small processed fraction.  The late
+	 * conversion at the limit itself threw away the whole fast phase
+	 * and lost the aggregate to the row executor (query47).
+	 */
+	if (state->fast != NULL && !state->fast->converted &&
+		state->fast->rows_seen > 0)
+	{
+		VectorAggFastGroups *t = state->fast;
+		Plan	   *aggplan = state->agg->ss.ps.plan;
+		double		rows_est = outerPlan(aggplan) != NULL ?
+			outerPlan(aggplan)->plan_rows : 0;
+
+		if (rows_est > (double) t->rows_seen &&
+			t->mem_used > agg->hash_mem_limit / 8 &&
+			(double) t->mem_used / (double) t->rows_seen * rows_est >
+			(double) agg->hash_mem_limit)
+			fast_convert(state);
+	}
+
 	/* Transition garbage is bounded by the batch size; reset once. */
 	ResetExprContext(agg->tmpcontext);
 	if (opened)
@@ -2861,9 +2896,15 @@ VectorAggReset(VectorAggState *state)
 		t->nentries = 0;
 		t->converted = false;
 		state->fast_pos = 0;
+		/* keep the intern arena and id arrays; restart the numbering */
+		memset(t->intern_buckets, 0, sizeof(uint32) * t->intern_nbuckets);
+		t->nintern = 0;
+		t->rows_seen = 0;
+		t->chunk_used = 0;
 		t->mem_used = sizeof(uint32) * t->nbuckets +
 			t->nslots * (sizeof(uint64) * VFAST_WORDS +
-						 sizeof(AggStatePerGroupData) * t->ntrans);
+						 sizeof(AggStatePerGroupData) * t->ntrans) +
+			t->mem_arena;
 	}
 	if (state->agg->aggstrategy == AGG_PLAIN)
 	{
