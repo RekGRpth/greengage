@@ -1318,8 +1318,15 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 					why = VectorHashJoinPlanDeclineReason((HashJoin *) probe);
 					probe = outerPlan(probe);
 				}
+				/*
+				 * A flattened subquery leaves a Result above the leaf: a
+				 * plain projection the row-leaf machinery reads through
+				 * the node's own ExecProcNode, so its output columns sit
+				 * in the probe batch positionally like any row leaf.
+				 */
 				if (why == NULL && !IsA(probe, SeqScan) &&
-					!IsA(probe, Motion) && !IsA(probe, CustomScan))
+					!IsA(probe, Motion) && !IsA(probe, CustomScan) &&
+					!IsA(probe, Result))
 					why = psprintf("the probe side is a %s, not a simple scan, a "
 								   "motion or a region",
 								   plan_node_name(probe));
