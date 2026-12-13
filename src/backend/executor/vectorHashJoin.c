@@ -1274,11 +1274,20 @@ VectorHashBuildFromBatches(VectorHashJoinState *state, HashState *hashNode,
 	ExprContext *econtext = hashNode->ps.ps_ExprContext;
 	List	   *hashkeys = hashNode->hashkeys;
 	PlanState  *child = outerPlanState(hashNode);
+	Instrumentation *instr = hashNode->ps.instrument;
 	TupleTableSlot *slot;
 	int			ncols;
 	int			col;
 	int			row;
 	bool		quit = false;
+
+	/*
+	 * This path replaces MultiExecHash, whose own instrument never runs
+	 * here; open the node's instrument once, like MultiExecHash does,
+	 * and count the built tuples at the end.
+	 */
+	if (instr)
+		InstrStartNode(instr);
 
 	slot = MakeSingleTupleTableSlot(child->ps_ResultTupleDesc, &TTSOpsVirtual);
 	ncols = slot->tts_tupleDescriptor->natts;
@@ -1365,6 +1374,8 @@ VectorHashBuildFromBatches(VectorHashJoinState *state, HashState *hashNode,
 	if (hashtable->spaceUsed > hashtable->spacePeak)
 		hashtable->spacePeak = hashtable->spaceUsed;
 	hashtable->partialTuples = hashtable->totalTuples;
+	if (instr)
+		InstrStopNode(instr, hashtable->partialTuples);
 }
 
 void

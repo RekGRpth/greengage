@@ -1506,7 +1506,20 @@ VectorMotionLeafNext(void *arg)
 
 	{
 		bool		tuples_only = false;
-		VectorBatch *batch = MotionStateRecvBatch(leaf->motion, &tuples_only);
+		Instrumentation *instr = leaf->motion->ps.instrument;
+		VectorBatch *batch;
+
+		/*
+		 * The region drains the motion directly, so ExecProcNode's
+		 * wrapper never runs; open the node's instrument here.  The
+		 * per-batch windows accumulate into one cycle, so the reported
+		 * loops count stays 1 (see InstrEndLoop).
+		 */
+		if (instr)
+			InstrStartNode(instr);
+		batch = MotionStateRecvBatch(leaf->motion, &tuples_only);
+		if (instr)
+			InstrStopNode(instr, batch != NULL ? (uint64) batch->nrows : 0);
 
 		if (batch == NULL)
 		{
