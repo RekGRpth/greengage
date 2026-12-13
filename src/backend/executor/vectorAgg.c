@@ -2348,10 +2348,30 @@ void
 VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 {
 	AggState   *agg = state->agg;
+	Instrumentation *instr = agg->ss.ps.instrument;
+	bool		opened = false;
 	int			pos;
 
+	/*
+	 * The region drives this entry directly, so ExecProcNode's wrapper
+	 * never runs; open the node's instrument here.  The standard path
+	 * can reach this entry with the window already open (the node's own
+	 * ExecProcNode hook), so reuse a running window.  The windows
+	 * accumulate into one cycle, so the reported loops count stays 1
+	 * (see InstrEndLoop).
+	 */
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
+		InstrStartNode(instr);
+		opened = true;
+	}
+
 	if (batch->nselected == 0)
+	{
+		if (opened)
+			InstrStopNode(instr, 0);
 		return;
+	}
 
 	if (state->fast == NULL && !state->fast_rejected)
 	{
@@ -2421,6 +2441,8 @@ VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 	}
 	/* Transition garbage is bounded by the batch size; reset once. */
 	ResetExprContext(agg->tmpcontext);
+	if (opened)
+		InstrStopNode(instr, 0);
 }
 
 static void
@@ -2551,8 +2573,35 @@ initialize_empty_sorted_set(VectorAggState *state)
 	MemoryContextSwitchTo(oldcontext);
 }
 
+static TupleTableSlot *VectorAggNextBody(VectorAggState *state);
+
+/*
+ * Public entry for the region's drivers (the per-row output and the
+ * agg output batch): they call this directly, so ExecProcNode's
+ * instrumentation never runs.  Each row opens its own window; the
+ * windows accumulate into one cycle, so the reported loops count
+ * stays 1 (see InstrEndLoop).
+ */
 TupleTableSlot *
 VectorAggNext(VectorAggState *state)
+{
+	Instrumentation *instr = state->agg->ss.ps.instrument;
+	bool		opened = false;
+	TupleTableSlot *result;
+
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
+		InstrStartNode(instr);
+		opened = true;
+	}
+	result = VectorAggNextBody(state);
+	if (opened)
+		InstrStopNode(instr, result != NULL && !TupIsNull(result) ? 1 : 0);
+	return result;
+}
+
+static TupleTableSlot *
+VectorAggNextBody(VectorAggState *state)
 {
 	TupleTableSlot *result;
 
