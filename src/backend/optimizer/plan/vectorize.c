@@ -673,50 +673,6 @@ memory_quota_kb(Plan *plan)
 	return plan->operatorMemKB;
 }
 
-static bool
-leaf_has_byref(Plan *leaf)
-{
-	ListCell   *lc;
-
-	if (leaf == NULL)
-		return false;
-	foreach(lc, leaf->targetlist)
-	{
-		TargetEntry *te = (TargetEntry *) lfirst(lc);
-		int16		typlen;
-		bool		typbyval;
-
-		get_typlenbyval(exprType((Node *) te->expr), &typlen, &typbyval);
-		if (!typbyval)
-			return true;
-	}
-	return false;
-}
-
-/*
- * AOCS block buffers remain alive until the batch has been consumed, so their
- * by-ref values need no per-row copy.  Row scans and row adapters have no such
- * ownership guarantee and still copy every referenced by-ref value.
- */
-static bool
-leaf_has_expensive_byref(VectorizeContext *ctx, Plan *leaf)
-{
-	SeqScan	   *scan;
-	RangeTblEntry *rte;
-
-	if (!leaf_has_byref(leaf))
-		return false;
-	if (!IsA(leaf, SeqScan))
-		return true;
-
-	scan = (SeqScan *) leaf;
-	if (scan->scanrelid <= 0 || scan->scanrelid > list_length(ctx->stmt->rtable))
-		return true;
-	rte = rt_fetch(scan->scanrelid, ctx->stmt->rtable);
-	return rte->rtekind != RTE_RELATION ||
-		get_rel_am(rte->relid) != AO_COLUMN_TABLE_AM_OID;
-}
-
 /*
  * A SubPlan in a covered subtree owns a plan slice of its own (a correlated
  * count's broadcast input, for example).  The region evaluates such a
@@ -865,9 +821,17 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 				break;
 			}
 		}
-		if (!has_projection)
+		/*
+		 * A plain scan wraps under the same row-volume bar as every
+		 * other node: measured batch reads beat row scans on by-value
+		 * data, and the by-ref fill hazard is the fill adapter's
+		 * (fill_rows grows while the batch payload stays under the
+		 * varlena cap), not the scan's.  Tiny scans keep the row
+		 * executor.
+		 */
+		if (!has_projection && plan->plan_rows < (double) gp_vectorized_min_rows)
 		{
-			decision(ctx, plan, "auto mode does not wrap a plain scan");
+			decision(ctx, plan, "auto mode does not wrap a plain scan below min_rows");
 			return false;
 		}
 	}
@@ -883,14 +847,6 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 									 input_rows(plan), gp_vectorized_min_rows));
 		return false;
 	}
-	if (leaf_has_expensive_byref(ctx, IsA(plan, SeqScan) ? plan : outerPlan(plan)) ||
-		(IsA(plan, HashJoin) &&
-		 leaf_has_expensive_byref(ctx, outerPlan(innerPlan(plan)))))
-	{
-		decision(ctx, plan, "the leaf copies pass-by-reference columns into batches");
-		return false;
-	}
-
 	quota = memory_quota_kb(plan);
 	if (quota > 0 && workset_kb(plan) > quota)
 	{
@@ -1541,7 +1497,15 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		if (!VectorAggPlanIsSupported((Agg *) node))
 			why = "the aggregate shape is not supported";
 		else if (((Agg *) node)->aggstrategy == AGG_HASHED &&
-				 VectorAggWideGroupKeys((Agg *) node))
+				 VectorAggWideGroupKeys((Agg *) node) &&
+				 input_rows((Plan *) node) >= (double) gp_vectorized_min_rows)
+			/*
+			 * The fast-table fallback hashes every key's bytes per row
+			 * over a large input (query47 measured a 1.52x force-mode
+			 * loss at 2.2M input rows).  A small filtered input pays
+			 * bounded fallback cost and keeps capturing (the query12
+			 * four-text-key grouping wins in-region).
+			 */
 			why = "the hashed aggregate group keys have no fast group table "
 				  "(three or more text keys, or a wide key layout)";
 		else if (IsA(outerPlan(node), Motion) &&
