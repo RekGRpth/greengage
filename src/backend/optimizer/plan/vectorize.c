@@ -123,26 +123,45 @@ typedef struct
  * producer arm of the share itself carries none and stays eligible.
  */
 static bool
-plan_subtree_has_share_or_motion_walker(Node *node, void *context)
+plan_subtree_has_shareinput_walker(Node *node, void *context)
 {
 	if (node == NULL)
 		return false;
-	if (IsA(node, ShareInputScan) && ((ShareInputScan *) node)->cross_slice)
+	if (IsA(node, ShareInputScan))
 		return true;
+	return plan_tree_walker(node, plan_subtree_has_shareinput_walker, context, false);
+}
+
+/*
+ * True when the subtree re-exports share data through a Motion: a
+ * Motion whose own subtree reads a ShareInputScan.  Such a shape keeps
+ * the row executor: the share consumer would drain the reader's
+ * tuplestore through the motion's sender, the pull-order hazard behind
+ * the sisc_mat_sort deadlock.  A share read that terminates inside the
+ * subtree (a join probe or build leaf) carries no such edge and may
+ * capture: the slice tree is acyclic, so the reader can only wait on
+ * the writer's freeze, never on the writer's own work.
+ */
+static bool
+plan_forwards_share_walker(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
 	if (IsA(node, Motion))
-		return true;
-	if (plan_tree_walker(node, plan_subtree_has_share_or_motion_walker,
-						 context, false))
-		return true;
-	return false;
+	{
+		Plan	   *child = ((Plan *) node)->lefttree;
+
+		if (child != NULL &&
+			plan_subtree_has_shareinput_walker((Node *) child, NULL))
+			return true;
+	}
+	return plan_tree_walker(node, plan_forwards_share_walker, context, false);
 }
 
 static bool
-plan_subtree_has_share_or_motion(VectorizeContext *ctx, Node *node)
+plan_subtree_forwards_share(VectorizeContext *ctx, Node *node)
 {
-	/* the context carries the plan_tree_base prefix the walker needs to
-	 * resolve SubPlan references; subplan plans are not descended into */
-	return plan_subtree_has_share_or_motion_walker(node, &ctx->base);
+	return plan_forwards_share_walker(node, &ctx->base);
 }
 
 static bool
@@ -563,8 +582,37 @@ input_rows(Plan *plan)
 	return plan->plan_rows;
 }
 
+/*
+ * True when the join and its probe chain capture as a region: the
+ * aggregate gate then regionalizes this input before it wraps the
+ * aggregate, and the join hands its output batches straight to the
+ * aggregate's batch input.
+ */
+static bool
+hash_join_chain_regionable(VectorizeContext *ctx, HashJoin *hj)
+{
+	Plan	   *probe = outerPlan(hj);
+
+	if (VectorHashJoinPlanDeclineReason(hj) != NULL)
+		return false;
+	while (IsA(probe, HashJoin))
+	{
+		if (VectorHashJoinPlanDeclineReason((HashJoin *) probe) != NULL)
+			return false;
+		probe = outerPlan(probe);
+	}
+	if (IsA(probe, SeqScan))
+		return is_simple_scan(ctx, (SeqScan *) probe);
+	if (IsA(probe, Motion))
+		return motion_probe_tlist_is_simple(probe);
+	if (IsA(probe, CustomScan) || IsA(probe, Result) ||
+		IsA(probe, ShareInputScan))
+		return true;
+	return false;
+}
+
 static double
-conversion_cost(Plan *plan)
+conversion_cost(VectorizeContext *ctx, Plan *plan)
 {
 	double		cost = 0;
 
@@ -574,8 +622,23 @@ conversion_cost(Plan *plan)
 	 * measured batch reads beat row scans on by-value data.
 	 */
 	if (IsA(plan, Agg) && !IsA(outerPlan(plan), SeqScan))
-		cost += input_rows(plan) * list_length(outerPlan(plan)->targetlist) *
+	{
+		Plan	   *input = outerPlan(plan);
+
+		/*
+		 * The aggregate gate regionalizes its input before it wraps the
+		 * aggregate: a regionable join chain hands its output batches
+		 * straight to the aggregate's batch input, and a share reader
+		 * feeds as a batch leaf.  The adapter never sees those input
+		 * rows, so there is nothing to convert.
+		 */
+		if (IsA(input, ShareInputScan) || IsA(input, CustomScan) ||
+			(IsA(input, HashJoin) &&
+			 hash_join_chain_regionable(ctx, (HashJoin *) input)))
+			return cost;
+		cost += input_rows(plan) * list_length(input->targetlist) *
 			(17.0 / 15000.0);
+	}
 	return cost;
 }
 
@@ -815,7 +878,9 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	}
 	if (input_rows(plan) < (double) gp_vectorized_min_rows)
 	{
-		decision(ctx, plan, "estimated input rows are below gp_vectorized_min_rows");
+		decision(ctx, plan, psprintf("estimated input rows are below "
+									 "gp_vectorized_min_rows (%.0f < %d)",
+									 input_rows(plan), gp_vectorized_min_rows));
 		return false;
 	}
 	if (leaf_has_expensive_byref(ctx, IsA(plan, SeqScan) ? plan : outerPlan(plan)) ||
@@ -834,7 +899,7 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	}
 
 	pg_cost = plan->total_cost;
-	vector_cost = pg_cost * gp_vectorized_cost_op_factor + conversion_cost(plan);
+	vector_cost = pg_cost * gp_vectorized_cost_op_factor + conversion_cost(ctx, plan);
 	if (vector_cost * (1.0 + gp_vectorized_cost_margin) >= pg_cost)
 	{
 		decision(ctx, plan, "the cost gate prefers the standard executor");
@@ -1243,15 +1308,18 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 
 	/*
-	 * Under a cross-slice share a region may not drain a motion (the
-	 * pull reordering deadlocks the share handshake, see the cross-slice
-	 * share note above), so only share-free, motion-free subtrees
-	 * capture; everything else keeps the row executor.
+	 * Under a cross-slice share a region may not re-export share data
+	 * through a Motion: the consumer would drain the reader's
+	 * tuplestore through the motion's sender, the pull reordering that
+	 * deadlocks the share handshake (see the cross-slice share note
+	 * above).  Subtrees whose share reads terminate inside them capture
+	 * with the readers as batch leaves; everything else keeps the row
+	 * executor.
 	 */
 	if (ctx->has_cross_slice_share && is_plan_node(node) &&
 		(ctx->suppress_capture
 			? plan_subtree_has_cross_slice_share(ctx, node)
-			: plan_subtree_has_share_or_motion(ctx, node)))
+			: plan_subtree_forwards_share(ctx, node)))
 		return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 
 	if (IsA(node, HashJoin))
@@ -1300,6 +1368,15 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 				 * hand out batches, or as a row leaf otherwise.
 				 */
 			}
+			else if (IsA(probe, ShareInputScan))
+			{
+				/*
+				 * A share reader as the probe leaf: the region drains
+				 * the share's tuplestore in batches through
+				 * ShareInputScanPullSlot; the reader's own handshake
+				 * and squelch rules stay untouched.
+				 */
+			}
 			else
 			{
 				/*
@@ -1326,7 +1403,7 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 				 */
 				if (why == NULL && !IsA(probe, SeqScan) &&
 					!IsA(probe, Motion) && !IsA(probe, CustomScan) &&
-					!IsA(probe, Result))
+					!IsA(probe, Result) && !IsA(probe, ShareInputScan))
 					why = psprintf("the probe side is a %s, not a simple scan, a "
 								   "motion or a region",
 								   plan_node_name(probe));
@@ -1571,9 +1648,10 @@ VectorizePlan(PlannedStmt *stmt)
 	}
 
 	/*
-	 * Cross-slice shares deadlock under the region pull order: record
-	 * the presence and let the mutator confine vectorization to share-
-	 * free, motion-free subtrees (see plan_subtree_has_share_or_motion).
+	 * Cross-slice shares deadlock under the region pull order when share
+	 * data crosses a Motion: record the presence and let the mutator
+	 * confine vectorization to subtrees that do not forward a share
+	 * (see plan_subtree_forwards_share).
 	 */
 	{
 		CrossSliceShareContext sharectx;
@@ -1584,8 +1662,8 @@ VectorizePlan(PlannedStmt *stmt)
 		ctx.has_cross_slice_share = sharectx.has_cross_slice_share;
 		if (ctx.has_cross_slice_share && gp_vectorized_explain_decisions)
 			elog(DEBUG1, "vectorized execution: statement: a cross-slice "
-				 "share confines vectorization to share-free, motion-free "
-				 "subtrees");
+				 "share confines vectorization to subtrees that do not "
+				 "forward a share through a Motion");
 	}
 
 	/*
