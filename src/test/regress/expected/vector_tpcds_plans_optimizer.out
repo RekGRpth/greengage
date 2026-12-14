@@ -637,8 +637,8 @@ and s_state = 'TN'
 and ctr1.ctr_customer_sk = c_customer_sk
 order by c_customer_id
 limit 100;
-                                                                          QUERY PLAN                                                                           
----------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: vector_region_4.c_customer_id
    ->  Sort
@@ -676,26 +676,28 @@ limit 100;
                                              ->  Hash
                                                    ->  Broadcast Motion 3:3  (slice7; segments: 3)
                                                          ->  Hash Join
-                                                               Hash Cond: (share0_ref3.sr_store_sk = vector_region_5.s_store_sk)
+                                                               Hash Cond: (share0_ref3.sr_store_sk = vector_region_6.s_store_sk)
                                                                ->  Hash Join
-                                                                     Hash Cond: (share0_ref3.sr_store_sk = share0_ref2.sr_store_sk)
-                                                                     Join Filter: (share0_ref3.ctr_total_return > ((avg(share0_ref2.ctr_total_return) * 1.2)))
+                                                                     Hash Cond: (share0_ref3.sr_store_sk = vector_region_5.sr_store_sk)
+                                                                     Join Filter: (share0_ref3.ctr_total_return > ((avg(vector_region_5.ctr_total_return) * 1.2)))
                                                                      ->  Redistribute Motion 3:3  (slice8; segments: 3)
                                                                            Hash Key: share0_ref3.sr_store_sk
                                                                            ->  Shared Scan (share slice:id 8:0)
                                                                      ->  Hash
                                                                            ->  Finalize HashAggregate
-                                                                                 Group Key: share0_ref2.sr_store_sk
+                                                                                 Group Key: vector_region_5.sr_store_sk
                                                                                  ->  Redistribute Motion 3:3  (slice9; segments: 3)
-                                                                                       Hash Key: share0_ref2.sr_store_sk
-                                                                                       ->  Streaming Partial HashAggregate
-                                                                                             Group Key: share0_ref2.sr_store_sk
-                                                                                             ->  Shared Scan (share slice:id 9:0)
+                                                                                       Hash Key: vector_region_5.sr_store_sk
+                                                                                       ->  Custom Scan (VectorRegion)
+                                                                                             ->  Streaming Partial HashAggregate
+                                                                                                   Group Key: share0_ref2.sr_store_sk
+                                                                                                   ->  Shared Scan (share slice:id 9:0)
                                                                ->  Hash
                                                                      ->  Custom Scan (VectorRegion)
                                                                            ->  Seq Scan on store
                                                                                  Filter: (s_state = 'TN'::bpchar)
-(57 rows)
+ Optimizer: GPORCA
+(58 rows)
 
 -- query02
 EXPLAIN (COSTS OFF)
@@ -759,9 +761,9 @@ with wscs as
                                                         QUERY PLAN                                                        
 --------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: share1_ref3.d_week_seq
+   Merge Key: vector_region_5.d_week_seq
    ->  Sort
-         Sort Key: share1_ref3.d_week_seq
+         Sort Key: vector_region_5.d_week_seq
          ->  Sequence
                ->  Shared Scan (share slice:id 1:1)
                      ->  Custom Scan (VectorRegion)
@@ -788,29 +790,32 @@ with wscs as
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on date_dim
                ->  Hash Join
-                     Hash Cond: (share1_ref3.d_week_seq = (share1_ref2.d_week_seq - 53))
-                     ->  Hash Join
-                           Hash Cond: (share1_ref3.d_week_seq = vector_region_4.d_week_seq)
-                           ->  Shared Scan (share slice:id 1:1)
-                           ->  Hash
-                                 ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                       Hash Key: vector_region_4.d_week_seq
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on date_dim date_dim_1
-                                                   Filter: (d_year = 1998)
+                     Hash Cond: (vector_region_5.d_week_seq = (vector_region_7.d_week_seq - 53))
+                     ->  Custom Scan (VectorRegion)
+                           ->  Hash Join
+                                 Hash Cond: (share1_ref3.d_week_seq = vector_region_4.d_week_seq)
+                                 ->  Shared Scan (share slice:id 1:1)
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                             Hash Key: vector_region_4.d_week_seq
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on date_dim date_dim_1
+                                                         Filter: (d_year = 1998)
                      ->  Hash
                            ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                                 Hash Key: (share1_ref2.d_week_seq - 53)
-                                 ->  Hash Join
-                                       Hash Cond: (share1_ref2.d_week_seq = vector_region_5.d_week_seq)
-                                       ->  Shared Scan (share slice:id 7:1)
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice8; segments: 3)
-                                                   Hash Key: vector_region_5.d_week_seq
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on date_dim date_dim_2
-                                                               Filter: (d_year = 1999)
-(53 rows)
+                                 Hash Key: (vector_region_7.d_week_seq - 53)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Hash Join
+                                             Hash Cond: (share1_ref2.d_week_seq = vector_region_6.d_week_seq)
+                                             ->  Shared Scan (share slice:id 7:1)
+                                             ->  Hash
+                                                   ->  Redistribute Motion 3:3  (slice8; segments: 3)
+                                                         Hash Key: vector_region_6.d_week_seq
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  Seq Scan on date_dim date_dim_2
+                                                                     Filter: (d_year = 1999)
+ Optimizer: GPORCA
+(55 rows)
 
 -- query03
 EXPLAIN (COSTS OFF)
@@ -864,6 +869,7 @@ limit 100;
                                                                            ->  Custom Scan (VectorRegion)
                                                                                  ->  Seq Scan on item
                                                                                        Filter: (i_manufact_id = 816)
+ Optimizer: GPORCA
 (30 rows)
 
 -- query04
@@ -1109,6 +1115,7 @@ limit 100;
                                                                                        ->  Result
                                                                                              Filter: ((share0_ref2.sale_type = 'w'::text) AND (share0_ref2.d_year = 2000))
                                                                                              ->  Shared Scan (share slice:id 21:0)
+ Optimizer: GPORCA
 (128 rows)
 
 -- query05
@@ -1339,19 +1346,21 @@ limit 100;
                                              Hash Key: share3_ref2.channel, share3_ref2.id
                                              ->  Shared Scan (share slice:id 12:3)
                                  ->  Finalize HashAggregate
-                                       Group Key: share3_ref3.channel
+                                       Group Key: vector_region_18.channel
                                        ->  Redistribute Motion 3:3  (slice13; segments: 3)
-                                             Hash Key: share3_ref3.channel
-                                             ->  Streaming Partial HashAggregate
-                                                   Group Key: share3_ref3.channel
-                                                   ->  Shared Scan (share slice:id 13:3)
+                                             Hash Key: vector_region_18.channel
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Streaming Partial HashAggregate
+                                                         Group Key: share3_ref3.channel
+                                                         ->  Shared Scan (share slice:id 13:3)
                                  ->  Result
                                        ->  Redistribute Motion 1:3  (slice14)
                                              ->  Finalize Aggregate
                                                    ->  Gather Motion 3:1  (slice15; segments: 3)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 15:3)
-(111 rows)
+ Optimizer: GPORCA
+(112 rows)
 
 -- query06
 EXPLAIN (COSTS OFF)
@@ -1454,6 +1463,7 @@ limit 100;
                                                                                                                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                                                                                                                ->  Seq Scan on date_dim
                                                                                                                                                                                                                      Filter: ((d_year = 2002) AND (d_moy = 3))
+ Optimizer: GPORCA
 (74 rows)
 
 -- query07
@@ -1527,6 +1537,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on promotion
                                                                                                                      Filter: ((p_channel_email = 'N'::bpchar) OR (p_channel_event = 'N'::bpchar))
+ Optimizer: GPORCA
 (49 rows)
 
 -- query08
@@ -1709,6 +1720,7 @@ limit 100;
                                                                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                                                                    ->  Seq Scan on customer
                                                                                                                                                          Filter: (c_preferred_cust_flag = 'Y'::bpchar)
+ Optimizer: GPORCA
 (71 rows)
 
 -- query09
@@ -1906,6 +1918,7 @@ where r_reason_sk = 1
                                        ->  Custom Scan (VectorRegion)
                                              ->  Seq Scan on store_sales
                                                    Filter: ((ss_quantity >= 81) AND (ss_quantity <= 100))
+ Optimizer: GPORCA
 (144 rows)
 
 -- query10
@@ -2054,6 +2067,7 @@ limit 100;
                                                                                  ->  Custom Scan (VectorRegion)
                                                                                        ->  Seq Scan on customer_address ca
                                                                                              Filter: ((ca_county)::text = ANY ('{"Fairfield County","Campbell County","Washtenaw County","Escambia County","Cleburne County"}'::text[]))
+ Optimizer: GPORCA
 (88 rows)
 
 -- query11
@@ -2225,6 +2239,7 @@ limit 100;
                                                                            ->  Result
                                                                                  Filter: ((share0_ref2.sale_type = 's'::text) AND (share0_ref2.d_year = 1998) AND (share0_ref2.sum > '0'::numeric))
                                                                                  ->  Shared Scan (share slice:id 15:0)
+ Optimizer: GPORCA
 (89 rows)
 
 -- query12
@@ -2293,6 +2308,7 @@ limit 100;
                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                    ->  Seq Scan on date_dim
                                                                                                          Filter: ((d_date >= '06-15-2001'::date) AND (d_date <= '07-15-2001'::date))
+ Optimizer: GPORCA
 (32 rows)
 
 -- query13
@@ -2391,6 +2407,7 @@ select avg(ss_quantity)
                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                        ->  Seq Scan on household_demographics
                                                                                                                                              Filter: ((hd_dep_count = 3) OR (hd_dep_count = 1))
+ Optimizer: GPORCA
 (44 rows)
 
 -- query14
@@ -2500,9 +2517,9 @@ limit 100
                                                                                                                                                                  QUERY PLAN                                                                                                                                                                  
 ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
+   Merge Key: vector_region_37.channel, vector_region_37.i_brand_id, vector_region_37.i_class_id, vector_region_37.i_category_id
    ->  Sort
-         Sort Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
+         Sort Key: vector_region_37.channel, vector_region_37.i_brand_id, vector_region_37.i_class_id, vector_region_37.i_category_id
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Custom Scan (VectorRegion)
@@ -2645,10 +2662,10 @@ limit 100
                      ->  Redistribute Motion 1:3  (slice23)
                            ->  Limit
                                  ->  Gather Motion 3:1  (slice24; segments: 3)
-                                       Merge Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
+                                       Merge Key: vector_region_37.channel, vector_region_37.i_brand_id, vector_region_37.i_class_id, vector_region_37.i_category_id
                                        ->  Limit
                                              ->  Sort
-                                                   Sort Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
+                                                   Sort Key: vector_region_37.channel, vector_region_37.i_brand_id, vector_region_37.i_class_id, vector_region_37.i_category_id
                                                    ->  Sequence
                                                          ->  Shared Scan (share slice:id 24:2)
                                                                ->  Append
@@ -2746,9 +2763,10 @@ limit 100
                                                                                                                                                    ->  Seq Scan on date_dim date_dim_5
                                                                                                                                                          Filter: ((d_year = 2001) AND (d_moy = 11))
                                                          ->  Append
-                                                               ->  HashAggregate
-                                                                     Group Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
-                                                                     ->  Shared Scan (share slice:id 24:2)
+                                                               ->  Custom Scan (VectorRegion)
+                                                                     ->  HashAggregate
+                                                                           Group Key: share2_ref2.channel, share2_ref2.i_brand_id, share2_ref2.i_class_id, share2_ref2.i_category_id
+                                                                           ->  Shared Scan (share slice:id 24:2)
                                                                ->  HashAggregate
                                                                      Group Key: share2_ref3.channel, share2_ref3.i_brand_id, share2_ref3.i_class_id
                                                                      ->  Redistribute Motion 3:3  (slice37; segments: 3)
@@ -2756,26 +2774,29 @@ limit 100
                                                                            ->  Result
                                                                                  ->  Shared Scan (share slice:id 37:2)
                                                                ->  Finalize HashAggregate
-                                                                     Group Key: share2_ref4.channel, share2_ref4.i_brand_id
+                                                                     Group Key: vector_region_38.channel, vector_region_38.i_brand_id
                                                                      ->  Redistribute Motion 3:3  (slice38; segments: 3)
-                                                                           Hash Key: share2_ref4.channel, share2_ref4.i_brand_id
-                                                                           ->  Streaming Partial HashAggregate
-                                                                                 Group Key: share2_ref4.channel, share2_ref4.i_brand_id
-                                                                                 ->  Shared Scan (share slice:id 38:2)
+                                                                           Hash Key: vector_region_38.channel, vector_region_38.i_brand_id
+                                                                           ->  Custom Scan (VectorRegion)
+                                                                                 ->  Streaming Partial HashAggregate
+                                                                                       Group Key: share2_ref4.channel, share2_ref4.i_brand_id
+                                                                                       ->  Shared Scan (share slice:id 38:2)
                                                                ->  Finalize HashAggregate
-                                                                     Group Key: share2_ref5.channel
+                                                                     Group Key: vector_region_39.channel
                                                                      ->  Redistribute Motion 3:3  (slice39; segments: 3)
-                                                                           Hash Key: share2_ref5.channel
-                                                                           ->  Streaming Partial HashAggregate
-                                                                                 Group Key: share2_ref5.channel
-                                                                                 ->  Shared Scan (share slice:id 39:2)
+                                                                           Hash Key: vector_region_39.channel
+                                                                           ->  Custom Scan (VectorRegion)
+                                                                                 ->  Streaming Partial HashAggregate
+                                                                                       Group Key: share2_ref5.channel
+                                                                                       ->  Shared Scan (share slice:id 39:2)
                                                                ->  Result
                                                                      ->  Redistribute Motion 1:3  (slice40)
                                                                            ->  Finalize Aggregate
                                                                                  ->  Gather Motion 3:1  (slice41; segments: 3)
                                                                                        ->  Partial Aggregate
                                                                                              ->  Shared Scan (share slice:id 41:2)
-(277 rows)
+ Optimizer: GPORCA
+(280 rows)
 
 with  cross_items as
  (select i_item_sk ss_item_sk
@@ -2946,6 +2967,7 @@ limit 100;
                                                                                                                ->  Custom Scan (VectorRegion)
                                                                                                                      ->  Seq Scan on date_dim
                                                                                                                            Filter: ((d_qoy = 2) AND (d_year = 2001))
+ Optimizer: GPORCA
 (36 rows)
 
 -- query16
@@ -3032,6 +3054,7 @@ limit 100;
                                                                                                                      Hash Key: call_center.cc_call_center_sk
                                                                                                                      ->  Seq Scan on call_center
                                                                                                                            Filter: ((cc_county)::text = ANY ('{"Williamson County","Williamson County","Williamson County","Williamson County","Williamson County"}'::text[]))
+ Optimizer: GPORCA
 (54 rows)
 
 -- query17
@@ -3142,6 +3165,7 @@ limit 100;
                                                                            ->  Custom Scan (VectorRegion)
                                                                                  ->  Seq Scan on date_dim d3
                                                                                        Filter: (d_quarter_name = ANY ('{2001Q1,2001Q2,2001Q3}'::bpchar[]))
+ Optimizer: GPORCA
 (63 rows)
 
 -- query18
@@ -3268,6 +3292,7 @@ limit 100;
                                                    ->  Gather Motion 3:1  (slice14; segments: 3)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 14:0)
+ Optimizer: GPORCA
 (89 rows)
 
 -- query19
@@ -3345,6 +3370,7 @@ limit 100;
                                              ->  Hash
                                                    ->  Custom Scan (VectorRegion)
                                                          ->  Seq Scan on store
+ Optimizer: GPORCA
 (49 rows)
 
 -- query20
@@ -3409,6 +3435,7 @@ limit 100;
                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                    ->  Seq Scan on date_dim
                                                                                                          Filter: ((d_date >= '06-18-2002'::date) AND (d_date <= '07-18-2002'::date))
+ Optimizer: GPORCA
 (32 rows)
 
 -- query21
@@ -3484,6 +3511,7 @@ limit 100;
                                                                Hash Key: vector_region_4.w_warehouse_sk
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on warehouse
+ Optimizer: GPORCA
 (42 rows)
 
 -- query22
@@ -3558,6 +3586,7 @@ limit 100;
                                              ->  Gather Motion 3:1  (slice8; segments: 3)
                                                    ->  Partial Aggregate
                                                          ->  Shared Scan (share slice:id 8:0)
+ Optimizer: GPORCA
 (52 rows)
 
 -- query23
@@ -3693,52 +3722,57 @@ limit 100
                                        ->  Partial Aggregate
                                              ->  Append
                                                    ->  Hash Join
-                                                         Hash Cond: (share0_ref2.i_item_sk = vector_region_13.cs_item_sk)
-                                                         ->  HashAggregate
-                                                               Group Key: share0_ref2.i_item_sk
-                                                               ->  Shared Scan (share slice:id 12:0)
+                                                         Hash Cond: (vector_region_13.i_item_sk = vector_region_16.cs_item_sk)
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  HashAggregate
+                                                                     Group Key: share0_ref2.i_item_sk
+                                                                     ->  Shared Scan (share slice:id 12:0)
                                                          ->  Hash
                                                                ->  Redistribute Motion 3:3  (slice13; segments: 3)
-                                                                     Hash Key: vector_region_13.cs_item_sk
-                                                                     ->  Hash Semi Join
-                                                                           Hash Cond: (vector_region_13.cs_bill_customer_sk = share2_ref2.c_customer_sk)
-                                                                           ->  Redistribute Motion 3:3  (slice14; segments: 3)
-                                                                                 Hash Key: vector_region_13.cs_bill_customer_sk
-                                                                                 ->  Hash Join
-                                                                                       Hash Cond: (vector_region_13.cs_sold_date_sk = vector_region_14.d_date_sk)
+                                                                     Hash Key: vector_region_16.cs_item_sk
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  Hash Semi Join
+                                                                                 Hash Cond: (vector_region_15.cs_bill_customer_sk = share2_ref2.c_customer_sk)
+                                                                                 ->  Redistribute Motion 3:3  (slice14; segments: 3)
+                                                                                       Hash Key: vector_region_15.cs_bill_customer_sk
                                                                                        ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on catalog_sales
-                                                                                       ->  Hash
-                                                                                             ->  Broadcast Motion 3:3  (slice15; segments: 3)
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  Seq Scan on date_dim date_dim_2
-                                                                                                               Filter: ((d_year = 2000) AND (d_moy = 7))
-                                                                           ->  Hash
-                                                                                 ->  Shared Scan (share slice:id 13:2)
+                                                                                             ->  Hash Join
+                                                                                                   Hash Cond: (catalog_sales.cs_sold_date_sk = vector_region_14.d_date_sk)
+                                                                                                   ->  Seq Scan on catalog_sales
+                                                                                                   ->  Hash
+                                                                                                         ->  Broadcast Motion 3:3  (slice15; segments: 3)
+                                                                                                               ->  Custom Scan (VectorRegion)
+                                                                                                                     ->  Seq Scan on date_dim date_dim_2
+                                                                                                                           Filter: ((d_year = 2000) AND (d_moy = 7))
+                                                                                 ->  Hash
+                                                                                       ->  Shared Scan (share slice:id 13:2)
                                                    ->  Hash Join
-                                                         Hash Cond: (share0_ref3.i_item_sk = vector_region_15.ws_item_sk)
-                                                         ->  HashAggregate
-                                                               Group Key: share0_ref3.i_item_sk
-                                                               ->  Shared Scan (share slice:id 12:0)
+                                                         Hash Cond: (vector_region_17.i_item_sk = vector_region_20.ws_item_sk)
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  HashAggregate
+                                                                     Group Key: share0_ref3.i_item_sk
+                                                                     ->  Shared Scan (share slice:id 12:0)
                                                          ->  Hash
                                                                ->  Redistribute Motion 3:3  (slice16; segments: 3)
-                                                                     Hash Key: vector_region_15.ws_item_sk
-                                                                     ->  Hash Semi Join
-                                                                           Hash Cond: (vector_region_15.ws_bill_customer_sk = share2_ref3.c_customer_sk)
-                                                                           ->  Redistribute Motion 3:3  (slice17; segments: 3)
-                                                                                 Hash Key: vector_region_15.ws_bill_customer_sk
-                                                                                 ->  Hash Join
-                                                                                       Hash Cond: (vector_region_15.ws_sold_date_sk = vector_region_16.d_date_sk)
+                                                                     Hash Key: vector_region_20.ws_item_sk
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  Hash Semi Join
+                                                                                 Hash Cond: (vector_region_19.ws_bill_customer_sk = share2_ref3.c_customer_sk)
+                                                                                 ->  Redistribute Motion 3:3  (slice17; segments: 3)
+                                                                                       Hash Key: vector_region_19.ws_bill_customer_sk
                                                                                        ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on web_sales
-                                                                                       ->  Hash
-                                                                                             ->  Broadcast Motion 3:3  (slice18; segments: 3)
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  Seq Scan on date_dim date_dim_3
-                                                                                                               Filter: ((d_year = 2000) AND (d_moy = 7))
-                                                                           ->  Hash
-                                                                                 ->  Shared Scan (share slice:id 16:2)
-(125 rows)
+                                                                                             ->  Hash Join
+                                                                                                   Hash Cond: (web_sales.ws_sold_date_sk = vector_region_18.d_date_sk)
+                                                                                                   ->  Seq Scan on web_sales
+                                                                                                   ->  Hash
+                                                                                                         ->  Broadcast Motion 3:3  (slice18; segments: 3)
+                                                                                                               ->  Custom Scan (VectorRegion)
+                                                                                                                     ->  Seq Scan on date_dim date_dim_3
+                                                                                                                           Filter: ((d_year = 2000) AND (d_moy = 7))
+                                                                                 ->  Hash
+                                                                                       ->  Shared Scan (share slice:id 16:2)
+ Optimizer: GPORCA
+(129 rows)
 
 with frequent_ss_items as
  (select substr(i_item_desc,1,30) itemdesc,i_item_sk item_sk,d_date solddate,count(*) cnt
@@ -3858,10 +3892,10 @@ order by c_last_name
                                                                                                                                                                    QUERY PLAN                                                                                                                                                                    
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: share0_ref3.c_last_name, share0_ref3.c_first_name, share0_ref3.s_store_name
+   Merge Key: vector_region_7.c_last_name, vector_region_7.c_first_name, vector_region_7.s_store_name
    ->  Result
          ->  Sort
-               Sort Key: share0_ref3.c_last_name, share0_ref3.c_first_name, share0_ref3.s_store_name
+               Sort Key: vector_region_7.c_last_name, vector_region_7.c_first_name, vector_region_7.s_store_name
                ->  Sequence
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
@@ -3904,12 +3938,13 @@ order by c_last_name
                                                                                                                                                                      ->  Seq Scan on store
                                                                                                                                                                            Filter: (s_market_id = 5)
                      ->  Result
-                           Filter: ((sum(share0_ref3.netpaid)) > (SubPlan 1))
-                           ->  HashAggregate
-                                 Group Key: share0_ref3.c_last_name, share0_ref3.c_first_name, share0_ref3.s_store_name
-                                 ->  Result
-                                       Filter: (share0_ref3.i_color = 'aquamarine'::bpchar)
-                                       ->  Shared Scan (share slice:id 1:0)
+                           Filter: ((sum(vector_region_7.netpaid_1)) > (SubPlan 1))
+                           ->  Custom Scan (VectorRegion)
+                                 ->  HashAggregate
+                                       Group Key: share0_ref3.c_last_name, share0_ref3.c_first_name, share0_ref3.s_store_name
+                                       ->  Result
+                                             Filter: (share0_ref3.i_color = 'aquamarine'::bpchar)
+                                             ->  Shared Scan (share slice:id 1:0)
                            SubPlan 1
                              ->  Materialize
                                    ->  Broadcast Motion 1:3  (slice7)
@@ -3917,7 +3952,8 @@ order by c_last_name
                                                ->  Gather Motion 3:1  (slice8; segments: 3)
                                                      ->  Partial Aggregate
                                                            ->  Shared Scan (share slice:id 8:0)
-(61 rows)
+ Optimizer: GPORCA
+(62 rows)
 
 with ssales as
 (select c_last_name
@@ -4090,6 +4126,7 @@ limit 100;
                                              ->  Hash
                                                    ->  Custom Scan (VectorRegion)
                                                          ->  Seq Scan on store
+ Optimizer: GPORCA
 (67 rows)
 
 -- query26
@@ -4163,6 +4200,7 @@ limit 100;
                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                        ->  Seq Scan on customer_demographics
                                                                                                                                              Filter: ((cd_gender = 'M'::bpchar) AND (cd_marital_status = 'W'::bpchar) AND (cd_education_status = 'Unknown'::bpchar))
+ Optimizer: GPORCA
 (49 rows)
 
 -- query27
@@ -4243,6 +4281,7 @@ limit 100;
                                              ->  Gather Motion 3:1  (slice8; segments: 3)
                                                    ->  Partial Aggregate
                                                          ->  Shared Scan (share slice:id 8:0)
+ Optimizer: GPORCA
 (54 rows)
 
 -- query28
@@ -4353,6 +4392,7 @@ limit 100;
                                              ->  Custom Scan (VectorRegion)
                                                    ->  Seq Scan on store_sales
                                                          Filter: ((ss_quantity >= 6) AND (ss_quantity <= 10) AND (((ss_list_price >= '23'::numeric) AND (ss_list_price <= '33'::numeric)) OR ((ss_coupon_amt >= '825'::numeric) AND (ss_coupon_amt <= '1825'::numeric)) OR ((ss_wholesale_cost >= '43'::numeric) AND (ss_wholesale_cost <= '63'::numeric))))
+ Optimizer: GPORCA
 (55 rows)
 
 -- query29
@@ -4465,6 +4505,7 @@ limit 100;
                                                                            ->  Custom Scan (VectorRegion)
                                                                                  ->  Seq Scan on date_dim d2
                                                                                        Filter: ((d_moy >= 4) AND (d_moy <= 7) AND (d_year = 1998))
+ Optimizer: GPORCA
 (63 rows)
 
 -- query30
@@ -4500,9 +4541,9 @@ limit 100;
                                                                                                                                                                                                                               QUERY PLAN                                                                                                                                                                                                                              
 ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_6.c_customer_id, vector_region_6.c_salutation, vector_region_6.c_first_name, vector_region_6.c_last_name, vector_region_6.c_preferred_cust_flag, vector_region_6.c_birth_day, vector_region_6.c_birth_month, vector_region_6.c_birth_year, vector_region_6.c_birth_country, vector_region_6.c_login, vector_region_6.c_email_address, vector_region_6.c_last_review_date, share0_ref3.ctr_total_return
+   Merge Key: vector_region_8.c_customer_id, vector_region_8.c_salutation, vector_region_8.c_first_name, vector_region_8.c_last_name, vector_region_8.c_preferred_cust_flag, vector_region_8.c_birth_day, vector_region_8.c_birth_month, vector_region_8.c_birth_year, vector_region_8.c_birth_country, vector_region_8.c_login, vector_region_8.c_email_address, vector_region_8.c_last_review_date, share0_ref3.ctr_total_return
    ->  Sort
-         Sort Key: vector_region_6.c_customer_id, vector_region_6.c_salutation, vector_region_6.c_first_name, vector_region_6.c_last_name, vector_region_6.c_preferred_cust_flag, vector_region_6.c_birth_day, vector_region_6.c_birth_month, vector_region_6.c_birth_year, vector_region_6.c_birth_country, vector_region_6.c_login, vector_region_6.c_email_address, vector_region_6.c_last_review_date, share0_ref3.ctr_total_return
+         Sort Key: vector_region_8.c_customer_id, vector_region_8.c_salutation, vector_region_8.c_first_name, vector_region_8.c_last_name, vector_region_8.c_preferred_cust_flag, vector_region_8.c_birth_day, vector_region_8.c_birth_month, vector_region_8.c_birth_year, vector_region_8.c_birth_country, vector_region_8.c_login, vector_region_8.c_email_address, vector_region_8.c_last_review_date, share0_ref3.ctr_total_return
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Custom Scan (VectorRegion)
@@ -4534,39 +4575,41 @@ limit 100;
                ->  Redistribute Motion 1:3  (slice6)
                      ->  Limit
                            ->  Gather Motion 3:1  (slice7; segments: 3)
-                                 Merge Key: vector_region_6.c_customer_id, vector_region_6.c_salutation, vector_region_6.c_first_name, vector_region_6.c_last_name, vector_region_6.c_preferred_cust_flag, vector_region_6.c_birth_day, vector_region_6.c_birth_month, vector_region_6.c_birth_year, vector_region_6.c_birth_country, vector_region_6.c_login, vector_region_6.c_email_address, vector_region_6.c_last_review_date, share0_ref3.ctr_total_return
+                                 Merge Key: vector_region_8.c_customer_id, vector_region_8.c_salutation, vector_region_8.c_first_name, vector_region_8.c_last_name, vector_region_8.c_preferred_cust_flag, vector_region_8.c_birth_day, vector_region_8.c_birth_month, vector_region_8.c_birth_year, vector_region_8.c_birth_country, vector_region_8.c_login, vector_region_8.c_email_address, vector_region_8.c_last_review_date, share0_ref3.ctr_total_return
                                  ->  Sort
-                                       Sort Key: vector_region_6.c_customer_id, vector_region_6.c_salutation, vector_region_6.c_first_name, vector_region_6.c_last_name, vector_region_6.c_preferred_cust_flag, vector_region_6.c_birth_day, vector_region_6.c_birth_month, vector_region_6.c_birth_year, vector_region_6.c_birth_country, vector_region_6.c_login, vector_region_6.c_email_address, vector_region_6.c_last_review_date, share0_ref3.ctr_total_return
+                                       Sort Key: vector_region_8.c_customer_id, vector_region_8.c_salutation, vector_region_8.c_first_name, vector_region_8.c_last_name, vector_region_8.c_preferred_cust_flag, vector_region_8.c_birth_day, vector_region_8.c_birth_month, vector_region_8.c_birth_year, vector_region_8.c_birth_country, vector_region_8.c_login, vector_region_8.c_email_address, vector_region_8.c_last_review_date, share0_ref3.ctr_total_return
                                        ->  Hash Join
-                                             Hash Cond: (share0_ref3.wr_returning_customer_sk = vector_region_6.c_customer_sk)
+                                             Hash Cond: (share0_ref3.wr_returning_customer_sk = vector_region_8.c_customer_sk)
                                              ->  Redistribute Motion 3:3  (slice8; segments: 3)
                                                    Hash Key: share0_ref3.wr_returning_customer_sk
                                                    ->  Hash Join
-                                                         Hash Cond: (share0_ref3.ca_state = share0_ref2.ca_state)
-                                                         Join Filter: (share0_ref3.ctr_total_return > ((avg(share0_ref2.ctr_total_return) * 1.2)))
+                                                         Hash Cond: (share0_ref3.ca_state = vector_region_6.ca_state)
+                                                         Join Filter: (share0_ref3.ctr_total_return > ((avg(vector_region_6.ctr_total_return) * 1.2)))
                                                          ->  Shared Scan (share slice:id 8:0)
                                                          ->  Hash
                                                                ->  Broadcast Motion 3:3  (slice9; segments: 3)
                                                                      ->  Finalize GroupAggregate
-                                                                           Group Key: share0_ref2.ca_state
+                                                                           Group Key: vector_region_6.ca_state
                                                                            ->  Sort
-                                                                                 Sort Key: share0_ref2.ca_state
+                                                                                 Sort Key: vector_region_6.ca_state
                                                                                  ->  Redistribute Motion 3:3  (slice10; segments: 3)
-                                                                                       Hash Key: share0_ref2.ca_state
-                                                                                       ->  Streaming Partial HashAggregate
-                                                                                             Group Key: share0_ref2.ca_state
-                                                                                             ->  Shared Scan (share slice:id 10:0)
+                                                                                       Hash Key: vector_region_6.ca_state
+                                                                                       ->  Custom Scan (VectorRegion)
+                                                                                             ->  Streaming Partial HashAggregate
+                                                                                                   Group Key: share0_ref2.ca_state
+                                                                                                   ->  Shared Scan (share slice:id 10:0)
                                              ->  Hash
-                                                   ->  Hash Join
-                                                         Hash Cond: (vector_region_6.c_current_addr_sk = vector_region_7.ca_address_sk)
-                                                         ->  Custom Scan (VectorRegion)
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Hash Join
+                                                               Hash Cond: (customer.c_current_addr_sk = vector_region_7.ca_address_sk)
                                                                ->  Seq Scan on customer
-                                                         ->  Hash
-                                                               ->  Broadcast Motion 3:3  (slice11; segments: 3)
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on customer_address customer_address_1
-                                                                                 Filter: (ca_state = 'AR'::bpchar)
-(68 rows)
+                                                               ->  Hash
+                                                                     ->  Broadcast Motion 3:3  (slice11; segments: 3)
+                                                                           ->  Custom Scan (VectorRegion)
+                                                                                 ->  Seq Scan on customer_address customer_address_1
+                                                                                       Filter: (ca_state = 'AR'::bpchar)
+ Optimizer: GPORCA
+(69 rows)
 
 -- query31
 EXPLAIN (COSTS OFF)
@@ -4732,6 +4775,7 @@ with ss as
                                        ->  Result
                                              Filter: ((share1_ref2.d_qoy = 1) AND (share1_ref2.d_year = 1999))
                                              ->  Shared Scan (share slice:id 15:1)
+ Optimizer: GPORCA
 (112 rows)
 
 -- query32
@@ -4798,6 +4842,7 @@ limit 100;
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Seq Scan on item
                                                                      Filter: (i_manufact_id = 722)
+ Optimizer: GPORCA
 (36 rows)
 
 -- query33
@@ -5006,6 +5051,7 @@ limit 100;
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on item item_5
                                                                            Filter: (i_category = 'Books'::bpchar)
+ Optimizer: GPORCA
 (131 rows)
 
 -- query34
@@ -5083,6 +5129,7 @@ select c_last_name
                                                                                                                ->  Custom Scan (VectorRegion)
                                                                                                                      ->  Seq Scan on store
                                                                                                                            Filter: ((s_county)::text = ANY ('{"Williamson County","Williamson County","Williamson County","Williamson County","Williamson County","Williamson County","Williamson County","Williamson County"}'::text[]))
+ Optimizer: GPORCA
 (44 rows)
 
 -- query35
@@ -5239,6 +5286,7 @@ limit 100;
                                                          Hash Key: vector_region_14.cd_demo_sk
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Seq Scan on customer_demographics
+ Optimizer: GPORCA
 (96 rows)
 
 -- query36
@@ -5322,19 +5370,21 @@ limit 100;
                                                                      Hash Key: share0_ref2.i_category, share0_ref2.i_class
                                                                      ->  Shared Scan (share slice:id 7:0)
                                                          ->  Finalize HashAggregate
-                                                               Group Key: share0_ref3.i_category
+                                                               Group Key: vector_region_5.i_category
                                                                ->  Redistribute Motion 3:3  (slice8; segments: 3)
-                                                                     Hash Key: share0_ref3.i_category
-                                                                     ->  Streaming Partial HashAggregate
-                                                                           Group Key: share0_ref3.i_category
-                                                                           ->  Shared Scan (share slice:id 8:0)
+                                                                     Hash Key: vector_region_5.i_category
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  Streaming Partial HashAggregate
+                                                                                 Group Key: share0_ref3.i_category
+                                                                                 ->  Shared Scan (share slice:id 8:0)
                                                          ->  Result
                                                                ->  Redistribute Motion 1:3  (slice9)
                                                                      ->  Finalize Aggregate
                                                                            ->  Gather Motion 3:1  (slice10; segments: 3)
                                                                                  ->  Partial Aggregate
                                                                                        ->  Shared Scan (share slice:id 10:0)
-(63 rows)
+ Optimizer: GPORCA
+(64 rows)
 
 -- query37
 EXPLAIN (COSTS OFF)
@@ -5392,6 +5442,7 @@ limit 100;
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on date_dim
                                                                            Filter: ((d_date >= '03-29-2002'::date) AND (d_date <= '05-28-2002'::date))
+ Optimizer: GPORCA
 (38 rows)
 
 -- query38
@@ -5490,6 +5541,7 @@ limit 100;
                                                                                                                      ->  Custom Scan (VectorRegion)
                                                                                                                            ->  Seq Scan on date_dim date_dim_2
                                                                                                                                  Filter: ((d_month_seq >= 1189) AND (d_month_seq <= 1200))
+ Optimizer: GPORCA
 (73 rows)
 
 -- query39
@@ -5560,6 +5612,7 @@ order by inv1.w_warehouse_sk,inv1.i_item_sk,inv1.d_moy,inv1.mean,inv1.cov
                                  ->  Result
                                        Filter: (share0_ref2.d_moy = 2)
                                        ->  Shared Scan (share slice:id 1:0)
+ Optimizer: GPORCA
 (40 rows)
 
 with inv as
@@ -5666,6 +5719,7 @@ limit 100;
                                                                                                          Hash Key: vector_region_3.w_warehouse_sk
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on warehouse
+ Optimizer: GPORCA
 (47 rows)
 
 -- query41
@@ -5747,6 +5801,7 @@ limit 100;
                                                                        ->  Custom Scan (VectorRegion)
                                                                              ->  Seq Scan on item
                                                                                    Filter: (((i_category = 'Women'::bpchar) AND ((i_color = 'forest'::bpchar) OR (i_color = 'lime'::bpchar)) AND ((i_units = 'Pallet'::bpchar) OR (i_units = 'Pound'::bpchar)) AND ((i_size = 'economy'::bpchar) OR (i_size = 'small'::bpchar))) OR ((i_category = 'Women'::bpchar) AND ((i_color = 'navy'::bpchar) OR (i_color = 'slate'::bpchar)) AND ((i_units = 'Gross'::bpchar) OR (i_units = 'Bunch'::bpchar)) AND ((i_size = 'extra large'::bpchar) OR (i_size = 'petite'::bpchar))) OR ((i_category = 'Men'::bpchar) AND ((i_color = 'powder'::bpchar) OR (i_color = 'sky'::bpchar)) AND ((i_units = 'Dozen'::bpchar) OR (i_units = 'Lb'::bpchar)) AND ((i_size = 'N/A'::bpchar) OR (i_size = 'large'::bpchar))) OR ((i_category = 'Men'::bpchar) AND ((i_color = 'maroon'::bpchar) OR (i_color = 'smoke'::bpchar)) AND ((i_units = 'Ounce'::bpchar) OR (i_units = 'Case'::bpchar)) AND ((i_size = 'economy'::bpchar) OR (i_size = 'small'::bpchar))) OR ((i_category = 'Women'::bpchar) AND ((i_color = 'dark'::bpchar) OR (i_color = 'aquamarine'::bpchar)) AND ((i_units = 'Ton'::bpchar) OR (i_units = 'Tbl'::bpchar)) AND ((i_size = 'economy'::bpchar) OR (i_size = 'small'::bpchar))) OR ((i_category = 'Women'::bpchar) AND ((i_color = 'frosted'::bpchar) OR (i_color = 'plum'::bpchar)) AND ((i_units = 'Dram'::bpchar) OR (i_units = 'Box'::bpchar)) AND ((i_size = 'extra large'::bpchar) OR (i_size = 'petite'::bpchar))) OR ((i_category = 'Men'::bpchar) AND ((i_color = 'papaya'::bpchar) OR (i_color = 'peach'::bpchar)) AND ((i_units = 'Bundle'::bpchar) OR (i_units = 'Carton'::bpchar)) AND ((i_size = 'N/A'::bpchar) OR (i_size = 'large'::bpchar))) OR ((i_category = 'Men'::bpchar) AND ((i_color = 'firebrick'::bpchar) OR (i_color = 'sienna'::bpchar)) AND ((i_units = 'Cup'::bpchar) OR (i_units = 'Each'::bpchar)) AND ((i_size = 'economy'::bpchar) OR (i_size = 'small'::bpchar))))
+ Optimizer: GPORCA
 (26 rows)
 
 -- query42
@@ -5798,6 +5853,7 @@ limit 100;
                                                    ->  Custom Scan (VectorRegion)
                                                          ->  Seq Scan on item
                                                                Filter: (i_manager_id = 1)
+ Optimizer: GPORCA
 (26 rows)
 
 -- query43
@@ -5853,6 +5909,7 @@ limit 100;
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on date_dim
                                                                            Filter: (d_year = 2000)
+ Optimizer: GPORCA
 (33 rows)
 
 -- query44
@@ -5972,6 +6029,7 @@ limit 100;
                                                                                                                      Group Key: ss1_1.ss_item_sk
                                                                                                                      ->  Seq Scan on store_sales ss1_1
                                                                                                                            Filter: (ss_store_sk = 4)
+ Optimizer: GPORCA
 (82 rows)
 
 -- query45
@@ -6045,6 +6103,7 @@ limit 100;
                                                                                    ->  Custom Scan (VectorRegion)
                                                                                          ->  Seq Scan on item item_1
                                                                                                Filter: (i_item_sk = ANY ('{2,3,5,7,11,13,17,19,23,29}'::integer[]))
+ Optimizer: GPORCA
 (50 rows)
 
 -- query46
@@ -6136,6 +6195,7 @@ limit 100;
                                                                                                                                                    ->  Custom Scan (VectorRegion)
                                                                                                                                                          ->  Seq Scan on store
                                                                                                                                                                Filter: ((s_city)::text = ANY ('{Midway,Fairview,Fairview,Midway,Fairview}'::text[]))
+ Optimizer: GPORCA
 (53 rows)
 
 -- query47
@@ -6189,13 +6249,13 @@ with v1 as(
  order by sum_sales - avg_monthly_sales, nsum
  
 limit 100;
-                                                                                                                                                                                       QUERY PLAN                                                                                                                                                                                       
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                              
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref3.sum_sales
+         Merge Key: vector_region_9."?column?", vector_region_9.sum_sales_2
          ->  Sort
-               Sort Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref3.sum_sales
+               Sort Key: vector_region_9."?column?", vector_region_9.sum_sales_2
                ->  Sequence
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Custom Scan (VectorRegion)
@@ -6248,22 +6308,25 @@ limit 100;
                      ->  Redistribute Motion 1:3  (slice9)
                            ->  Limit
                                  ->  Gather Motion 3:1  (slice10; segments: 3)
-                                       Merge Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref3.sum_sales
+                                       Merge Key: vector_region_9."?column?", vector_region_9.sum_sales_2
                                        ->  Limit
                                              ->  Sort
-                                                   Sort Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref3.sum_sales
-                                                   ->  Hash Join
-                                                         Hash Cond: ((share0_ref4.i_category = share0_ref2.i_category) AND (share0_ref4.i_brand = share0_ref2.i_brand) AND ((share0_ref4.s_store_name)::text = (share0_ref2.s_store_name)::text) AND ((share0_ref4.s_company_name)::text = (share0_ref2.s_company_name)::text) AND ((share0_ref4.rn + 1) = share0_ref2.rn))
-                                                         ->  Shared Scan (share slice:id 10:0)
-                                                         ->  Hash
-                                                               ->  Hash Join
-                                                                     Hash Cond: ((share0_ref3.i_category = share0_ref2.i_category) AND (share0_ref3.i_brand = share0_ref2.i_brand) AND ((share0_ref3.s_store_name)::text = (share0_ref2.s_store_name)::text) AND ((share0_ref3.s_company_name)::text = (share0_ref2.s_company_name)::text) AND ((share0_ref3.rn - 1) = share0_ref2.rn))
-                                                                     ->  Shared Scan (share slice:id 10:0)
-                                                                     ->  Hash
-                                                                           ->  Result
-                                                                                 Filter: ((share0_ref2.d_year = 2000) AND (share0_ref2.avg_monthly_sales > '0'::numeric) AND (CASE WHEN (share0_ref2.avg_monthly_sales > '0'::numeric) THEN (abs((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)) / share0_ref2.avg_monthly_sales) ELSE NULL::numeric END > 0.1))
+                                                   Sort Key: vector_region_9."?column?", vector_region_9.sum_sales_2
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Hash Join
+                                                               Hash Cond: ((share0_ref4.i_category = vector_region_8.i_category) AND (share0_ref4.i_brand = vector_region_8.i_brand) AND ((share0_ref4.s_store_name)::text = (vector_region_8.s_store_name)::text) AND ((share0_ref4.s_company_name)::text = (vector_region_8.s_company_name)::text) AND ((share0_ref4.rn + 1) = vector_region_8.rn))
+                                                               ->  Shared Scan (share slice:id 10:0)
+                                                               ->  Hash
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: ((share0_ref3.i_category = share0_ref2.i_category) AND (share0_ref3.i_brand = share0_ref2.i_brand) AND ((share0_ref3.s_store_name)::text = (share0_ref2.s_store_name)::text) AND ((share0_ref3.s_company_name)::text = (share0_ref2.s_company_name)::text) AND ((share0_ref3.rn - 1) = share0_ref2.rn))
                                                                                  ->  Shared Scan (share slice:id 10:0)
-(73 rows)
+                                                                                 ->  Hash
+                                                                                       ->  Result
+                                                                                             Filter: ((share0_ref2.d_year = 2000) AND (share0_ref2.avg_monthly_sales > '0'::numeric) AND (CASE WHEN (share0_ref2.avg_monthly_sales > '0'::numeric) THEN (abs((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)) / share0_ref2.avg_monthly_sales) ELSE NULL::numeric END > 0.1))
+                                                                                             ->  Shared Scan (share slice:id 10:0)
+ Optimizer: GPORCA
+(75 rows)
 
 -- query48
 EXPLAIN (COSTS OFF)
@@ -6378,6 +6441,7 @@ select sum (ss_quantity)
                                        ->  Custom Scan (VectorRegion)
                                              ->  Seq Scan on customer_demographics
                                                    Filter: (((cd_marital_status = 'S'::bpchar) AND (cd_education_status = 'Secondary'::bpchar)) OR ((cd_marital_status = 'M'::bpchar) AND (cd_education_status = '2 yr Degree'::bpchar)) OR ((cd_marital_status = 'D'::bpchar) AND (cd_education_status = 'Advanced Degree'::bpchar)))
+ Optimizer: GPORCA
 (46 rows)
 
 -- query49
@@ -6610,6 +6674,7 @@ limit 100;
                                                                                        ->  Custom Scan (VectorRegion)
                                                                                              ->  Seq Scan on store_returns sr
                                                                                                    Filter: (sr_return_amt > '10000'::numeric)
+ Optimizer: GPORCA
 (100 rows)
 
 -- query50
@@ -6712,6 +6777,7 @@ limit 100;
                                                                                                                            ->  Custom Scan (VectorRegion)
                                                                                                                                  ->  Seq Scan on date_dim d2
                                                                                                                                        Filter: ((d_year = 2001) AND (d_moy = 8))
+ Optimizer: GPORCA
 (42 rows)
 
 -- query51
@@ -6814,6 +6880,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on date_dim date_dim_1
                                                                                                                      Filter: ((d_month_seq >= 1212) AND (d_month_seq <= 1223))
+ Optimizer: GPORCA
 (55 rows)
 
 -- query52
@@ -6865,6 +6932,7 @@ limit 100;
                                                    ->  Custom Scan (VectorRegion)
                                                          ->  Seq Scan on item
                                                                Filter: (i_manager_id = 1)
+ Optimizer: GPORCA
 (26 rows)
 
 -- query53
@@ -6938,6 +7006,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on item
                                                                                                                      Filter: (((i_category = ANY ('{Books,Children,Electronics}'::bpchar[])) AND (i_class = ANY ('{personal,portable,reference,self-help}'::bpchar[])) AND (i_brand = ANY ('{"scholaramalgamalg #14","scholaramalgamalg #7","exportiunivamalg #9","scholaramalgamalg #9"}'::bpchar[]))) OR ((i_category = ANY ('{Women,Music,Men}'::bpchar[])) AND (i_class = ANY ('{accessories,classical,fragrances,pants}'::bpchar[])) AND (i_brand = ANY ('{"amalgimporto #1","edu packscholar #1","exportiimporto #1","importoamalg #1"}'::bpchar[]))))
+ Optimizer: GPORCA
 (43 rows)
 
 -- query54
@@ -7118,6 +7187,7 @@ limit 100;
                                                                                                                                                                                                                                                                ->  Custom Scan (VectorRegion)
                                                                                                                                                                                                                                                                      ->  Seq Scan on item
                                                                                                                                                                                                                                                                            Filter: ((i_category = 'Music'::bpchar) AND (i_class = 'country'::bpchar))
+ Optimizer: GPORCA
 (121 rows)
 
 -- query55
@@ -7165,6 +7235,7 @@ limit 100;
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Seq Scan on date_dim
                                                                      Filter: ((d_moy = 11) AND (d_year = 2000))
+ Optimizer: GPORCA
 (30 rows)
 
 -- query56
@@ -7362,6 +7433,7 @@ limit 100;
                                                                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                                                                    ->  Seq Scan on item item_5
                                                                                                                                                          Filter: (i_color = ANY ('{powder,orchid,pink}'::bpchar[]))
+ Optimizer: GPORCA
 (125 rows)
 
 -- query57
@@ -7412,13 +7484,13 @@ with v1 as(
  order by sum_sales - avg_monthly_sales, avg_monthly_sales
  
 limit 100;
-                                                                                                                                                                                QUERY PLAN                                                                                                                                                                                
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                      QUERY PLAN                                                                                                                                                                                      
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref2.avg_monthly_sales
+         Merge Key: vector_region_8."?column?", vector_region_8.avg_monthly_sales
          ->  Sort
-               Sort Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref2.avg_monthly_sales
+               Sort Key: vector_region_8."?column?", vector_region_8.avg_monthly_sales
                ->  Sequence
                      ->  Shared Scan (share slice:id 1:0)
                            ->  Custom Scan (VectorRegion)
@@ -7469,22 +7541,25 @@ limit 100;
                      ->  Redistribute Motion 1:3  (slice9)
                            ->  Limit
                                  ->  Gather Motion 3:1  (slice10; segments: 3)
-                                       Merge Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref2.avg_monthly_sales
+                                       Merge Key: vector_region_8."?column?", vector_region_8.avg_monthly_sales
                                        ->  Limit
                                              ->  Sort
-                                                   Sort Key: ((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)), share0_ref2.avg_monthly_sales
-                                                   ->  Hash Join
-                                                         Hash Cond: ((share0_ref4.i_category = share0_ref2.i_category) AND (share0_ref4.i_brand = share0_ref2.i_brand) AND ((share0_ref4.cc_name)::text = (share0_ref2.cc_name)::text) AND ((share0_ref4.rn + 1) = share0_ref2.rn))
-                                                         ->  Shared Scan (share slice:id 10:0)
-                                                         ->  Hash
-                                                               ->  Hash Join
-                                                                     Hash Cond: ((share0_ref3.i_category = share0_ref2.i_category) AND (share0_ref3.i_brand = share0_ref2.i_brand) AND ((share0_ref3.cc_name)::text = (share0_ref2.cc_name)::text) AND ((share0_ref3.rn - 1) = share0_ref2.rn))
-                                                                     ->  Shared Scan (share slice:id 10:0)
-                                                                     ->  Hash
-                                                                           ->  Result
-                                                                                 Filter: ((share0_ref2.d_year = 2001) AND (share0_ref2.avg_monthly_sales > '0'::numeric) AND (CASE WHEN (share0_ref2.avg_monthly_sales > '0'::numeric) THEN (abs((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)) / share0_ref2.avg_monthly_sales) ELSE NULL::numeric END > 0.1))
+                                                   Sort Key: vector_region_8."?column?", vector_region_8.avg_monthly_sales
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Hash Join
+                                                               Hash Cond: ((share0_ref4.i_category = vector_region_7.i_category) AND (share0_ref4.i_brand = vector_region_7.i_brand) AND ((share0_ref4.cc_name)::text = (vector_region_7.cc_name)::text) AND ((share0_ref4.rn + 1) = vector_region_7.rn))
+                                                               ->  Shared Scan (share slice:id 10:0)
+                                                               ->  Hash
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: ((share0_ref3.i_category = share0_ref2.i_category) AND (share0_ref3.i_brand = share0_ref2.i_brand) AND ((share0_ref3.cc_name)::text = (share0_ref2.cc_name)::text) AND ((share0_ref3.rn - 1) = share0_ref2.rn))
                                                                                  ->  Shared Scan (share slice:id 10:0)
-(71 rows)
+                                                                                 ->  Hash
+                                                                                       ->  Result
+                                                                                             Filter: ((share0_ref2.d_year = 2001) AND (share0_ref2.avg_monthly_sales > '0'::numeric) AND (CASE WHEN (share0_ref2.avg_monthly_sales > '0'::numeric) THEN (abs((share0_ref2.sum_sales - share0_ref2.avg_monthly_sales)) / share0_ref2.avg_monthly_sales) ELSE NULL::numeric END > 0.1))
+                                                                                             ->  Shared Scan (share slice:id 10:0)
+ Optimizer: GPORCA
+(73 rows)
 
 -- query58
 EXPLAIN (COSTS OFF)
@@ -7676,6 +7751,7 @@ limit 100;
                                                                                                                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                                                                                                                    ->  Seq Scan on date_dim date_dim_8
                                                                                                                                                                                                          Filter: (d_date = '06-16-2001'::date)
+ Optimizer: GPORCA
 (124 rows)
 
 -- query59
@@ -7721,12 +7797,12 @@ with wss as
    and d_week_seq1=d_week_seq2-52
  order by s_store_name1,s_store_id1,d_week_seq1
 limit 100;
-                                                                                  QUERY PLAN                                                                                  
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                        QUERY PLAN                                                                                        
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_4.s_store_name, vector_region_4.s_store_id, share0_ref3.d_week_seq
+   Merge Key: vector_region_4.s_store_name, vector_region_4.s_store_id, vector_region_6.d_week_seq
    ->  Sort
-         Sort Key: vector_region_4.s_store_name, vector_region_4.s_store_id, share0_ref3.d_week_seq
+         Sort Key: vector_region_4.s_store_name, vector_region_4.s_store_id, vector_region_6.d_week_seq
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Custom Scan (VectorRegion)
@@ -7749,48 +7825,51 @@ limit 100;
                ->  Redistribute Motion 1:3  (slice5)
                      ->  Limit
                            ->  Sort
-                                 Sort Key: vector_region_4.s_store_name, vector_region_4.s_store_id, share0_ref3.d_week_seq
+                                 Sort Key: vector_region_4.s_store_name, vector_region_4.s_store_id, vector_region_6.d_week_seq
                                  ->  Gather Motion 3:1  (slice6; segments: 3)
                                        ->  Hash Join
-                                             Hash Cond: ((vector_region_6.s_store_sk = share0_ref2.ss_store_sk) AND (share0_ref3.d_week_seq = (share0_ref2.d_week_seq - 52)))
+                                             Hash Cond: ((vector_region_7.s_store_sk = vector_region_9.ss_store_sk) AND (vector_region_6.d_week_seq = (vector_region_9.d_week_seq - 52)))
                                              ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                                                   Hash Key: vector_region_6.s_store_sk
+                                                   Hash Key: vector_region_7.s_store_sk
                                                    ->  Hash Join
-                                                         Hash Cond: (vector_region_4.s_store_id = vector_region_6.s_store_id)
+                                                         Hash Cond: (vector_region_4.s_store_id = vector_region_7.s_store_id)
                                                          ->  Redistribute Motion 3:3  (slice8; segments: 3)
                                                                Hash Key: vector_region_4.s_store_id
                                                                ->  Hash Join
-                                                                     Hash Cond: (vector_region_4.s_store_sk = share0_ref3.ss_store_sk)
+                                                                     Hash Cond: (vector_region_4.s_store_sk = vector_region_6.ss_store_sk)
                                                                      ->  Custom Scan (VectorRegion)
                                                                            ->  Seq Scan on store
                                                                      ->  Hash
                                                                            ->  Redistribute Motion 3:3  (slice9; segments: 3)
-                                                                                 Hash Key: share0_ref3.ss_store_sk
-                                                                                 ->  Hash Join
-                                                                                       Hash Cond: (share0_ref3.d_week_seq = vector_region_5.d_week_seq)
-                                                                                       ->  Shared Scan (share slice:id 9:0)
-                                                                                       ->  Hash
-                                                                                             ->  Broadcast Motion 3:3  (slice10; segments: 3)
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  Seq Scan on date_dim d
-                                                                                                               Filter: ((d_month_seq >= 1195) AND (d_month_seq <= 1206))
+                                                                                 Hash Key: vector_region_6.ss_store_sk
+                                                                                 ->  Custom Scan (VectorRegion)
+                                                                                       ->  Hash Join
+                                                                                             Hash Cond: (share0_ref3.d_week_seq = vector_region_5.d_week_seq)
+                                                                                             ->  Shared Scan (share slice:id 9:0)
+                                                                                             ->  Hash
+                                                                                                   ->  Broadcast Motion 3:3  (slice10; segments: 3)
+                                                                                                         ->  Custom Scan (VectorRegion)
+                                                                                                               ->  Seq Scan on date_dim d
+                                                                                                                     Filter: ((d_month_seq >= 1195) AND (d_month_seq <= 1206))
                                                          ->  Hash
                                                                ->  Redistribute Motion 3:3  (slice11; segments: 3)
-                                                                     Hash Key: vector_region_6.s_store_id
+                                                                     Hash Key: vector_region_7.s_store_id
                                                                      ->  Custom Scan (VectorRegion)
                                                                            ->  Seq Scan on store store_1
                                              ->  Hash
                                                    ->  Redistribute Motion 3:3  (slice12; segments: 3)
-                                                         Hash Key: share0_ref2.ss_store_sk
-                                                         ->  Hash Join
-                                                               Hash Cond: (share0_ref2.d_week_seq = vector_region_7.d_week_seq)
-                                                               ->  Shared Scan (share slice:id 12:0)
-                                                               ->  Hash
-                                                                     ->  Broadcast Motion 3:3  (slice13; segments: 3)
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  Seq Scan on date_dim d_1
-                                                                                       Filter: ((d_month_seq >= 1207) AND (d_month_seq <= 1218))
-(68 rows)
+                                                         Hash Key: vector_region_9.ss_store_sk
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  Hash Join
+                                                                     Hash Cond: (share0_ref2.d_week_seq = vector_region_8.d_week_seq)
+                                                                     ->  Shared Scan (share slice:id 12:0)
+                                                                     ->  Hash
+                                                                           ->  Broadcast Motion 3:3  (slice13; segments: 3)
+                                                                                 ->  Custom Scan (VectorRegion)
+                                                                                       ->  Seq Scan on date_dim d_1
+                                                                                             Filter: ((d_month_seq >= 1207) AND (d_month_seq <= 1218))
+ Optimizer: GPORCA
+(70 rows)
 
 -- query60
 EXPLAIN (COSTS OFF)
@@ -8010,6 +8089,7 @@ limit 100;
                                                                                                                                        ->  Custom Scan (VectorRegion)
                                                                                                                                              ->  Seq Scan on customer_address customer_address_2
                                                                                                                                                    Filter: (ca_gmt_offset = '-5'::numeric)
+ Optimizer: GPORCA
 (140 rows)
 
 -- query61
@@ -8146,6 +8226,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on store
                                                                                                                      Filter: (s_gmt_offset = '-7'::numeric)
+ Optimizer: GPORCA
 (90 rows)
 
 -- query62
@@ -8228,6 +8309,7 @@ limit 100;
                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                        ->  Seq Scan on date_dim
                                                                                                                                              Filter: ((d_month_seq >= 1223) AND (d_month_seq <= 1234))
+ Optimizer: GPORCA
 (46 rows)
 
 -- query63
@@ -8302,6 +8384,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on item
                                                                                                                      Filter: (((i_category = ANY ('{Books,Children,Electronics}'::bpchar[])) AND (i_class = ANY ('{personal,portable,reference,self-help}'::bpchar[])) AND (i_brand = ANY ('{"scholaramalgamalg #14","scholaramalgamalg #7","exportiunivamalg #9","scholaramalgamalg #9"}'::bpchar[]))) OR ((i_category = ANY ('{Women,Music,Men}'::bpchar[])) AND (i_class = ANY ('{accessories,classical,fragrances,pants}'::bpchar[])) AND (i_brand = ANY ('{"amalgimporto #1","edu packscholar #1","exportiimporto #1","importoamalg #1"}'::bpchar[]))))
+ Optimizer: GPORCA
 (43 rows)
 
 -- query64
@@ -8572,6 +8655,7 @@ order by cs1.product_name
                                  ->  Result
                                        Filter: (share1_ref2.d_year = 2000)
                                        ->  Shared Scan (share slice:id 21:1)
+ Optimizer: GPORCA
 (147 rows)
 
 -- query65
@@ -8659,6 +8743,7 @@ limit 100;
                                                                                                                                        ->  Custom Scan (VectorRegion)
                                                                                                                                              ->  Seq Scan on date_dim date_dim_1
                                                                                                                                                    Filter: ((d_month_seq >= 1176) AND (d_month_seq <= 1187))
+ Optimizer: GPORCA
 (57 rows)
 
 -- query66
@@ -8965,6 +9050,7 @@ limit 100;
                                                          ->  Redistribute Motion 3:3  (slice17; segments: 3)
                                                                Hash Key: warehouse_1.w_warehouse_sk
                                                                ->  Seq Scan on warehouse warehouse_1
+ Optimizer: GPORCA
 (84 rows)
 
 -- query67
@@ -9105,6 +9191,7 @@ limit 100;
                                                                      ->  Gather Motion 3:1  (slice15; segments: 3)
                                                                            ->  Partial Aggregate
                                                                                  ->  Shared Scan (share slice:id 15:0)
+ Optimizer: GPORCA
 (94 rows)
 
 -- query68
@@ -9203,6 +9290,7 @@ limit 100;
                                                                                                                                                    ->  Custom Scan (VectorRegion)
                                                                                                                                                          ->  Seq Scan on store
                                                                                                                                                                Filter: ((s_city)::text = ANY ('{Fairview,Midway}'::text[]))
+ Optimizer: GPORCA
 (53 rows)
 
 -- query69
@@ -9338,6 +9426,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on date_dim date_dim_2
                                                                                                                      Filter: ((d_year = 2002) AND (d_moy >= 1) AND (d_moy <= 3))
+ Optimizer: GPORCA
 (86 rows)
 
 -- query70
@@ -9382,16 +9471,16 @@ limit 100;
  Result
    ->  Limit
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: (((0) + (0))), (CASE WHEN (((0) + (0)) = 0) THEN share0_ref2.s_state ELSE NULL::bpchar END), (rank() OVER (?))
+               Merge Key: ((vector_region_8.total_sum + vector_region_8.att_4)), (CASE WHEN ((vector_region_8.total_sum + vector_region_8.att_4) = 0) THEN vector_region_8.s_state ELSE NULL::bpchar END), (rank() OVER (?))
                ->  Sort
-                     Sort Key: (((0) + (0))) DESC, (CASE WHEN (((0) + (0)) = 0) THEN share0_ref2.s_state ELSE NULL::bpchar END), (rank() OVER (?))
+                     Sort Key: ((vector_region_8.total_sum + vector_region_8.att_4)) DESC, (CASE WHEN ((vector_region_8.total_sum + vector_region_8.att_4) = 0) THEN vector_region_8.s_state ELSE NULL::bpchar END), (rank() OVER (?))
                      ->  WindowAgg
-                           Partition By: (((0) + (0))), (CASE WHEN ((0) = 0) THEN share0_ref2.s_state ELSE NULL::bpchar END)
-                           Order By: (sum(share0_ref2.ss_net_profit))
+                           Partition By: ((vector_region_8.total_sum + vector_region_8.att_4)), (CASE WHEN (vector_region_8.att_4 = 0) THEN vector_region_8.s_state ELSE NULL::bpchar END)
+                           Order By: (sum(vector_region_8.ss_net_profit))
                            ->  Sort
-                                 Sort Key: (((0) + (0))), (CASE WHEN ((0) = 0) THEN share0_ref2.s_state ELSE NULL::bpchar END), (sum(share0_ref2.ss_net_profit)) DESC
+                                 Sort Key: ((vector_region_8.total_sum + vector_region_8.att_4)), (CASE WHEN (vector_region_8.att_4 = 0) THEN vector_region_8.s_state ELSE NULL::bpchar END), (sum(vector_region_8.ss_net_profit)) DESC
                                  ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: (((0) + (0))), (CASE WHEN ((0) = 0) THEN share0_ref2.s_state ELSE NULL::bpchar END)
+                                       Hash Key: ((vector_region_8.total_sum + vector_region_8.att_4)), (CASE WHEN (vector_region_8.att_4 = 0) THEN vector_region_8.s_state ELSE NULL::bpchar END)
                                        ->  Result
                                              ->  Sequence
                                                    ->  Shared Scan (share slice:id 2:0)
@@ -9448,23 +9537,26 @@ limit 100;
                                                                                                                                                                            ->  Seq Scan on date_dim
                                                                                                                                                                                  Filter: ((d_month_seq >= 1220) AND (d_month_seq <= 1231))
                                                    ->  Append
-                                                         ->  GroupAggregate
-                                                               Group Key: share0_ref2.s_state, share0_ref2.s_county
-                                                               ->  Sort
-                                                                     Sort Key: share0_ref2.s_state, share0_ref2.s_county
-                                                                     ->  Shared Scan (share slice:id 2:0)
-                                                         ->  GroupAggregate
-                                                               Group Key: share0_ref3.s_state
-                                                               ->  Sort
-                                                                     Sort Key: share0_ref3.s_state
-                                                                     ->  Shared Scan (share slice:id 2:0)
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  GroupAggregate
+                                                                     Group Key: share0_ref2.s_state, share0_ref2.s_county
+                                                                     ->  Sort
+                                                                           Sort Key: share0_ref2.s_state, share0_ref2.s_county
+                                                                           ->  Shared Scan (share slice:id 2:0)
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  GroupAggregate
+                                                                     Group Key: share0_ref3.s_state
+                                                                     ->  Sort
+                                                                           Sort Key: share0_ref3.s_state
+                                                                           ->  Shared Scan (share slice:id 2:0)
                                                          ->  Result
                                                                ->  Redistribute Motion 1:3  (slice9)
                                                                      ->  Finalize Aggregate
                                                                            ->  Gather Motion 3:1  (slice10; segments: 3)
                                                                                  ->  Partial Aggregate
                                                                                        ->  Shared Scan (share slice:id 10:0)
-(86 rows)
+ Optimizer: GPORCA
+(88 rows)
 
 -- query71
 EXPLAIN (COSTS OFF)
@@ -9561,6 +9653,7 @@ select i_brand_id brand_id, i_brand brand,t_hour,t_minute,
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on item
                                                                            Filter: (i_manager_id = 1)
+ Optimizer: GPORCA
 (55 rows)
 
 -- query72
@@ -9670,6 +9763,7 @@ limit 100;
                                                                                                                                                                                                                                                                ->  Custom Scan (VectorRegion)
                                                                                                                                                                                                                                                                      ->  Seq Scan on household_demographics
                                                                                                                                                                                                                                                                            Filter: (hd_buy_potential = '1001-5000'::bpchar)
+ Optimizer: GPORCA
 (78 rows)
 
 -- query73
@@ -9744,6 +9838,7 @@ select c_last_name
                                                                                                                ->  Custom Scan (VectorRegion)
                                                                                                                      ->  Seq Scan on store
                                                                                                                            Filter: ((s_county)::text = ANY ('{"Williamson County","Williamson County","Williamson County","Williamson County"}'::text[]))
+ Optimizer: GPORCA
 (44 rows)
 
 -- query74
@@ -9895,6 +9990,7 @@ limit 100;
                                                                            ->  Result
                                                                                  Filter: ((share0_ref2.sale_type = 's'::text) AND (share0_ref2.d_year = 1999) AND (share0_ref2.max > '0'::numeric))
                                                                                  ->  Shared Scan (share slice:id 15:0)
+ Optimizer: GPORCA
 (89 rows)
 
 -- query75
@@ -10091,6 +10187,7 @@ limit 100;
                                                                ->  Result
                                                                      Filter: (share0_ref2.d_year = 2001)
                                                                      ->  Shared Scan (share slice:id 18:0)
+ Optimizer: GPORCA
 (123 rows)
 
 -- query76
@@ -10175,6 +10272,7 @@ limit 100;
                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                    ->  Seq Scan on catalog_sales
                                                                                                          Filter: (cs_bill_customer_sk IS NULL)
+ Optimizer: GPORCA
 (58 rows)
 
 -- query77
@@ -10288,13 +10386,13 @@ limit 100;
                                                                                               QUERY PLAN                                                                                               
 -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Sort
-   Sort Key: share6_ref2.channel, share6_ref2.s_store_sk
+   Sort Key: vector_region_24.channel, vector_region_24.s_store_sk
    ->  Limit
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: share6_ref2.channel, share6_ref2.s_store_sk
+               Merge Key: vector_region_24.channel, vector_region_24.s_store_sk
                ->  Limit
                      ->  Sort
-                           Sort Key: share6_ref2.channel, share6_ref2.s_store_sk
+                           Sort Key: vector_region_24.channel, vector_region_24.s_store_sk
                            ->  Sequence
                                  ->  Shared Scan (share slice:id 1:6)
                                        ->  Append
@@ -10418,23 +10516,26 @@ limit 100;
                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                        ->  Seq Scan on web_page web_page_1
                                  ->  Append
-                                       ->  HashAggregate
-                                             Group Key: share6_ref2.channel, share6_ref2.s_store_sk
-                                             ->  Shared Scan (share slice:id 1:6)
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  HashAggregate
+                                                   Group Key: share6_ref2.channel, share6_ref2.s_store_sk
+                                                   ->  Shared Scan (share slice:id 1:6)
                                        ->  Finalize HashAggregate
-                                             Group Key: share6_ref3.channel
+                                             Group Key: vector_region_25.channel
                                              ->  Redistribute Motion 3:3  (slice17; segments: 3)
-                                                   Hash Key: share6_ref3.channel
-                                                   ->  Streaming Partial HashAggregate
-                                                         Group Key: share6_ref3.channel
-                                                         ->  Shared Scan (share slice:id 17:6)
+                                                   Hash Key: vector_region_25.channel
+                                                   ->  Custom Scan (VectorRegion)
+                                                         ->  Streaming Partial HashAggregate
+                                                               Group Key: share6_ref3.channel
+                                                               ->  Shared Scan (share slice:id 17:6)
                                        ->  Result
                                              ->  Redistribute Motion 1:3  (slice18)
                                                    ->  Finalize Aggregate
                                                          ->  Gather Motion 3:1  (slice19; segments: 3)
                                                                ->  Partial Aggregate
                                                                      ->  Shared Scan (share slice:id 19:6)
-(148 rows)
+ Optimizer: GPORCA
+(150 rows)
 
 -- query78
 EXPLAIN (COSTS OFF)
@@ -10585,6 +10686,7 @@ limit 100;
                                                                                                    ->  Custom Scan (VectorRegion)
                                                                                                          ->  Seq Scan on date_dim date_dim_2
                                                                                                                Filter: (d_year = 1998)
+ Optimizer: GPORCA
 (92 rows)
 
 -- query79
@@ -10649,6 +10751,7 @@ limit 100;
                                                                      ->  Custom Scan (VectorRegion)
                                                                            ->  Seq Scan on store
                                                                                  Filter: ((s_number_employees >= 200) AND (s_number_employees <= 295))
+ Optimizer: GPORCA
 (40 rows)
 
 -- query80
@@ -10916,6 +11019,7 @@ limit 100;
                                                    ->  Gather Motion 3:1  (slice24; segments: 3)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 24:3)
+ Optimizer: GPORCA
 (168 rows)
 
 -- query81
@@ -11018,6 +11122,7 @@ limit 100;
                                                                                              ->  Redistribute Motion 1:3  (slice11)
                                                                                                    ->  Result
                                                                                                          ->  Shared Scan (share slice:id 11:0)
+ Optimizer: GPORCA
 (68 rows)
 
 -- query82
@@ -11077,6 +11182,7 @@ limit 100;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on item
                                                                                                                      Filter: ((i_current_price >= '58'::numeric) AND (i_current_price <= '88'::numeric) AND (i_manufact_id = ANY ('{259,559,580,485}'::integer[])))
+ Optimizer: GPORCA
 (39 rows)
 
 -- query83
@@ -11258,6 +11364,7 @@ limit 100;
                                                                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                                                                        ->  Seq Scan on date_dim date_dim_8
                                                                                                                                                                                              Filter: (d_date = ANY ('{07-13-2001,09-10-2001,11-16-2001}'::date[]))
+ Optimizer: GPORCA
 (111 rows)
 
 -- query84
@@ -11325,6 +11432,7 @@ limit 100;
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on income_band
                                                                            Filter: ((ib_lower_bound >= 60306) AND (ib_upper_bound <= 110306))
+ Optimizer: GPORCA
 (43 rows)
 
 -- query85
@@ -11482,6 +11590,7 @@ limit 100;
                                                                                                                                                                                                    ->  Broadcast Motion 3:3  (slice10; segments: 3)
                                                                                                                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                                                                                                                ->  Seq Scan on reason
+ Optimizer: GPORCA
 (71 rows)
 
 -- query86
@@ -11559,6 +11668,7 @@ limit 100;
                                                                            ->  Gather Motion 3:1  (slice7; segments: 3)
                                                                                  ->  Partial Aggregate
                                                                                        ->  Shared Scan (share slice:id 7:0)
+ Optimizer: GPORCA
 (49 rows)
 
 -- query87
@@ -11656,6 +11766,7 @@ from ((select distinct c_last_name, c_first_name, d_date
                                                                                              ->  Custom Scan (VectorRegion)
                                                                                                    ->  Seq Scan on date_dim date_dim_2
                                                                                                          Filter: ((d_month_seq >= 1202) AND (d_month_seq <= 1213))
+ Optimizer: GPORCA
 (72 rows)
 
 -- query88
@@ -11974,6 +12085,7 @@ from
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Seq Scan on store
                                                                      Filter: ((s_store_name)::text = 'ese'::text)
+ Optimizer: GPORCA
 (222 rows)
 
 -- query89
@@ -12051,6 +12163,7 @@ limit 100;
                                                                            ->  Hash
                                                                                  ->  Custom Scan (VectorRegion)
                                                                                        ->  Seq Scan on store
+ Optimizer: GPORCA
 (47 rows)
 
 -- query90
@@ -12149,6 +12262,7 @@ limit 100;
                                                                                  ->  Custom Scan (VectorRegion)
                                                                                        ->  Seq Scan on household_demographics
                                                                                              Filter: (hd_dep_count = 6)
+ Optimizer: GPORCA
 (73 rows)
 
 -- query91
@@ -12235,6 +12349,7 @@ order by sum(cr_net_loss) desc;
                                                                                                          ->  Custom Scan (VectorRegion)
                                                                                                                ->  Seq Scan on customer_address
                                                                                                                      Filter: (ca_gmt_offset = '-7'::numeric)
+ Optimizer: GPORCA
 (53 rows)
 
 -- query92
@@ -12304,6 +12419,7 @@ limit 100;
                                                                ->  Custom Scan (VectorRegion)
                                                                      ->  Seq Scan on item
                                                                            Filter: (i_manufact_id = 714)
+ Optimizer: GPORCA
 (38 rows)
 
 -- query93
@@ -12349,6 +12465,7 @@ limit 100;
                                                                            ->  Custom Scan (VectorRegion)
                                                                                  ->  Seq Scan on reason
                                                                                        Filter: (r_reason_desc = 'reason 58'::bpchar)
+ Optimizer: GPORCA
 (25 rows)
 
 -- query94
@@ -12429,6 +12546,7 @@ limit 100;
                                                                                                                ->  Broadcast Motion 3:3  (slice8; segments: 3)
                                                                                                                      ->  Seq Scan on web_site
                                                                                                                            Filter: (web_company_name = 'pri'::bpchar)
+ Optimizer: GPORCA
 (50 rows)
 
 -- query95
@@ -12461,12 +12579,12 @@ and ws1.ws_order_number in (select wr_order_number
                             where wr_order_number = ws_wh.ws_order_number)
 order by count(distinct ws_order_number)
 limit 100;
-                                                                                      QUERY PLAN                                                                                      
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                          QUERY PLAN                                                                                          
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (count(DISTINCT vector_region_5.ws_order_number))
+   Merge Key: (count(DISTINCT vector_region_11.ws_order_number))
    ->  Sort
-         Sort Key: (count(DISTINCT vector_region_5.ws_order_number))
+         Sort Key: (count(DISTINCT vector_region_11.ws_order_number))
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Custom Scan (VectorRegion)
@@ -12485,53 +12603,58 @@ limit 100;
                ->  Redistribute Motion 1:3  (slice4)
                      ->  Limit
                            ->  Sort
-                                 Sort Key: (count(DISTINCT vector_region_5.ws_order_number))
+                                 Sort Key: (count(DISTINCT vector_region_11.ws_order_number))
                                  ->  Aggregate
                                        ->  Gather Motion 3:1  (slice5; segments: 3)
-                                             ->  Hash Join
-                                                   Hash Cond: (share0_ref3.ws_order_number = vector_region_5.ws_order_number)
-                                                   ->  HashAggregate
-                                                         Group Key: share0_ref3.ws_order_number
-                                                         ->  Shared Scan (share slice:id 5:0)
-                                                   ->  Hash
-                                                         ->  Hash Join
-                                                               Hash Cond: (vector_region_3.wr_order_number = vector_region_5.ws_order_number)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Hash Join
+                                                         Hash Cond: (vector_region_3.ws_order_number = vector_region_8.ws_order_number)
+                                                         ->  Custom Scan (VectorRegion)
                                                                ->  HashAggregate
-                                                                     Group Key: vector_region_3.wr_order_number
-                                                                     ->  Hash Join
-                                                                           Hash Cond: (share0_ref2.ws_order_number = vector_region_3.wr_order_number)
-                                                                           ->  Shared Scan (share slice:id 5:0)
-                                                                           ->  Hash
-                                                                                 ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                                                                       Hash Key: vector_region_3.wr_order_number
-                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on web_returns
-                                                               ->  Hash
-                                                                     ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                           ->  Hash Join
-                                                                                 Hash Cond: (vector_region_4.d_date_sk = vector_region_5.ws_ship_date_sk)
+                                                                     Group Key: share0_ref3.ws_order_number
+                                                                     ->  Shared Scan (share slice:id 5:0)
+                                                         ->  Hash
+                                                               ->  Hash Join
+                                                                     Hash Cond: (vector_region_10.wr_order_number = vector_region_8.ws_order_number)
+                                                                     ->  Custom Scan (VectorRegion)
+                                                                           ->  HashAggregate
+                                                                                 Group Key: vector_region_9.wr_order_number
                                                                                  ->  Custom Scan (VectorRegion)
-                                                                                       ->  Seq Scan on date_dim
-                                                                                             Filter: ((d_date >= '04-01-2001'::date) AND (d_date <= '05-31-2001'::date))
-                                                                                 ->  Hash
-                                                                                       ->  Broadcast Motion 3:3  (slice8; segments: 3)
-                                                                                             ->  Hash Join
-                                                                                                   Hash Cond: (vector_region_5.ws_web_site_sk = vector_region_7.web_site_sk)
-                                                                                                   ->  Hash Join
-                                                                                                         Hash Cond: (vector_region_5.ws_ship_addr_sk = vector_region_6.ca_address_sk)
+                                                                                       ->  Hash Join
+                                                                                             Hash Cond: (share0_ref2.ws_order_number = vector_region_4.wr_order_number)
+                                                                                             ->  Shared Scan (share slice:id 5:0)
+                                                                                             ->  Hash
+                                                                                                   ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                                                                                         Hash Key: vector_region_4.wr_order_number
                                                                                                          ->  Custom Scan (VectorRegion)
-                                                                                                               ->  Seq Scan on web_sales ws1_1
-                                                                                                         ->  Hash
-                                                                                                               ->  Broadcast Motion 3:3  (slice9; segments: 3)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  Seq Scan on customer_address
-                                                                                                                                 Filter: (ca_state = 'VA'::bpchar)
-                                                                                                   ->  Hash
-                                                                                                         ->  Broadcast Motion 3:3  (slice10; segments: 3)
-                                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                                     ->  Seq Scan on web_site
-                                                                                                                           Filter: (web_company_name = 'pri'::bpchar)
-(69 rows)
+                                                                                                               ->  Seq Scan on web_returns
+                                                                     ->  Hash
+                                                                           ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                                                 ->  Custom Scan (VectorRegion)
+                                                                                       ->  Hash Join
+                                                                                             Hash Cond: (date_dim.d_date_sk = vector_region_7.ws_ship_date_sk)
+                                                                                             ->  Seq Scan on date_dim
+                                                                                                   Filter: ((d_date >= '04-01-2001'::date) AND (d_date <= '05-31-2001'::date))
+                                                                                             ->  Hash
+                                                                                                   ->  Broadcast Motion 3:3  (slice8; segments: 3)
+                                                                                                         ->  Custom Scan (VectorRegion)
+                                                                                                               ->  Hash Join
+                                                                                                                     Hash Cond: (ws1_1.ws_web_site_sk = vector_region_6.web_site_sk)
+                                                                                                                     ->  Hash Join
+                                                                                                                           Hash Cond: (ws1_1.ws_ship_addr_sk = vector_region_5.ca_address_sk)
+                                                                                                                           ->  Seq Scan on web_sales ws1_1
+                                                                                                                           ->  Hash
+                                                                                                                                 ->  Broadcast Motion 3:3  (slice9; segments: 3)
+                                                                                                                                       ->  Custom Scan (VectorRegion)
+                                                                                                                                             ->  Seq Scan on customer_address
+                                                                                                                                                   Filter: (ca_state = 'VA'::bpchar)
+                                                                                                                     ->  Hash
+                                                                                                                           ->  Broadcast Motion 3:3  (slice10; segments: 3)
+                                                                                                                                 ->  Custom Scan (VectorRegion)
+                                                                                                                                       ->  Seq Scan on web_site
+                                                                                                                                             Filter: (web_company_name = 'pri'::bpchar)
+ Optimizer: GPORCA
+(73 rows)
 
 -- query96
 EXPLAIN (COSTS OFF)
@@ -12578,6 +12701,7 @@ limit 100;
                                  ->  Custom Scan (VectorRegion)
                                        ->  Seq Scan on store
                                              Filter: ((s_store_name)::text = 'ese'::text)
+ Optimizer: GPORCA
 (29 rows)
 
 -- query97
@@ -12639,6 +12763,7 @@ limit 100;
                                                                      ->  Custom Scan (VectorRegion)
                                                                            ->  Seq Scan on date_dim date_dim_1
                                                                                  Filter: ((d_month_seq >= 1199) AND (d_month_seq <= 1210))
+ Optimizer: GPORCA
 (34 rows)
 
 -- query98
@@ -12705,6 +12830,7 @@ order by
                                                                                        ->  Custom Scan (VectorRegion)
                                                                                              ->  Seq Scan on date_dim
                                                                                                    Filter: ((d_date >= '02-05-1999'::date) AND (d_date <= '03-07-1999'::date))
+ Optimizer: GPORCA
 (31 rows)
 
 -- query99
@@ -12791,6 +12917,7 @@ limit 100;
                                                                                                                                  ->  Custom Scan (VectorRegion)
                                                                                                                                        ->  Seq Scan on date_dim
                                                                                                                                              Filter: ((d_month_seq >= 1194) AND (d_month_seq <= 1205))
+ Optimizer: GPORCA
 (50 rows)
 
 RESET gp_vectorized_execution;
