@@ -582,8 +582,37 @@ input_rows(Plan *plan)
 	return plan->plan_rows;
 }
 
+/*
+ * True when the join and its probe chain capture as a region: the
+ * aggregate gate then regionalizes this input before it wraps the
+ * aggregate, and the join hands its output batches straight to the
+ * aggregate's batch input.
+ */
+static bool
+hash_join_chain_regionable(VectorizeContext *ctx, HashJoin *hj)
+{
+	Plan	   *probe = outerPlan(hj);
+
+	if (VectorHashJoinPlanDeclineReason(hj) != NULL)
+		return false;
+	while (IsA(probe, HashJoin))
+	{
+		if (VectorHashJoinPlanDeclineReason((HashJoin *) probe) != NULL)
+			return false;
+		probe = outerPlan(probe);
+	}
+	if (IsA(probe, SeqScan))
+		return is_simple_scan(ctx, (SeqScan *) probe);
+	if (IsA(probe, Motion))
+		return motion_probe_tlist_is_simple(probe);
+	if (IsA(probe, CustomScan) || IsA(probe, Result) ||
+		IsA(probe, ShareInputScan))
+		return true;
+	return false;
+}
+
 static double
-conversion_cost(Plan *plan)
+conversion_cost(VectorizeContext *ctx, Plan *plan)
 {
 	double		cost = 0;
 
@@ -593,8 +622,23 @@ conversion_cost(Plan *plan)
 	 * measured batch reads beat row scans on by-value data.
 	 */
 	if (IsA(plan, Agg) && !IsA(outerPlan(plan), SeqScan))
-		cost += input_rows(plan) * list_length(outerPlan(plan)->targetlist) *
+	{
+		Plan	   *input = outerPlan(plan);
+
+		/*
+		 * The aggregate gate regionalizes its input before it wraps the
+		 * aggregate: a regionable join chain hands its output batches
+		 * straight to the aggregate's batch input, and a share reader
+		 * feeds as a batch leaf.  The adapter never sees those input
+		 * rows, so there is nothing to convert.
+		 */
+		if (IsA(input, ShareInputScan) || IsA(input, CustomScan) ||
+			(IsA(input, HashJoin) &&
+			 hash_join_chain_regionable(ctx, (HashJoin *) input)))
+			return cost;
+		cost += input_rows(plan) * list_length(input->targetlist) *
 			(17.0 / 15000.0);
+	}
 	return cost;
 }
 
@@ -853,7 +897,7 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	}
 
 	pg_cost = plan->total_cost;
-	vector_cost = pg_cost * gp_vectorized_cost_op_factor + conversion_cost(plan);
+	vector_cost = pg_cost * gp_vectorized_cost_op_factor + conversion_cost(ctx, plan);
 	if (vector_cost * (1.0 + gp_vectorized_cost_margin) >= pg_cost)
 	{
 		decision(ctx, plan, "the cost gate prefers the standard executor");
@@ -1616,8 +1660,8 @@ VectorizePlan(PlannedStmt *stmt)
 		ctx.has_cross_slice_share = sharectx.has_cross_slice_share;
 		if (ctx.has_cross_slice_share && gp_vectorized_explain_decisions)
 			elog(DEBUG1, "vectorized execution: statement: a cross-slice "
-				 "share confines vectorization to share-free, motion-free "
-				 "subtrees");
+				 "share confines vectorization to subtrees that do not "
+				 "forward a share through a Motion");
 	}
 
 	/*
