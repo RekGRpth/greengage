@@ -24,6 +24,8 @@
 -- s/Work_mem: \d+\w? bytes max/Work_mem: ### bytes max/
 -- m/Hash chain length \d+\.\d avg, \d+ max, using \d+ of \d+ buckets/
 -- s/Hash chain length \d+\.\d avg, \d+ max, using \d+ of \d+ buckets/Hash chain length #.# avg, # max, using ### of ### buckets/
+-- m/Custom Scan \(VectorRegion\) \(actual rows=\d+ loops=\d+\)/
+-- s/Custom Scan \(VectorRegion\) \(actual rows=\d+ loops=\d+\)/Custom Scan (VectorRegion) (actual rows=### loops=1)/
 -- end_matchsubs
 
 SET client_min_messages = warning;

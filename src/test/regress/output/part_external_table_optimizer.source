@@ -478,9 +478,9 @@ explain (costs off) select * from part_mixed pm join filter_table ft on pm.b = f
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on filter_table ft
-(16 rows)
+                           ->  Seq Scan on filter_table ft
+ Optimizer: GPORCA
+(15 rows)
 
 drop table part_mixed cascade;
 -- Find a value in the last external partition
@@ -644,8 +644,10 @@ insert into remap_small select i, i from generate_series(1, 1000) i;
 set optimizer_enable_push_join_below_union_all = on;
 set optimizer_join_order = query;
 explain (costs off) select * from remap_pt p join remap_small s on p.b = s.b;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+NOTICE:  One or more columns in the following table(s) do not have statistics: remap_pt
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
          Hash Cond: (p.b = vector_region.b)
@@ -655,9 +657,10 @@ explain (costs off) select * from remap_pt p join remap_small s on p.b = s.b;
                ->  Dynamic Foreign Scan on remap_pt p
                      Number of partitions to scan: 1 (out of 3)
          ->  Hash
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                     ->  Custom Scan (VectorRegion)
+               ->  Partition Selector (selector id: $0)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
                            ->  Seq Scan on remap_small s
+ Optimizer: GPORCA
 (13 rows)
 
 reset optimizer_join_order;

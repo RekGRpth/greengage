@@ -211,6 +211,8 @@ static void VectorRowLeafDestroy(VectorRowLeafState *leaf);
 static bool VectorRegionSortIsPassthrough(SortState *sort);
 static void VectorRegionInitBuildChain(VectorRegionState *state);
 static bool VectorRegionNextScanBatch(VectorRegionState *state);
+static bool vector_region_pull_output_batch_impl(PlanState *ps,
+												 VectorBatch **batch);
 static bool VectorRegionMotionInputNext(VectorRegionState *state);
 static bool VectorMotionLeafNext(void *arg);
 static VectorBatch *VectorRegionInputBatch(VectorRegionState *state);
@@ -3194,6 +3196,43 @@ VectorRegionAggOutputBatch(VectorRegionState *state, VectorBatch **batch)
  */
 bool
 VectorRegionPullOutputBatch(PlanState *ps, VectorBatch **batch)
+{
+	Instrumentation *instr = ps->instrument;
+	bool		opened = false;
+	bool		found;
+
+	/* window only around a real region: other nodes stay untouched */
+	if (!IsA(ps, CustomScanState) ||
+		((CustomScanState *) ps)->methods != &vector_region_exec_methods)
+		return false;
+
+	/*
+	 * The direct callers (a batch-driven motion sender, a parent
+	 * region's feed) bypass ExecProcNode, so the standard wrapper never
+	 * opens this region's instrumentation.  Open one window per pull
+	 * with the same re-entrancy guard as the round-one batch-node
+	 * windows.  Per-batch windows accumulate into one cycle, so the
+	 * reported loops stay 1; a declined export (sort, sorted agg) adds
+	 * a zero-row window before the row-wise fallback, which ExecProcNode
+	 * instruments as usual.
+	 */
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
+		InstrStartNode(instr);
+		opened = true;
+	}
+
+	found = vector_region_pull_output_batch_impl(ps, batch);
+
+	if (opened)
+		InstrStopNode(instr,
+					  found && *batch != NULL ? (uint64) (*batch)->nrows : 0);
+
+	return found;
+}
+
+static bool
+vector_region_pull_output_batch_impl(PlanState *ps, VectorBatch **batch)
 {
 	VectorRegionState *state;
 	int			col;
