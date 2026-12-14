@@ -37,6 +37,7 @@
 #include "executor/vectorHashJoin.h"
 #include "executor/vectorWindowAgg.h"
 #include "executor/nodeMotion.h"
+#include "executor/nodeShareInputScan.h"
 #include "nodes/extensible.h"
 #include "nodes/nodeFuncs.h"	/* exprType */
 #include "optimizer/optimizer.h"
@@ -85,6 +86,20 @@ typedef struct VectorMotionLeafState
 	int		   *identity;		/* aggregate-input adoption map, lazily built */
 	VectorBatch *current;		/* handed out; destroyed on replace/EOF */
 } VectorMotionLeafState;
+
+/*
+ * Batch leaf over a ShareInputScan: the region drains the share's
+ * tuplestore directly, batch by batch, instead of pulling the node
+ * row-wise through ExecProcNode.  All the reader's own state machine
+ * (init, pointer selection, squelch, alien-slice guard) stays inside
+ * ShareInputScanPullSlot.
+ */
+typedef struct VectorShareLeafState
+{
+	ShareInputScanState *sis;
+	VectorBatch *current;
+	bool		eof;
+} VectorShareLeafState;
 
 typedef struct VectorRegionState
 {
@@ -195,6 +210,14 @@ typedef struct VectorRegionState
 	 * whose count and types a projection like count(*) does not match).
 	 */
 	VectorBatch *agg_out_batch;
+	/*
+	 * Direct reader over a ShareInputScan probe leaf: the region drains
+	 * the share's tuplestore in batches instead of the per-row
+	 * ExecProcNode hop.
+	 */
+	struct VectorShareLeafState *share_leaf;
+	/* Same, on the build side of a build chain. */
+	struct VectorShareLeafState *build_share_leaf;
 } VectorRegionState;
 
 typedef struct VectorNestLoopProxy
@@ -208,6 +231,7 @@ static TupleTableSlot *VectorRegionMaterialOuter(PlanState *pstate);
 static bool VectorRegionInitJoinChain(VectorRegionState *state,
 									  bool detach_inplace_source);
 static void VectorRowLeafDestroy(VectorRowLeafState *leaf);
+static void VectorShareLeafDestroy(VectorShareLeafState *leaf);
 static bool VectorRegionSortIsPassthrough(SortState *sort);
 static void VectorRegionInitBuildChain(VectorRegionState *state);
 static bool VectorRegionNextScanBatch(VectorRegionState *state);
@@ -1436,6 +1460,17 @@ VectorRowLeafDestroy(VectorRowLeafState *leaf)
 	pfree(leaf);
 }
 
+/* Free a batch share leaf and its fill batch. */
+static void
+VectorShareLeafDestroy(VectorShareLeafState *leaf)
+{
+	if (leaf == NULL)
+		return;
+	if (leaf->current != NULL)
+		VectorBatchDestroy(leaf->current);
+	pfree(leaf);
+}
+
 /* Free an adaptive motion leaf and whichever of its two paths holds data. */
 static void
 VectorMotionLeafDestroy(VectorMotionLeafState *leaf)
@@ -1544,6 +1579,70 @@ VectorMotionLeafNext(void *arg)
 		leaf->current = batch;
 		return true;
 	}
+}
+
+/*
+ * Fill the leaf's batch from the share's tuplestore.  The region
+ * drains the reader directly, so ExecProcNode's wrapper never runs;
+ * open the node's instrument here, with the same re-entrancy guard
+ * as the other batch-node windows.  Per-batch windows accumulate
+ * into one cycle, so the reported loops count stays 1.
+ */
+static bool
+VectorShareLeafNext(void *arg)
+{
+	VectorShareLeafState *leaf = (VectorShareLeafState *) arg;
+	VectorBatch *batch = leaf->current;
+	Instrumentation *instr = leaf->sis->ss.ps.instrument;
+	bool		opened = false;
+	int			nrows = 0;
+	int			col;
+
+	if (leaf->eof)
+		return false;
+	VectorBatchReset(batch);
+
+	if (instr && INSTR_TIME_IS_ZERO(instr->starttime))
+	{
+		InstrStartNode(instr);
+		opened = true;
+	}
+
+	while (nrows < batch->capacity)
+	{
+		TupleTableSlot *slot = leaf->sis->ss.ps.ps_ResultTupleSlot;
+
+		if (!ShareInputScanPullSlot(leaf->sis, slot))
+		{
+			leaf->eof = true;
+			break;
+		}
+		slot_getallattrs(slot);
+		if (slot->tts_nvalid != batch->ncols)
+			elog(ERROR, "vector region input shape changed during execution");
+		for (col = 0; col < batch->ncols; col++)
+		{
+			Datum		value = slot->tts_values[col];
+			bool		isnull = slot->tts_isnull[col];
+
+			value = VectorBatchCopyDatum(batch, col, value, isnull);
+			VectorBatchSetValue(batch, col, nrows, value, isnull);
+		}
+		nrows++;
+	}
+	if (opened)
+		InstrStopNode(instr, (uint64) nrows);
+	VectorBatchSetRowCount(batch, nrows);
+	return nrows > 0;
+}
+
+static bool
+VectorShareLeafSource(void *arg, VectorBatch **batch)
+{
+	VectorShareLeafState *leaf = (VectorShareLeafState *) arg;
+
+	*batch = leaf->current;
+	return VectorShareLeafNext(leaf);
 }
 
 static bool
@@ -1659,6 +1758,23 @@ VectorRegionCreateJoinChain(VectorRegionState *region, HashJoinState *hj,
 														   false);
 		source = VectorMotionLeafSource;
 		source_arg = region->motion_leaf;
+	}
+	else if (IsA(outer, ShareInputScanState))
+	{
+		/*
+		 * A share reader as the probe leaf: drain its tuplestore in
+		 * batches through ShareInputScanPullSlot.  The reader's own
+		 * handshake and squelch rules stay untouched.
+		 */
+		region->share_leaf = MemoryContextAllocZero(region->css.ss.ps.state->es_query_cxt,
+													sizeof(VectorShareLeafState));
+		region->share_leaf->sis = (ShareInputScanState *) outer;
+		region->share_leaf->current = VectorBatchCreate(region->css.ss.ps.state->es_query_cxt,
+														ExecGetResultType(outer),
+														VECTOR_BATCH_DEFAULT_CAPACITY,
+														false);
+		source = VectorShareLeafSource;
+		source_arg = region->share_leaf;
 	}
 	else if (IsA(outer, CustomScanState) &&
 			 VectorRegionProbeBatches((VectorRegionState *) outer))
@@ -2112,6 +2228,24 @@ VectorRegionCreateBuildChain(VectorRegionState *region, HashJoinState *hj)
 		source = VectorMotionLeafSource;
 		source_arg = region->build_motion_leaf;
 	}
+	else if (IsA(outer, ShareInputScanState))
+	{
+		/*
+		 * A share reader as the build leaf: same batch drain as the
+		 * probe side.
+		 */
+		region->build_share_leaf = MemoryContextAllocZero(
+			region->css.ss.ps.state->es_query_cxt,
+			sizeof(VectorShareLeafState));
+		region->build_share_leaf->sis = (ShareInputScanState *) outer;
+		region->build_share_leaf->current = VectorBatchCreate(
+			region->css.ss.ps.state->es_query_cxt,
+			ExecGetResultType(outer),
+			VECTOR_BATCH_DEFAULT_CAPACITY,
+			false);
+		source = VectorShareLeafSource;
+		source_arg = region->build_share_leaf;
+	}
 	else if (IsA(outer, CustomScanState))
 	{
 		region->build_row_leaf = MemoryContextAllocZero(
@@ -2138,6 +2272,8 @@ VectorRegionCreateBuildChain(VectorRegionState *region, HashJoinState *hj)
 		region->build_scan = NULL;
 		VectorRowLeafDestroy(region->build_row_leaf);
 		region->build_row_leaf = NULL;
+		VectorShareLeafDestroy(region->build_share_leaf);
+		region->build_share_leaf = NULL;
 	}
 	return vhj;
 }
@@ -2164,6 +2300,8 @@ VectorRegionInitBuildChain(VectorRegionState *state)
 			state->build_row_leaf = NULL;
 			VectorMotionLeafDestroy(state->build_motion_leaf);
 			state->build_motion_leaf = NULL;
+			VectorShareLeafDestroy(state->build_share_leaf);
+			state->build_share_leaf = NULL;
 			return;
 		}
 		VectorHashJoinSetBuildSource(state->vhj,
@@ -2799,6 +2937,8 @@ VectorRegionEnd(CustomScanState *node)
 	VectorRowLeafDestroy(state->row_leaf);
 	VectorRowLeafDestroy(state->build_row_leaf);
 	VectorMotionLeafDestroy(state->build_motion_leaf);
+	VectorShareLeafDestroy(state->share_leaf);
+	VectorShareLeafDestroy(state->build_share_leaf);
 	if (state->motion_leaf != NULL)
 		VectorMotionLeafDestroy(state->motion_leaf);
 	VectorMotionLeafDestroy(state->motion_input);
