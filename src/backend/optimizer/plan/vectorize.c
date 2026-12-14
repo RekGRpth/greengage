@@ -878,7 +878,9 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	}
 	if (input_rows(plan) < (double) gp_vectorized_min_rows)
 	{
-		decision(ctx, plan, "estimated input rows are below gp_vectorized_min_rows");
+		decision(ctx, plan, psprintf("estimated input rows are below "
+									 "gp_vectorized_min_rows (%.0f < %d)",
+									 input_rows(plan), gp_vectorized_min_rows));
 		return false;
 	}
 	if (leaf_has_expensive_byref(ctx, IsA(plan, SeqScan) ? plan : outerPlan(plan)) ||
