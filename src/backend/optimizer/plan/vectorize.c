@@ -1540,6 +1540,10 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 
 		if (!VectorAggPlanIsSupported((Agg *) node))
 			why = "the aggregate shape is not supported";
+		else if (((Agg *) node)->aggstrategy == AGG_HASHED &&
+				 VectorAggWideGroupKeys((Agg *) node))
+			why = "the hashed aggregate group keys have no fast group table "
+				  "(three or more text keys, or a wide key layout)";
 		else if (IsA(outerPlan(node), Motion) &&
 				 ((Agg *) node)->aggstrategy == AGG_HASHED &&
 				 VectorAggWideGroupKeys((Agg *) node))
