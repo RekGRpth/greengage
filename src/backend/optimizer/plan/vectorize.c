@@ -130,6 +130,10 @@ typedef struct
  * pulls across the share handshake the Sequence drives (the shape that
  * deadlocked sisc_mat_sort).  Share-free means no ShareInputScan; the
  * producer arm of the share itself carries none and stays eligible.
+ *
+ * The context must carry a plan_tree_base_prefix: plan_tree_walker
+ * resolves SubPlan nodes through it.  Callers pass the prefix their
+ * own walk received.
  */
 static bool
 plan_subtree_has_shareinput_walker(Node *node, void *context)
@@ -160,8 +164,15 @@ plan_forwards_share_walker(Node *node, void *context)
 	{
 		Plan	   *child = ((Plan *) node)->lefttree;
 
+		/*
+		 * The child walk needs the caller's plan_tree_base_prefix: the
+		 * walker framework resolves every SubPlan it meets through it,
+		 * and a NULL context asserts in plan_tree_walker on the first
+		 * SubPlan expression (an ORCA CTE plan carries SubPlans next
+		 * to its share motions).
+		 */
 		if (child != NULL &&
-			plan_subtree_has_shareinput_walker((Node *) child, NULL))
+			plan_subtree_has_shareinput_walker((Node *) child, context))
 			return true;
 	}
 	return plan_tree_walker(node, plan_forwards_share_walker, context, false);
