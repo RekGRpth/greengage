@@ -38,6 +38,9 @@ INSERT INTO vi_heap SELECT g, 'h' || (g % 11) FROM generate_series(1, 300) g;
 ANALYZE vi_aocs;
 ANALYZE vi_heap;
 SET gp_vectorized_execution = force;
+-- The instrumentation measures region internals on small fixtures: drop
+-- the volume bar so force keeps capturing them.
+SET gp_vectorized_min_rows = 0;
 -- the motion drain and the batch aggregate report their work
 -- explain_processing_off
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
@@ -66,18 +69,18 @@ SELECT t, sum(a) FROM vi_aocs GROUP BY t ORDER BY t;
 -- explain_processing_off
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
 SELECT count(*) FROM vi_aocs s JOIN vi_heap h ON s.a = h.a;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
                ->  Partial Aggregate (actual rows=1 loops=1)
                      ->  Hash Join (actual rows=103 loops=1)
                            Hash Cond: (s.a = vector_region.c1)
-                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 103 of 1048576 buckets.
+                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 103 of 524288 buckets.
                            ->  Seq Scan on vi_aocs s (actual rows=103 loops=1)
                            ->  Hash (actual rows=103 loops=1)
-                                 Buckets: 1048576  Batches: 1  Memory Usage: 8196kB
+                                 Buckets: 524288  Batches: 1  Memory Usage: 4100kB
                                  ->  Custom Scan (VectorRegion) (actual rows=103 loops=1)
                                        ->  Seq Scan on vi_heap h (never executed)
 (13 rows)
@@ -98,7 +101,7 @@ WHERE h.a > 1000000;
                      ->  Seq Scan on vi_aocs s (never executed)
                            Filter: (a > 1000000)
                      ->  Hash (actual rows=0 loops=1)
-                           Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
                            ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
                                  ->  Seq Scan on vi_heap h (never executed)
                                        Filter: (a > 1000000)

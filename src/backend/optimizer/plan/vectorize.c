@@ -85,6 +85,13 @@ typedef struct VectorizeContext
 	 * measured a 2x loss from exactly this tax; the arm stays row-wise.
 	 */
 	bool		suppress_capture;
+	/*
+	 * Set while the walk stays under a join the volume bar declined in
+	 * force mode: capturing anything in the subtree - across motions
+	 * alike - would feed the row join or the row motion senders through
+	 * the region boundary per row, costlier than the plain row executor.
+	 */
+	bool		suppress_all;
 } VectorizeContext;
 
 static Node *vectorize_mutator(Node *node, VectorizeContext *ctx);
@@ -906,10 +913,34 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	double		vector_cost;
 	double		quota;
 
+	elog(DEBUG1, "VBG %s suppress=%d", plan_node_name(plan), ctx->suppress_all);
+	if (ctx->suppress_all)
+		return false;
+
 	if (region_subtree_has_subplan_and_motion(plan))
 	{
 		decision(ctx, plan, "the subtree carries a SubPlan whose motion "
 				 "can gang-deadlock the region");
+		return false;
+	}
+
+	/*
+	 * A join region's vector win scales with its join volume; the small
+	 * joins' regions pay their region-to-row output boundary more than
+	 * the vector hash join saves (query74's 273K-input regions measured
+	 * 1.4x over the row executor while query10's 1.2M-input region won
+	 * 1.85x).  A join region needs fifty times the plain bar.  The bar
+	 * gates both modes: the planner-mode force sweep measured 18 TPC-DS
+	 * losses (query24 2.5x) from sub-bar join regions captured in force.
+	 */
+	if (IsA(plan, HashJoin) &&
+		input_rows(plan) < (double) gp_vectorized_min_rows * 50.0 &&
+		!list_member_ptr(ctx->capture_nodes, plan))
+	{
+		decision(ctx, plan, psprintf("the join region input is below the "
+									 "join volume bar (%.0f < %.0f)",
+									 input_rows(plan),
+									 (double) gp_vectorized_min_rows * 50.0));
 		return false;
 	}
 
@@ -957,22 +988,9 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 		return false;
 	}
 	/*
-	 * A join region's vector win scales with its join volume; the small
-	 * joins' regions pay their region-to-row output boundary more than
-	 * the vector hash join saves (query74's 273K-input regions measured
-	 * 1.4x over the row executor while query10's 1.2M-input region won
-	 * 1.85x).  A join region needs fifty times the plain bar.
+	 * The join volume bar lives above the force early return: it gates
+	 * both modes.
 	 */
-	if (IsA(plan, HashJoin) &&
-		input_rows(plan) < (double) gp_vectorized_min_rows * 50.0 &&
-		!list_member_ptr(ctx->capture_nodes, plan))
-	{
-		decision(ctx, plan, psprintf("the join region input is below the "
-									 "join volume bar (%.0f < %.0f)",
-									 input_rows(plan),
-									 (double) gp_vectorized_min_rows * 50.0));
-		return false;
-	}
 	if (input_rows(plan) < (double) gp_vectorized_min_rows &&
 		!list_member_ptr(ctx->capture_nodes, plan))
 	{
@@ -1415,6 +1433,13 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 
 	if (IsA(node, HashJoin))
 	{
+		if (ctx->suppress_all)
+			/*
+			 * The walk re-enters this node from the decline path below:
+			 * copy it and keep descending row-wise, without re-running
+			 * the gates (and without re-capturing).
+			 */
+			return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 		const char *why = slice_runs_on_segments(ctx)
 			? VectorHashJoinPlanDeclineReason((HashJoin *) node)
 			: "the slice does not run on segments";
@@ -1506,6 +1531,34 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 			return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 		}
 		hash = innerPlan(node);
+		/*
+		 * Planner-mode force honors the join volume bar before the
+		 * pre-capture walks: a sub-bar join keeps its whole subtree
+		 * row-wise - motions included - since capturing the producer
+		 * fragments would feed the row join through the region boundary
+		 * per row.  The planner's join regions measured 18 TPC-DS force
+		 * losses from sub-bar captures (query24 2.5x).  ORCA-planned
+		 * sub-bar regions measured net-positive (no force losses on the
+		 * same sweep) and keep capturing.
+		 */
+		if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE &&
+			!optimizer &&
+			input_rows((Plan *) node) < (double) gp_vectorized_min_rows * 50.0 &&
+			!list_member_ptr(ctx->capture_nodes, (Plan *) node))
+		{
+			Node	   *result;
+
+			decision(ctx, (Plan *) node, psprintf("the join region input is "
+												  "below the join volume bar "
+												  "(%.0f < %.0f)",
+												  input_rows((Plan *) node),
+												  (double) gp_vectorized_min_rows * 50.0));
+			ctx->suppress_all = true;
+			result = plan_tree_mutator((Node *) node, vectorize_mutator,
+									   ctx, false);
+			ctx->suppress_all = false;
+			return result;
+		}
 		/*
 		 * Capture swallows the whole chain: vectorize the motion producers
 		 * everywhere inside it (build sides and the probe leaf alike)

@@ -657,6 +657,12 @@ CREATE TABLE local_web_returns AS SELECT * FROM web_returns;
 
 SET search_path = tpcds;
 SET gp_vectorized_execution = force;
+-- The plan pins document the machine's shapes: drop the
+-- volume bar so force keeps the same capture set as before it.
+SET gp_vectorized_min_rows = 0;
+-- The plan pins document the machine's shapes, not the economy: drop
+-- the volume bar so force keeps the same capture set as before it.
+SET gp_vectorized_min_rows = 0;
 
 -- query01
 EXPLAIN (COSTS OFF)
@@ -5588,5 +5594,7 @@ order by substr(w_warehouse_name,1,20)
 
 limit 100;
 
+RESET gp_vectorized_min_rows;
 RESET gp_vectorized_execution;
+RESET gp_vectorized_min_rows;
 DROP SCHEMA tpcds CASCADE;

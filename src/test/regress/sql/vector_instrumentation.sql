@@ -39,6 +39,9 @@ INSERT INTO vi_heap SELECT g, 'h' || (g % 11) FROM generate_series(1, 300) g;
 ANALYZE vi_aocs;
 ANALYZE vi_heap;
 SET gp_vectorized_execution = force;
+-- The instrumentation measures region internals on small fixtures: drop
+-- the volume bar so force keeps capturing them.
+SET gp_vectorized_min_rows = 0;
 
 -- the motion drain and the batch aggregate report their work
 -- explain_processing_off
