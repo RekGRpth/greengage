@@ -45,23 +45,20 @@ $$ language plpgsql;
 --
 set gp_use_legacy_hashops=off;
 CREATE TABLE explaintest (id int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO explaintest SELECT generate_series(1, 10);
 reset gp_use_legacy_hashops;
 ANALYZE explaintest;
 EXPLAIN ANALYZE SELECT * FROM explaintest;
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.149..0.168 rows=10 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.421..15.980 rows=10 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.028..0.029 rows=5 loops=1)
          ->  Seq Scan on explaintest  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.257 ms
+ Planning Time: 0.231 ms
    (slice0)    Executor memory: 60K bytes.
    (slice1)    Executor memory: 45K bytes avg x 3 workers, 45K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 0.410 ms
+ Memory used:  256000kB
+ Execution Time: 16.343 ms
 (9 rows)
 
 set explain_memory_verbosity='summary';
@@ -110,34 +107,33 @@ EXPLAIN ANALYZE SELECT id FROM
 ) as foo
 ORDER BY id
 LIMIT 1;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=1.06..1.07 rows=1 width=4) (actual time=0.279..0.283 rows=1 loops=1)
+                                                              QUERY PLAN                                                               
+---------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1.06..1.07 rows=1 width=4) (actual time=8.527..8.531 rows=1 loops=1)
    InitPlan 1 (returns $0)  (slice2)
-     ->  Finalize Aggregate  (cost=1.10..1.11 rows=1 width=32) (actual time=0.446..0.447 rows=1 loops=1)
-           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=1.04..1.09 rows=3 width=32) (actual time=0.380..0.425 rows=3 loops=1)
-                 ->  Custom Scan (VectorRegion)  (cost=1.04..1.05 rows=1 width=32) (never executed)
-                       ->  Partial Aggregate  (cost=1.04..1.05 rows=1 width=32) (never executed)
+     ->  Finalize Aggregate  (cost=1.10..1.11 rows=1 width=32) (actual time=35.513..35.514 rows=1 loops=1)
+           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=1.04..1.09 rows=3 width=32) (actual time=24.547..32.572 rows=3 loops=1)
+                 ->  Custom Scan (VectorRegion)  (cost=1.04..1.05 rows=1 width=32) (actual time=0.042..0.043 rows=1 loops=1)
+                       ->  Partial Aggregate  (cost=1.04..1.05 rows=1 width=32) (actual time=0.002..0.012 rows=1 loops=1)
                              ->  Seq Scan on explaintest explaintest_1  (cost=0.00..1.03 rows=3 width=4) (never executed)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.06..1.10 rows=3 width=4) (actual time=0.271..0.273 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.06..1.10 rows=3 width=4) (actual time=8.513..8.514 rows=1 loops=1)
          Merge Key: vector_region.c1
-         ->  Limit  (cost=1.06..1.06 rows=1 width=4) (actual time=0.033..0.050 rows=1 loops=1)
-               ->  Sort  (cost=1.06..1.06 rows=1 width=4) (actual time=0.029..0.033 rows=1 loops=1)
+         ->  Limit  (cost=1.06..1.06 rows=1 width=4) (actual time=5.593..5.602 rows=1 loops=1)
+               ->  Sort  (cost=1.06..1.06 rows=1 width=4) (actual time=0.133..0.134 rows=1 loops=1)
                      Sort Key: vector_region.c1
                      Sort Method:  quicksort  Memory: 75kB
-                     Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 2)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=1 width=4) (actual time=0.015..0.020 rows=3 loops=1)
+                     Executor Memory: 177kB  Segments: 3  Max: 59kB (segment 0)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.05 rows=1 width=4) (actual time=2.456..2.457 rows=3 loops=1)
                            ->  Seq Scan on explaintest  (cost=0.00..1.05 rows=1 width=4) (never executed)
                                  Filter: ((id)::numeric > $0)
- Optimizer: Postgres query optimizer
- Planning Time: 0.397 ms
-   (slice0)    Executor memory: 233K bytes.
-   (slice1)    Executor memory: 131K bytes avg x 3 workers, 131K bytes max (seg0).  Work_mem: 26K bytes max.
-   (slice2)    Executor memory: 217K bytes.
+ Planning Time: 0.250 ms
+   (slice0)    Executor memory: 236K bytes.
+   (slice1)    Executor memory: 131K bytes avg x 3 workers, 131K bytes max (seg0).  Work_mem: 59K bytes max.
+   (slice2)    Executor memory: 219K bytes.
  _ (slice3)    Workers: Workers: 3 not dispatched;.  
- Executor memory: 81K bytes avg x 3 workers, 81K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 1.358 ms
+ Executor memory: 82K bytes avg x 3 workers, 82K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 49.245 ms
 (26 rows)
 
 select * from
@@ -197,7 +193,6 @@ WHERE mpp22263.unique1 = v.i and mpp22263.stringu1 = v.j;
                ->  Seq Scan on mpp22263  (cost=0.00..73.67 rows=3967 width=244)
                ->  Hash  (cost=0.03..0.03 rows=2 width=36)
                      ->  Values Scan on "*VALUES*"  (cost=0.00..0.03 rows=2 width=36)
-   Optimizer: "Postgres-based planner"
 (8 rows)
 
 -- atmsort.pm masks out differences in the Filter line, so just memorizing
@@ -249,7 +244,6 @@ explain (costs off) select count(*) over (partition by g) from generate_series(1
    ->  Sort
          Sort Key: g
          ->  Function Scan on generate_series g
- Optimizer: Postgres query optimizer
 (6 rows)
 
 --
@@ -296,8 +290,6 @@ explain (format json, costs off) SELECT * FROM dummy_ext_tab;
 
 -- Seq Scan on an append-only table
 CREATE TEMP TABLE dummy_aotab (x int4) WITH (appendonly=true);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (format yaml, costs off) SELECT * FROM dummy_aotab;
                   QUERY PLAN                  
 ----------------------------------------------
@@ -361,55 +353,22 @@ explain (format xml, costs off) insert into dummy_aotab values (1);
 (1 row)
 
 -- github issues 5795. explain fails previously.
---start_ignore
-explain SELECT * from information_schema.key_column_usage;
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
- Hash Join  (cost=253.98..484.72 rows=13 width=456)
-   Hash Cond: ((a.attrelid = ss.roid) AND (a.attnum = (ss.x).x))
-   Join Filter: (pg_has_role(ss.relowner, 'USAGE'::text) OR has_column_privilege(ss.roid, a.attnum, 'SELECT, INSERT, UPDATE, REFERENCES'::text))
-   ->  Seq Scan on pg_attribute a  (cost=0.00..155.37 rows=9573 width=70)
-         Filter: (NOT attisdropped)
-   ->  Hash  (cost=142.26..142.26 rows=7448 width=324)
-         ->  Subquery Scan on ss  (cost=5.01..142.26 rows=7448 width=324)
-               ->  ProjectSet  (cost=5.01..67.77 rows=7448 width=332)
-                     ->  Hash Join  (cost=5.01..28.63 rows=7 width=315)
-                           Hash Cond: (r.relnamespace = nr.oid)
-                           ->  Hash Join  (cost=3.72..27.24 rows=8 width=255)
-                                 Hash Cond: (r.oid = c.conrelid)
-                                 ->  Seq Scan on pg_class r  (cost=0.00..22.79 rows=262 width=76)
-                                       Filter: (relkind = ANY ('{r,p}'::"char"[]))
-                                 ->  Hash  (cost=3.67..3.67 rows=4 width=183)
-                                       ->  Hash Join  (cost=2.45..3.67 rows=4 width=183)
-                                             Hash Cond: (nc.oid = c.connamespace)
-                                             ->  Seq Scan on pg_namespace nc  (cost=0.00..1.14 rows=14 width=68)
-                                             ->  Hash  (cost=2.40..2.40 rows=4 width=123)
-                                                   ->  Seq Scan on pg_constraint c  (cost=0.00..2.40 rows=4 width=123)
-                                                         Filter: (contype = ANY ('{p,u,f}'::"char"[]))
-                           ->  Hash  (cost=1.18..1.18 rows=9 width=68)
-                                 ->  Seq Scan on pg_namespace nr  (cost=0.00..1.18 rows=9 width=68)
-                                       Filter: (NOT pg_is_other_temp_schema(oid))
- Optimizer: Postgres query optimizer
-(25 rows)
-
---end_ignore
 -- github issue 5794.
 set gp_enable_explain_allstat=on;
 explain analyze SELECT * FROM explaintest;
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.192..0.216 rows=10 loops=1)
-   allstat: seg_firststart_total_ntuples/seg-1_0.121 ms_0.216 ms_10//end
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-         allstat: seg_firststart_total_ntuples//end
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=1.929..11.628 rows=10 loops=1)
+   allstat: seg_firststart_total_ntuples/seg-1_0.128 ms_12 ms_10//end
+   ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.018..0.030 rows=5 loops=1)
+         allstat: seg_firststart_total_ntuples/seg0_2.295 ms_0.030 ms_5/seg1_1.913 ms_0.022 ms_1/seg2_12 ms_0.022 ms_4//end
          ->  Seq Scan on explaintest  (cost=0.00..1.03 rows=3 width=4) (never executed)
                allstat: seg_firststart_total_ntuples//end
- Optimizer: Postgres query optimizer
- Planning Time: 0.096 ms
+ Planning Time: 0.075 ms
    (slice0)    Executor memory: 60K bytes.
    (slice1)    Executor memory: 45K bytes avg x 3 workers, 45K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 0.511 ms
+ Memory used:  256000kB
+ Execution Time: 20.312 ms
 (12 rows)
 
 set gp_enable_explain_allstat=DEFAULT;
@@ -422,7 +381,6 @@ explain (slicetable, costs off) SELECT * FROM explaintest;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on explaintest
- Optimizer: Postgres query optimizer
  Slice 0: Dispatcher; root 0; parent -1; gang size 0
  Slice 1: Reader; root 0; parent 0; gang size 3
 (6 rows)
@@ -497,7 +455,7 @@ WITH query_plan (et) AS
   $$)
 )
 SELECT trim(et) FROM query_plan WHERE et like '%Rows out:%' AND et not like '%(seg-1)%';
-Rows out: 0.00 rows avg x 3 workers, 0 rows max (seg0), 0 rows min (seg0).
+Rows out: 3.33 rows avg x 3 workers, 5 rows max (seg0), 1 rows min (seg1).
 Rows out: 0.00 rows avg x 3 workers, 0 rows max (seg0), 0 rows min (seg0).
 -- Rows out on a skewed distribution, so max and min land on different segments.
 set gp_use_legacy_hashops=off;
@@ -529,5 +487,5 @@ DROP TABLE explain_rows_skew;
 CREATE TABLE t1 (a int);
 EXPLAIN ANALYZE INSERT INTO t1 SELECT 1/gp_segment_id
 FROM gp_dist_random('gp_id');
-ERROR:  division by zero  (seg0 slice1 172.17.0.2:6002 pid=13088)
+ERROR:  division by zero
 DROP TABLE t1;

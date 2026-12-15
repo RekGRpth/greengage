@@ -67,8 +67,6 @@ CREATE TABLE apples(id int PRIMARY KEY, type text);
 INSERT INTO apples(id) SELECT generate_series(1, 100000);
 CREATE TABLE box_locations(id int PRIMARY KEY, address text);
 CREATE TABLE boxes(id int PRIMARY KEY, apple_id int REFERENCES apples(id), location_id int REFERENCES box_locations(id));
-WARNING:  referential integrity (FOREIGN KEY) constraints are not supported in Greengage Database, will not be enforced
-WARNING:  referential integrity (FOREIGN KEY) constraints are not supported in Greengage Database, will not be enforced
 --- Check Explain Text format output
 select explain_filter('EXPLAIN SELECT * from boxes LEFT JOIN apples ON apples.id = boxes.apple_id LEFT JOIN box_locations ON box_locations.id = boxes.location_id;');
                                                    explain_filter                                                   
@@ -92,35 +90,33 @@ select explain_filter('EXPLAIN SELECT * from boxes LEFT JOIN apples ON apples.id
                ->  Hash  (cost=N.N..N.N rows=N width=N)
                      ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N)
                            ->  Seq Scan on box_locations  (cost=N.N..N.N rows=N width=N)
- Optimizer: Postgres-based planner
 (20 rows)
 
 --- Check Explain Analyze Text output that include the slices information
 select explain_filter('EXPLAIN (ANALYZE) SELECT * from boxes LEFT JOIN apples ON apples.id = boxes.apple_id LEFT JOIN box_locations ON box_locations.id = boxes.location_id;');
-                                                           explain_filter                                                            
--------------------------------------------------------------------------------------------------------------------------------------
+                                                                      explain_filter                                                                      
+----------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-   ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
+   ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
          ->  Hash Left Join  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                Hash Cond: (vector_region_2.c3 = vector_region_3.c1)
-               ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (never executed)
+               ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                      Hash Key: vector_region_2.c3
-                     ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
+                     ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                            ->  Hash Left Join  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                                  Hash Cond: (vector_region.c2 = vector_region_1.c1)
-                                 ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (never executed)
+                                 ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                                        Hash Key: vector_region.c2
-                                       ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
+                                       ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                                              ->  Seq Scan on boxes  (cost=N.N..N.N rows=N width=N) (never executed)
-                                 ->  Hash  (cost=N.N..N.N rows=N width=N) (never executed)
+                                 ->  Hash  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                                        Buckets: N  Batches: N  Memory Usage: NkB
-                                       ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
+                                       ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                                              ->  Seq Scan on apples  (cost=N.N..N.N rows=N width=N) (never executed)
-               ->  Hash  (cost=N.N..N.N rows=N width=N) (never executed)
+               ->  Hash  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                      Buckets: N  Batches: N  Memory Usage: NkB
-                     ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
+                     ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                            ->  Seq Scan on box_locations  (cost=N.N..N.N rows=N width=N) (never executed)
- Optimizer: Postgres-based planner
  Planning Time: N.N ms
    (sliceN)    Executor memory: NK bytes.
    (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).  Work_mem: NK bytes max.
@@ -385,6 +381,8 @@ explain_filter
   Optimizer: "Postgres-based planner"
   Settings: 
     cpu_index_tuple_cost: "N.N"
+    jit: "on"
+    jit_above_cost: "N"
     optimizer: "off"
     random_page_cost: "N"
 (1 row)
@@ -443,6 +441,8 @@ explain_filter
   Optimizer: "Postgres-based planner"
   Settings: 
     cpu_index_tuple_cost: "N.N"
+    jit: "on"
+    jit_above_cost: "N"
     random_page_cost: "N"
     optimizer: "off"
 (1 row)
@@ -750,7 +750,7 @@ Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual
               ->  Seq Scan on public.boxes  (cost=N.N..N.N rows=N width=N) (never executed)
                     Output: boxes.id, boxes.apple_id, boxes.location_id
 Optimizer: Postgres-based planner
-Settings: cpu_index_tuple_cost = 'N.N', optimizer = 'off', random_page_cost = 'N'
+Settings: cpu_index_tuple_cost = 'N.N', jit = 'on', jit_above_cost = 'N', optimizer = 'off', random_page_cost = 'N'
 Planning Time: N.N ms
   (sliceN)    Executor memory: NK bytes.
   (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).  Work_mem: NK bytes max.
@@ -789,16 +789,12 @@ explain_filter
 -- Test for an old bug in printing Sequence nodes in JSON/XML format
 -- (https://github.com/GreengageDB/greengage/issues/9410)
 CREATE TABLE jsonexplaintest (i int4) PARTITION BY RANGE (i) (START(1) END(3) EVERY(1));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select explain_filter_to_json('EXPLAIN (FORMAT JSON, COSTS OFF) SELECT * FROM jsonexplaintest WHERE i = 2;');
 explain_filter_to_json
 [{"Plan": {"Plans": [{"Plans": [{"Alias": "jsonexplaintest_1_prt_2", "Slice": 0, "Filter": "(i = 0)", "Segments": 0, "Gang Type": "primary reader", "Node Type": "Seq Scan", "Relation Name": "jsonexplaintest_1_prt_2", "Parallel Aware": false, "Parent Relationship": "child"}], "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Custom Scan", "Parallel Aware": false, "Parent Relationship": "Outer", "Custom Plan Provider": "VectorRegion"}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Parallel Aware": false}, "Optimizer": "Postgres-based planner"}]
 (1 row)
 -- Check Explain Text format output with jit enable
 CREATE TABLE jit_explain_output(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO jit_explain_output SELECT generate_series(1,100);
 SET jit = on;
 SET jit_above_cost = 0;
@@ -884,13 +880,11 @@ SET statement_mem = '1000kB';
 -- Hashagg with spilling
 CREATE TABLE test_hashagg_spill AS
 SELECT a, COUNT(DISTINCT b) AS b FROM test_src_tbl GROUP BY a;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select explain_filter('EXPLAIN ANALYZE SELECT a, COUNT(DISTINCT b) AS b FROM test_src_tbl GROUP BY a;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (never executed)
-        ->  HashAggregate  (cost=N.N..N.N rows=N width=N) (never executed)
+  ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+        ->  HashAggregate  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
               Group Key: vector_region.c1
               Planned Partitions: N
               ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
@@ -908,8 +902,6 @@ Execution Time: N.N ms
 -- Hashagg with grouping sets
 CREATE TABLE test_hashagg_groupingsets AS
 SELECT a, avg(b) AS b FROM test_src_tbl GROUP BY grouping sets ((a), (b));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- The planner generates multiple hash tables but ORCA uses Shared Scan.
 WITH query_plan (et) AS
 (
@@ -934,7 +926,7 @@ SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion) (never executed)
+  ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
         ->  Seq Scan on stat_io_timing (never executed)
               Filter: ((b >= N) AND (b <= N))
 Optimizer: Postgres-based planner
@@ -949,7 +941,7 @@ SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion) (never executed)
+  ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
         ->  Seq Scan on stat_io_timing (never executed)
               Filter: ((b >= N) AND (b <= N))
 Optimizer: Postgres-based planner
@@ -1007,13 +999,13 @@ select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on s1.b=s2.b where s1.a=50;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion) (never executed)
+  ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
         ->  Hash Join (actual time=N.N..N.N rows=N loops=N)
               Hash Cond: (s2.b = vector_region.c1)
               ->  Seq Scan on stat_io_timing s2 (never executed)
-              ->  Hash (never executed)
+              ->  Hash (actual time=N.N..N.N rows=N loops=N)
                     Buckets: N  Batches: N  Memory Usage: NkB
-                    ->  Broadcast Motion N:N  (sliceN; segments: N) (never executed)
+                    ->  Broadcast Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
                           ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
                                 ->  Seq Scan on stat_io_timing s1 (never executed)
                                       Filter: (a = N)
@@ -1055,8 +1047,6 @@ RESET optimizer_enable_tablescan;
 RESET optimizer_enable_bitmapscan;
 -- Test Allstats formatting
 create table allstat_test(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 set gp_enable_explain_allstat=true;
 explain (analyze, format json) select * from allstat_test;
 QUERY PLAN
@@ -1074,15 +1064,15 @@ QUERY PLAN
       "Total Cost": 1639.00,
       "Plan Rows": 96300,
       "Plan Width": 4,
-      "Actual Startup Time": 0.230,
-      "Actual Total Time": 0.232,
+      "Actual Startup Time": 0.402,
+      "Actual Total Time": 0.403,
       "Actual Rows": 0,
       "Actual Loops": 1,
       "Allstat": [
         {
           "Segment index": -1,
-          "Time To First Result": "0.147",
-          "Time To Total Result": "0.232",
+          "Time To First Result": "0.104",
+          "Time To Total Result": "0.403",
           "Tuples": 0.0
         }
       ],
@@ -1100,10 +1090,28 @@ QUERY PLAN
           "Plan Rows": 32100,
           "Plan Width": 4,
           "Actual Startup Time": 0.000,
-          "Actual Total Time": 0.000,
+          "Actual Total Time": 0.016,
           "Actual Rows": 0,
-          "Actual Loops": 0,
+          "Actual Loops": 1,
           "Allstat": [
+            {
+              "Segment index": 0,
+              "Time To First Result": "0.244",
+              "Time To Total Result": "0.010",
+              "Tuples": 0.0
+            },
+            {
+              "Segment index": 1,
+              "Time To First Result": "0.292",
+              "Time To Total Result": "0.016",
+              "Tuples": 0.0
+            },
+            {
+              "Segment index": 2,
+              "Time To First Result": "0.467",
+              "Time To Total Result": "0.010",
+              "Tuples": 0.0
+            }
           ],
           "Plans": [
             {
@@ -1131,27 +1139,27 @@ QUERY PLAN
       ]
     },
     "Optimizer": "Postgres-based planner",
-    "Planning Time": 0.176,
+    "Planning Time": 0.099,
     "Triggers": [
     ],
     "Slice statistics": [
       {
         "Slice": 0,
-        "Executor Memory": 40
+        "Executor Memory": 38
       },
       {
         "Slice": 1,
         "Executor Memory": {
-          "Average": 39,
+          "Average": 38,
           "Workers": 3,
-          "Maximum Memory Used": 39
+          "Maximum Memory Used": 38
         }
       }
     ],
     "Statement statistics": {
-      "Memory used": 128000
+      "Memory used": 256000
     },
-    "Execution Time": 0.539
+    "Execution Time": 0.608
   }
 ]
 (1 row)

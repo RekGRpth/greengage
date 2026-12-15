@@ -20,10 +20,6 @@
 -- m/\(cost=.*\)/
 -- s/\(cost=.*\)//
 -- end_matchsubs
--- start_ignore
-drop schema if exists join_universal cascade;
-NOTICE:  schema "join_universal" does not exist, skipping
--- end_ignore
 -- greengage
 create schema join_universal;
 set search_path=join_universal;
@@ -42,8 +38,6 @@ create table part (c1 int, c2 int) partition by list(c2) (
 partition part1 values (1, 2, 3, 4), 
 partition part2 values (5, 6, 7), 
 partition part3 values (8, 9, 0));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into part select i, i%10 from generate_series(1, 999) i;
 -- const tvf (universal)
 -- This tvf is defined as volatile, but since it's not
@@ -72,50 +66,46 @@ explain (analyze, costs off, timing off, summary off) select * from dist join co
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
          ->  Hash Join (actual rows=1 loops=1)
                Hash Cond: (dist.c1 = ct.c1)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=1 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Function Scan on ct (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join unnest_arr on dist.c1 = unnest_arr.c1;
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
          ->  Hash Join (actual rows=2 loops=1)
                Hash Cond: (dist.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=7 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Result (actual rows=7 loops=1)
                            ->  ProjectSet (actual rows=7 loops=1)
                                  ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (12 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join gen_series on dist.c1 = gen_series.c1;
                                             QUERY PLAN                                            
 --------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=10 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
          ->  Hash Join (actual rows=5 loops=1)
                Hash Cond: (dist.c1 = (generate_series('-10'::integer, 10)))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=21 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (11 rows)
- Optimizer: Postgres query optimizer
 
 -- randomly distributed ⋈ universal 
 -- We get the same plans as above, since no motion is
@@ -128,48 +118,45 @@ explain (analyze, timing off, summary off) select * from rand join const_tvf(1) 
                                               QUERY PLAN                                               
 -------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.02..5.35 rows=10 width=8) (actual rows=1 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.02..5.22 rows=3 width=8) (never executed)
+   ->  Custom Scan (VectorRegion)  (cost=0.02..5.22 rows=3 width=8) (actual rows=1 loops=1)
          ->  Hash Join  (cost=0.02..5.22 rows=3 width=8) (actual rows=1 loops=1)
                Hash Cond: (rand.c1 = ct.c1)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
                ->  Seq Scan on rand  (cost=0.00..4.33 rows=333 width=4) (never executed)
                ->  Hash  (cost=0.01..0.01 rows=1 width=4) (actual rows=1 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Function Scan on ct  (cost=0.00..0.01 rows=1 width=4) (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 explain (analyze, timing off, summary off) select * from rand join unnest_arr on rand.c1 = unnest_arr.c1;
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.33..5.66 rows=10 width=8) (actual rows=3 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.33..5.53 rows=3 width=8) (never executed)
-         ->  Hash Join  (cost=0.33..5.53 rows=3 width=8) (actual rows=2 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.33..5.53 rows=3 width=8) (actual rows=1 loops=1)
+         ->  Hash Join  (cost=0.33..5.53 rows=3 width=8) (actual rows=1 loops=1)
                Hash Cond: (rand.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
                ->  Seq Scan on rand  (cost=0.00..4.33 rows=333 width=4) (never executed)
                ->  Hash  (cost=0.25..0.25 rows=7 width=4) (actual rows=7 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Result  (cost=0.00..0.18 rows=7 width=4) (actual rows=7 loops=1)
                            ->  ProjectSet  (cost=0.00..0.05 rows=7 width=32) (actual rows=7 loops=1)
                                  ->  Result  (cost=0.00..0.01 rows=1 width=0) (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (12 rows)
 
 explain (analyze, timing off, summary off) select * from rand join gen_series on rand.c1 = gen_series.c1;
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.59..6.12 rows=21 width=8) (actual rows=10 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.59..5.84 rows=7 width=8) (never executed)
+   ->  Custom Scan (VectorRegion)  (cost=0.59..5.84 rows=7 width=8) (actual rows=6 loops=1)
          ->  Hash Join  (cost=0.59..5.84 rows=7 width=8) (actual rows=6 loops=1)
                Hash Cond: (rand.c1 = (generate_series('-10'::integer, 10)))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
                ->  Seq Scan on rand  (cost=0.00..4.33 rows=333 width=4) (never executed)
                ->  Hash  (cost=0.33..0.33 rows=21 width=4) (actual rows=21 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  ProjectSet  (cost=0.00..0.12 rows=21 width=4) (actual rows=21 loops=1)
                            ->  Result  (cost=0.00..0.01 rows=1 width=0) (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 -- replicated ⋈ universal
@@ -180,117 +167,113 @@ explain (analyze, costs off, timing off, summary off) select * from rep join con
                                        QUERY PLAN                                       
 ----------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=1 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
          ->  Hash Join (actual rows=1 loops=1)
                Hash Cond: (rep.c1 = ct.c1)
-               Extra Text: Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               Extra Text: Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
                ->  Seq Scan on rep (never executed)
                ->  Hash (actual rows=1 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Function Scan on ct (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from rep join unnest_arr on rep.c1 = unnest_arr.c1;
                                        QUERY PLAN                                        
 -----------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=3 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
          ->  Hash Join (actual rows=3 loops=1)
                Hash Cond: (rep.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-               Extra Text: Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               Extra Text: Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
                ->  Seq Scan on rep (never executed)
                ->  Hash (actual rows=7 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Result (actual rows=7 loops=1)
                            ->  ProjectSet (actual rows=7 loops=1)
                                  ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (12 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from rep join gen_series on rep.c1 = gen_series.c1;
                                        QUERY PLAN                                        
 -----------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=10 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=10 loops=1)
          ->  Hash Join (actual rows=10 loops=1)
                Hash Cond: (rep.c1 = (generate_series('-10'::integer, 10)))
-               Extra Text: Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               Extra Text: Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
                ->  Seq Scan on rep (never executed)
                ->  Hash (actual rows=21 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (11 rows)
- Optimizer: Postgres query optimizer
 
 -- partitioned ⋈ universal 
 -- We no more enforce the outer side to be a singleton
 -- when the inner side is universal. This allows the
 -- propagation of the partition selector, and enables DPE. 
 explain (analyze, costs off, timing off, summary off) select * from part join const_tvf(1) ct(c1) on part.c2 = ct.c1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=100 loops=1)
-   ->  Hash Join (actual rows=43 loops=1)
-         Hash Cond: (vector_region.c2 = ct.c1)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
-         ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
-               ->  Append (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3 (never executed)
-                     ->  Seq Scan on part_1_prt_part1 (never executed)
-                     ->  Seq Scan on part_1_prt_part2 (never executed)
-         ->  Hash (actual rows=1 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-               ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
-                     ->  Function Scan on ct (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
-(15 rows)
+   ->  Custom Scan (VectorRegion) (actual rows=43 loops=1)
+         ->  Hash Join (actual rows=43 loops=1)
+               Hash Cond: (vector_region.c2 = ct.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Append (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3 (never executed)
+                           ->  Seq Scan on part_1_prt_part1 (never executed)
+                           ->  Seq Scan on part_1_prt_part2 (never executed)
+               ->  Hash (actual rows=1 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
+                           ->  Function Scan on ct (actual rows=1 loops=1)
+(16 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from part join unnest_arr on part.c2 = unnest_arr.c1;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=399 loops=1)
-   ->  Hash Join (actual rows=150 loops=1)
-         Hash Cond: (vector_region.c2 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
-         ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
-               ->  Append (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3 (never executed)
-                     ->  Seq Scan on part_1_prt_part1 (never executed)
-                     ->  Seq Scan on part_1_prt_part2 (never executed)
-         ->  Hash (actual rows=7 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Partition Selector (selector id: $0) (actual rows=7 loops=1)
-                     ->  Result (actual rows=7 loops=1)
-                           ->  ProjectSet (actual rows=7 loops=1)
-                                 ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
-(17 rows)
+   ->  Custom Scan (VectorRegion) (actual rows=150 loops=1)
+         ->  Hash Join (actual rows=150 loops=1)
+               Hash Cond: (vector_region.c2 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Append (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3 (never executed)
+                           ->  Seq Scan on part_1_prt_part1 (never executed)
+                           ->  Seq Scan on part_1_prt_part2 (never executed)
+               ->  Hash (actual rows=7 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0) (actual rows=7 loops=1)
+                           ->  Result (actual rows=7 loops=1)
+                                 ->  ProjectSet (actual rows=7 loops=1)
+                                       ->  Result (actual rows=1 loops=1)
+(18 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from part join gen_series on part.c2 = gen_series.c1;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Hash Join (actual rows=340 loops=1)
-         Hash Cond: (vector_region.c2 = (generate_series('-10'::integer, 10)))
-         Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
-         ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
-               ->  Append (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3 (never executed)
-                     ->  Seq Scan on part_1_prt_part1 (never executed)
-                     ->  Seq Scan on part_1_prt_part2 (never executed)
-         ->  Hash (actual rows=21 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Partition Selector (selector id: $0) (actual rows=21 loops=1)
-                     ->  ProjectSet (actual rows=21 loops=1)
-                           ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
-(16 rows)
+   ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+         ->  Hash Join (actual rows=340 loops=1)
+               Hash Cond: (vector_region.c2 = (generate_series('-10'::integer, 10)))
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
+               ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
+                     ->  Append (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3 (never executed)
+                           ->  Seq Scan on part_1_prt_part1 (never executed)
+                           ->  Seq Scan on part_1_prt_part2 (never executed)
+               ->  Hash (actual rows=21 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0) (actual rows=21 loops=1)
+                           ->  ProjectSet (actual rows=21 loops=1)
+                                 ->  Result (actual rows=1 loops=1)
+(17 rows)
 
 -- distributed ⟕ universal 
 -- We get the same plans as those of the inner join, 
@@ -299,50 +282,46 @@ explain (analyze, costs off, timing off, summary off) select * from dist left jo
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
          ->  Hash Left Join (actual rows=340 loops=1)
                Hash Cond: (dist.c1 = ct.c1)
-               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=1 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Function Scan on ct (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist left join unnest_arr on dist.c1 = unnest_arr.c1;
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
          ->  Hash Left Join (actual rows=340 loops=1)
                Hash Cond: (dist.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 7 of 262144 buckets.
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 7 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=7 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Result (actual rows=7 loops=1)
                            ->  ProjectSet (actual rows=7 loops=1)
                                  ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (12 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist left join gen_series on dist.c1 = gen_series.c1;
                                             QUERY PLAN                                            
 --------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=999 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
          ->  Hash Left Join (actual rows=340 loops=1)
                Hash Cond: (dist.c1 = (generate_series('-10'::integer, 10)))
-               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 262144 buckets.
+               Extra Text: (seg2)   Hash chain length 1.0 avg, 1 max, using 21 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
                ->  Hash (actual rows=21 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (11 rows)
- Optimizer: Postgres query optimizer
 
 -- universal ⟕ distributed
 -- Since left join returns all the records from the universal
@@ -355,39 +334,36 @@ explain (analyze, costs off, timing off, summary off) select * from unnest_arr l
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=7 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=4 loops=1)
          ->  Hash Right Join (actual rows=4 loops=1)
                Hash Cond: (dist.c1 = (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer))
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 4 of 262144 buckets.
+               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 4 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
-               ->  Hash (never executed)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+               ->  Hash (actual rows=4 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=4 loops=1)
                            Hash Key: (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer)
                            ->  Result (actual rows=7 loops=1)
                                  ->  ProjectSet (actual rows=7 loops=1)
                                        ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from gen_series left join dist on dist.c1 = gen_series.c1;
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=21 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
          ->  Hash Right Join (actual rows=8 loops=1)
                Hash Cond: (dist.c1 = (generate_series('-10'::integer, 10)))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 8 of 262144 buckets.
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 8 of 524288 buckets.
                ->  Seq Scan on dist (never executed)
-               ->  Hash (never executed)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
+               ->  Hash (actual rows=8 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                      ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=8 loops=1)
                            Hash Key: (generate_series('-10'::integer, 10))
                            ->  ProjectSet (actual rows=21 loops=1)
                                  ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (13 rows)
- Optimizer: Postgres query optimizer
 
 -- universal ▷ distributed
 -- Since anti join returns all the records from the universal
@@ -398,7 +374,7 @@ explain (analyze, costs off, timing off, summary off) select * from const_tvf(1)
                                         QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
          ->  Hash Anti Join (actual rows=0 loops=1)
                Hash Cond: (($0) = vector_region.c1)
                ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=1 loops=1)
@@ -406,50 +382,47 @@ explain (analyze, costs off, timing off, summary off) select * from const_tvf(1)
                      ->  Result (actual rows=1 loops=1)
                            InitPlan 1 (returns $0)  (slice3)
                              ->  Result (actual rows=1 loops=1)
-               ->  Hash (never executed)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2060kB
-                     ->  Custom Scan (VectorRegion) (never executed)
+               ->  Hash (actual rows=340 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4108kB
+                     ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
                            ->  Seq Scan on dist (never executed)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from unnest_arr where not exists (select 1 from dist where dist.c1 = unnest_arr.c1);
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
          ->  Hash Anti Join (actual rows=3 loops=1)
                Hash Cond: ((((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer) = vector_region.c1)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 262144 buckets.
+               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 524288 buckets.
                ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=4 loops=1)
                      Hash Key: (((unnest('{-3,-2,-1,0,1,2,3}'::text[])))::integer)
                      ->  Result (actual rows=7 loops=1)
                            ->  ProjectSet (actual rows=7 loops=1)
                                  ->  Result (actual rows=1 loops=1)
-               ->  Hash (never executed)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2060kB
-                     ->  Custom Scan (VectorRegion) (never executed)
+               ->  Hash (actual rows=340 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4108kB
+                     ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
                            ->  Seq Scan on dist (never executed)
- Optimizer: Postgres query optimizer
 (15 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from gen_series where not exists (select 1 from dist where dist.c1 = gen_series.c1);
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=11 loops=1)
-   ->  Custom Scan (VectorRegion) (never executed)
+   ->  Custom Scan (VectorRegion) (actual rows=6 loops=1)
          ->  Hash Anti Join (actual rows=6 loops=1)
                Hash Cond: ((generate_series('-10'::integer, 10)) = vector_region.c1)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 262144 buckets.
+               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 322 of 524288 buckets.
                ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=8 loops=1)
                      Hash Key: (generate_series('-10'::integer, 10))
                      ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
-               ->  Hash (never executed)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2060kB
-                     ->  Custom Scan (VectorRegion) (never executed)
+               ->  Hash (actual rows=340 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4108kB
+                     ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
                            ->  Seq Scan on dist (never executed)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 -- Testing inner nested loop join
@@ -466,7 +439,6 @@ explain (analyze, costs off, timing off, summary off) select * from dist join co
          ->  Function Scan on ct (actual rows=1 loops=1)
          ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
                ->  Seq Scan on dist (never executed)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join unnest_arr on dist.c1 < unnest_arr.c1;
@@ -482,7 +454,6 @@ explain (analyze, costs off, timing off, summary off) select * from dist join un
                      ->  Result (actual rows=7 loops=1)
                            ->  ProjectSet (actual rows=7 loops=1)
                                  ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 explain (analyze, costs off, timing off, summary off) select * from dist join gen_series on dist.c1 < gen_series.c1;
@@ -497,7 +468,5 @@ explain (analyze, costs off, timing off, summary off) select * from dist join ge
                ->  Materialize (actual rows=21 loops=340)
                      ->  ProjectSet (actual rows=21 loops=1)
                            ->  Result (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
- Optimizer: Postgres query optimizer

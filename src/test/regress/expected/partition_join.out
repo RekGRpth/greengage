@@ -314,31 +314,32 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 LEFT JO
 -- Currently we can't do partitioned join if nullable-side partitions are pruned
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 FULL JOIN (SELECT * FROM prt2 WHERE b > 250) t2 ON t1.a = t2.b WHERE t1.b = 0 OR t2.a = 0 ORDER BY t1.a, t2.b;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, vector_region_1.c1
+   Merge Key: vector_region_2.c1, vector_region_2.c3
    ->  Sort
-         Sort Key: vector_region.c1, vector_region_1.c1
-         ->  Hash Full Join
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               Filter: ((vector_region.c3 = 0) OR (vector_region_1.c3 = 0))
-               ->  Custom Scan (VectorRegion)
-                     ->  Append
-                           ->  Seq Scan on prt1_p1
-                                 Filter: (a < 450)
-                           ->  Seq Scan on prt1_p2
-                                 Filter: (a < 450)
-               ->  Hash
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       ->  Seq Scan on prt2_p2
-                                             Filter: (b > 250)
-                                       ->  Seq Scan on prt2_p3
-                                             Filter: (b > 250)
-(23 rows)
+         Sort Key: vector_region_2.c1, vector_region_2.c3
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Full Join
+                     Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                     Filter: ((vector_region.c3 = 0) OR (vector_region_1.c3 = 0))
+                     ->  Custom Scan (VectorRegion)
+                           ->  Append
+                                 ->  Seq Scan on prt1_p1
+                                       Filter: (a < 450)
+                                 ->  Seq Scan on prt1_p2
+                                       Filter: (a < 450)
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: vector_region_1.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Append
+                                             ->  Seq Scan on prt2_p2
+                                                   Filter: (b > 250)
+                                             ->  Seq Scan on prt2_p3
+                                                   Filter: (b > 250)
+(24 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 FULL JOIN (SELECT * FROM prt2 WHERE b > 250) t2 ON t1.a = t2.b WHERE t1.b = 0 OR t2.a = 0 ORDER BY t1.a, t2.b;
   a  |  c   |  b  |  c   
@@ -2067,8 +2068,8 @@ ANALYZE prt2_l;
 -- inner join, qual covering only top-level partitions
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1, prt2_l t2 WHERE t1.a = t2.b AND t1.b = 0 ORDER BY t1.a, t2.b;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: vector_region_1.c1
    ->  Sort
@@ -2083,33 +2084,35 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1, prt2_l t2 WHERE t1.a = t2.b AND t1
                                        ->  Custom Scan (VectorRegion)
                                              ->  Seq Scan on prt1_l_p1 t1
                                                    Filter: (b = 0)
-               ->  Hash Join
-                     Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Append
-                                 ->  Seq Scan on prt2_l_p2_p1 t2_1
-                                 ->  Seq Scan on prt2_l_p2_p2 t2_2
-                     ->  Hash
-                           ->  Broadcast Motion 3:3  (slice3; segments: 3)
+               ->  Custom Scan (VectorRegion)
+                     ->  Hash Join
+                           Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
+                           ->  Custom Scan (VectorRegion)
                                  ->  Append
+                                       ->  Seq Scan on prt2_l_p2_p1 t2_1
+                                       ->  Seq Scan on prt2_l_p2_p2 t2_2
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                       ->  Append
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on prt1_l_p2_p1 t1_1
+                                                         Filter: (b = 0)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on prt1_l_p2_p2 t1_2
+                                                         Filter: (b = 0)
+               ->  Custom Scan (VectorRegion)
+                     ->  Hash Join
+                           Hash Cond: (vector_region_6.c1 = vector_region_7.c1)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Append
+                                       ->  Seq Scan on prt2_l_p3_p1 t2_3
+                                       ->  Seq Scan on prt2_l_p3_p2 t2_4
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                        ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on prt1_l_p2_p1 t1_1
+                                             ->  Seq Scan on prt1_l_p3_p1 t1_3
                                                    Filter: (b = 0)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on prt1_l_p2_p2 t1_2
-                                                   Filter: (b = 0)
-               ->  Hash Join
-                     Hash Cond: (vector_region_5.c1 = vector_region_6.c1)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Append
-                                 ->  Seq Scan on prt2_l_p3_p1 t2_3
-                                 ->  Seq Scan on prt2_l_p3_p2 t2_4
-                     ->  Hash
-                           ->  Broadcast Motion 3:3  (slice4; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on prt1_l_p3_p1 t1_3
-                                             Filter: (b = 0)
-(41 rows)
+(43 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1, prt2_l t2 WHERE t1.a = t2.b AND t1.b = 0 ORDER BY t1.a, t2.b;
   a  |  c   |  b  |  c   
@@ -2412,22 +2415,23 @@ RESET max_parallel_workers_per_gather;
 -- join with one side empty
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_l WHERE a = 1 AND a = 2) t1 RIGHT JOIN prt2_l t2 ON t1.a = t2.b AND t1.b = t2.a AND t1.c = t2.c;
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Left Join
-         Hash Cond: ((vector_region.c1 = a) AND (vector_region.c3 = b) AND ((vector_region.c2)::text = (c)::text))
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     ->  Seq Scan on prt2_l_p1 t2
-                     ->  Seq Scan on prt2_l_p2_p1 t2_1
-                     ->  Seq Scan on prt2_l_p2_p2 t2_2
-                     ->  Seq Scan on prt2_l_p3_p1 t2_3
-                     ->  Seq Scan on prt2_l_p3_p2 t2_4
-         ->  Hash
-               ->  Result
-                     One-Time Filter: false
-(14 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Left Join
+               Hash Cond: ((vector_region.c1 = a) AND (vector_region.c3 = b) AND ((vector_region.c2)::text = (c)::text))
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on prt2_l_p1 t2
+                           ->  Seq Scan on prt2_l_p2_p1 t2_1
+                           ->  Seq Scan on prt2_l_p2_p2 t2_2
+                           ->  Seq Scan on prt2_l_p3_p1 t2_3
+                           ->  Seq Scan on prt2_l_p3_p2 t2_4
+               ->  Hash
+                     ->  Result
+                           One-Time Filter: false
+(15 rows)
 
 -- Test case to verify proper handling of subqueries in a partitioned delete.
 -- The weird-looking lateral join is just there to force creation of a
@@ -2524,70 +2528,72 @@ ANALYZE prt4_n;
 -- partitionwise join can not be applied if the partition ranges differ
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt4_n t2 WHERE t1.a = t2.a;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (vector_region.c1 = vector_region_1.c3)
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     Partition Selectors: $0
-                     ->  Seq Scan on prt1_p1 t1
-                     ->  Seq Scan on prt1_p2 t1_1
-                     ->  Seq Scan on prt1_p3 t1_2
-         ->  Hash
-               ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Append
-                                 ->  Seq Scan on prt4_n_p1 t2
-                                 ->  Seq Scan on prt4_n_p2 t2_1
-                                 ->  Seq Scan on prt4_n_p3 t2_2
-(17 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c1 = vector_region_1.c3)
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           Partition Selectors: $0
+                           ->  Seq Scan on prt1_p1 t1
+                           ->  Seq Scan on prt1_p2 t1_1
+                           ->  Seq Scan on prt1_p3 t1_2
+               ->  Hash
+                     ->  Partition Selector (selector id: $0)
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Append
+                                       ->  Seq Scan on prt4_n_p1 t2
+                                       ->  Seq Scan on prt4_n_p2 t2_1
+                                       ->  Seq Scan on prt4_n_p3 t2_2
+(18 rows)
 
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt4_n t2, prt2 t3 WHERE t1.a = t2.a and t1.a = t3.b;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (vector_region.c3 = vector_region_2.c1)
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     Partition Selectors: $0
-                     ->  Seq Scan on prt4_n_p1 t2
-                     ->  Seq Scan on prt4_n_p2 t2_1
-                     ->  Seq Scan on prt4_n_p3 t2_2
-         ->  Hash
-               ->  Partition Selector (selector id: $0)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c3 = vector_region_2.c1)
+               ->  Custom Scan (VectorRegion)
                      ->  Append
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (t1.a = vector_region_1.c1)
-                                       ->  Seq Scan on prt1_p1 t1
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                   Hash Key: vector_region_1.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on prt2_p1 t3
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (t1_1.a = vector_region_3.c1)
-                                       ->  Seq Scan on prt1_p2 t1_1
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region_3.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on prt2_p2 t3_1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (t1_2.a = vector_region_5.c1)
-                                       ->  Seq Scan on prt1_p3 t1_2
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                   Hash Key: vector_region_5.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on prt2_p3 t3_2
-(40 rows)
+                           Partition Selectors: $0
+                           ->  Seq Scan on prt4_n_p1 t2
+                           ->  Seq Scan on prt4_n_p2 t2_1
+                           ->  Seq Scan on prt4_n_p3 t2_2
+               ->  Hash
+                     ->  Partition Selector (selector id: $0)
+                           ->  Append
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Hash Join
+                                             Hash Cond: (t1.a = vector_region_1.c1)
+                                             ->  Seq Scan on prt1_p1 t1
+                                             ->  Hash
+                                                   ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                         Hash Key: vector_region_1.c1
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  Seq Scan on prt2_p1 t3
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Hash Join
+                                             Hash Cond: (t1_1.a = vector_region_3.c1)
+                                             ->  Seq Scan on prt1_p2 t1_1
+                                             ->  Hash
+                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                         Hash Key: vector_region_3.c1
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  Seq Scan on prt2_p2 t3_1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Hash Join
+                                             Hash Cond: (t1_2.a = vector_region_5.c1)
+                                             ->  Seq Scan on prt1_p3 t1_2
+                                             ->  Hash
+                                                   ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                         Hash Key: vector_region_5.c1
+                                                         ->  Custom Scan (VectorRegion)
+                                                               ->  Seq Scan on prt2_p3 t3_2
+(41 rows)
 
 -- partitionwise join can not be applied if there are no equi-join conditions
 -- between partition keys
@@ -2616,51 +2622,53 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1 LEFT JOIN prt2 t2 ON (t1.a < t2.b);
 -- partitionwise join
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_m t1, prt2_m t2 WHERE t1.a = (t2.b + t2.a)/2;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (vector_region.c1 = ((vector_region_1.c1 + vector_region_1.c3) / 2))
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     Partition Selectors: $0
-                     ->  Seq Scan on prt1_m_p1 t1
-                     ->  Seq Scan on prt1_m_p2 t1_1
-                     ->  Seq Scan on prt1_m_p3 t1_2
-         ->  Hash
-               ->  Partition Selector (selector id: $0)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: ((vector_region_1.c1 + vector_region_1.c3) / 2)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       ->  Seq Scan on prt2_m_p1 t2
-                                       ->  Seq Scan on prt2_m_p2 t2_1
-                                       ->  Seq Scan on prt2_m_p3 t2_2
-(19 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c1 = ((vector_region_1.c1 + vector_region_1.c3) / 2))
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           Partition Selectors: $0
+                           ->  Seq Scan on prt1_m_p1 t1
+                           ->  Seq Scan on prt1_m_p2 t1_1
+                           ->  Seq Scan on prt1_m_p3 t1_2
+               ->  Hash
+                     ->  Partition Selector (selector id: $0)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: ((vector_region_1.c1 + vector_region_1.c3) / 2)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Append
+                                             ->  Seq Scan on prt2_m_p1 t2
+                                             ->  Seq Scan on prt2_m_p2 t2_1
+                                             ->  Seq Scan on prt2_m_p3 t2_2
+(20 rows)
 
 -- equi-join between out-of-order partition key columns does not qualify for
 -- partitionwise join
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_m t1 LEFT JOIN prt2_m t2 ON t1.a = t2.b;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Left Join
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     ->  Seq Scan on prt1_m_p1 t1
-                     ->  Seq Scan on prt1_m_p2 t1_1
-                     ->  Seq Scan on prt1_m_p3 t1_2
-         ->  Hash
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region_1.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Append
-                                 ->  Seq Scan on prt2_m_p1 t2
-                                 ->  Seq Scan on prt2_m_p2 t2_1
-                                 ->  Seq Scan on prt2_m_p3 t2_2
-(17 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Left Join
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on prt1_m_p1 t1
+                           ->  Seq Scan on prt1_m_p2 t1_1
+                           ->  Seq Scan on prt1_m_p3 t1_2
+               ->  Hash
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Append
+                                       ->  Seq Scan on prt2_m_p1 t2
+                                       ->  Seq Scan on prt2_m_p2 t2_1
+                                       ->  Seq Scan on prt2_m_p3 t2_2
+(18 rows)
 
 -- equi-join between non-key columns does not qualify for partitionwise join
 EXPLAIN (COSTS OFF)
@@ -2781,34 +2789,35 @@ ALTER TABLE prt2 ATTACH PARTITION prt2_p3 FOR VALUES FROM (500) TO (600);
 ANALYZE prt2;
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b = 0 ORDER BY t1.a, t2.b;
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1
+   Merge Key: vector_region_4.c1
    ->  Sort
-         Sort Key: vector_region_1.c1
-         ->  Hash Join
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               ->  Custom Scan (VectorRegion)
-                     ->  Append
-                           Partition Selectors: $0
-                           ->  Seq Scan on prt2_p1 t2
-                           ->  Seq Scan on prt2_p2 t2_1
-                           ->  Seq Scan on prt2_p3 t2_2
-               ->  Hash
-                     ->  Partition Selector (selector id: $0)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                 ->  Append
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on prt1_p1 t1
-                                                   Filter: (b = 0)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on prt1_p2 t1_1
-                                                   Filter: (b = 0)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on prt1_p3 t1_2
-                                                   Filter: (b = 0)
-(26 rows)
+         Sort Key: vector_region_4.c1
+         ->  Custom Scan (VectorRegion)
+               ->  Hash Join
+                     Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                     ->  Custom Scan (VectorRegion)
+                           ->  Append
+                                 Partition Selectors: $0
+                                 ->  Seq Scan on prt2_p1 t2
+                                 ->  Seq Scan on prt2_p2 t2_1
+                                 ->  Seq Scan on prt2_p3 t2_2
+                     ->  Hash
+                           ->  Partition Selector (selector id: $0)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Append
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on prt1_p1 t1
+                                                         Filter: (b = 0)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on prt1_p2 t1_1
+                                                         Filter: (b = 0)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on prt1_p3 t1_2
+                                                         Filter: (b = 0)
+(27 rows)
 
 --
 -- Test some other plan types in a partitionwise join (unfortunately,

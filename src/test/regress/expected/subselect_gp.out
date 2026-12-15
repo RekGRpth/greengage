@@ -12,13 +12,11 @@ set optimizer_nestloop_factor = 1.0;
 -- Base tables for CSQ tests
 --
 drop table if exists csq_t1_base;
-NOTICE:  table "csq_t1_base" does not exist, skipping
 create table csq_t1_base(x int, y int) distributed by (x);
 insert into csq_t1_base values(1,2);
 insert into csq_t1_base values(2,1);
 insert into csq_t1_base values(4,2);
 drop table if exists csq_t2_base;
-NOTICE:  table "csq_t2_base" does not exist, skipping
 create table csq_t2_base(x int, y int) distributed by (x);
 insert into csq_t2_base values(3,2);
 insert into csq_t2_base values(3,2);
@@ -29,9 +27,7 @@ insert into csq_t2_base values(3,1);
 -- Correlated subqueries
 --
 drop table if exists csq_t1;
-NOTICE:  table "csq_t1" does not exist, skipping
 drop table if exists csq_t2;
-NOTICE:  table "csq_t2" does not exist, skipping
 create table csq_t1(x int, y int) distributed by (x);
 create table csq_t2(x int, y int) distributed by (x);
 insert into csq_t1 select * from csq_t1_base;
@@ -145,7 +141,6 @@ explain select * from csq_t1 where csq_t1.x >ALL (select csq_t2.x from csq_t2 wh
                                                            ->  Seq Scan on csq_t2_1_prt_2 csq_t2_1_prt_2_3  (cost=0.00..321.00 rows=28700 width=8)
                                                            ->  Seq Scan on csq_t2_1_prt_3 csq_t2_1_prt_3_3  (cost=0.00..321.00 rows=28700 width=8)
                                                            ->  Seq Scan on csq_t2_1_prt_4 csq_t2_1_prt_4_3  (cost=0.00..321.00 rows=28700 width=8)
- Optimizer: Postgres query optimizer
 (59 rows)
 
 select * from csq_t1 where csq_t1.x >ALL (select csq_t2.x from csq_t2 where csq_t2.y=csq_t1.y) order by 1; -- expected (4,2)
@@ -162,7 +157,6 @@ drop table if exists csq_t2_base;
 -- Multi-row subqueries
 --
 drop table if exists mrs_t1;
-NOTICE:  table "mrs_t1" does not exist, skipping
 create table mrs_t1(x int) distributed by (x);
 insert into mrs_t1 select generate_series(1,20);
 analyze mrs_t1;
@@ -179,7 +173,6 @@ explain select * from mrs_t1 where exists (select x from mrs_t1 where x < -1);
          One-Time Filter: $0
          ->  Custom Scan (VectorRegion)  (cost=0.00..1.07 rows=7 width=4)
                ->  Seq Scan on mrs_t1  (cost=0.00..1.07 rows=7 width=4)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 select * from mrs_t1 where exists (select x from mrs_t1 where x < -1) order by 1;
@@ -200,7 +193,6 @@ explain select * from mrs_t1 where exists (select x from mrs_t1 where x = 1);
          One-Time Filter: $0
          ->  Custom Scan (VectorRegion)  (cost=0.00..1.07 rows=7 width=4)
                ->  Seq Scan on mrs_t1  (cost=0.00..1.07 rows=7 width=4)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 select * from mrs_t1 where exists (select x from mrs_t1 where x = 1) order by 1;
@@ -238,7 +230,6 @@ explain select * from mrs_t1 where x in (select x-95 from mrs_t1) or x < 5;
            ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.08 rows=7 width=4)
                  ->  Custom Scan (VectorRegion)  (cost=0.00..1.08 rows=7 width=4)
                        ->  Seq Scan on mrs_t1 mrs_t1_1  (cost=0.00..1.08 rows=7 width=4)
- Optimizer: Postgres query optimizer
 (8 rows)
 
 select * from mrs_t1 where x in (select x-95 from mrs_t1) or x < 5 order by 1;
@@ -255,15 +246,9 @@ drop table if exists mrs_t1;
 -- Multi-row subquery from MSTR
 --
 drop table if exists mrs_u1;
-NOTICE:  table "mrs_u1" does not exist, skipping
 drop table if exists mrs_u2;
-NOTICE:  table "mrs_u2" does not exist, skipping
 create TABLE mrs_u1 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create TABLE mrs_u2 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into mrs_u1 values (1,2),(11,22);
 insert into mrs_u2 values (1,2),(11,22),(33,44);
 select * from mrs_u1 join mrs_u2 on mrs_u1.a=mrs_u2.a where mrs_u1.a in (1,11) or mrs_u2.a in (select a from mrs_u1 where a=1) order by 1;
@@ -279,9 +264,7 @@ drop table if exists mrs_u2;
 -- MPP-13758
 --
 drop table if exists csq_m1;
-NOTICE:  table "csq_m1" does not exist, skipping
 create table csq_m1();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 set allow_system_table_mods=true;
 delete from gp_distribution_policy where localoid='csq_m1'::regclass;
 reset allow_system_table_mods;
@@ -289,7 +272,6 @@ alter table csq_m1 add column x int;
 insert into csq_m1 values(1);
 analyze csq_m1;
 drop table if exists csq_d1;
-NOTICE:  table "csq_d1" does not exist, skipping
 create table csq_d1(x int) distributed by (x);
 insert into csq_d1 select * from csq_m1;
 analyze csq_d1;
@@ -299,7 +281,6 @@ explain select array(select x from csq_m1); -- no initplan
  Result  (cost=1.01..1.02 rows=1 width=32)
    InitPlan 1 (returns $0)
      ->  Seq Scan on csq_m1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select array(select x from csq_m1); -- {1}
@@ -316,7 +297,6 @@ explain select array(select x from csq_d1); -- initplan
      ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
            ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                  ->  Seq Scan on csq_d1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer status: Postgres query optimizer
 (6 rows)
 
 select array(select x from csq_d1); -- {1}
@@ -329,10 +309,8 @@ select array(select x from csq_d1); -- {1}
 -- CSQs involving coordinator-only and distributed tables
 --
 drop table if exists t3cozlib;
-NOTICE:  table "t3cozlib" does not exist, skipping
 create table t3cozlib (c1 int , c2 varchar) with (appendonly=true, compresstype=zlib, orientation=column) distributed by (c1);
 drop table if exists pg_attribute_storage;
-NOTICE:  table "pg_attribute_storage" does not exist, skipping
 create table pg_attribute_storage (attrelid int, attnum int, attoptions text[]) distributed by (attrelid);
 insert into pg_attribute_storage values ('t3cozlib'::regclass, 1, E'{\'something\'}');
 insert into pg_attribute_storage values ('t3cozlib'::regclass, 2, E'{\'something2\'}');
@@ -365,7 +343,6 @@ ORDER BY a.attnum
 --
 drop table if exists csq_m1;
 create table csq_m1();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 set allow_system_table_mods=true;
 delete from gp_distribution_policy where localoid='csq_m1'::regclass;
 reset allow_system_table_mods;
@@ -388,9 +365,9 @@ select * from csq_m1;
 select * from csq_d1;
  x 
 ---
+ 1
  2
  4
- 1
 (3 rows)
 
 --
@@ -405,7 +382,6 @@ explain select * from csq_m1 where x not in (select x from csq_d1) or x < -100; 
      ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.05 rows=3 width=4)
            ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                  ->  Seq Scan on csq_d1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 select * from csq_m1 where x not in (select x from csq_d1) or x < -100; -- (3)
@@ -426,7 +402,6 @@ explain select * from csq_d1 where x not in (select x from csq_m1) or x < -100; 
          SubPlan 1
            ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..1.03 rows=3 width=4)
                  ->  Seq Scan on csq_m1  (cost=0.00..1.03 rows=3 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 select * from csq_d1 where x not in (select x from csq_m1) or x < -100; -- (4)
@@ -441,7 +416,6 @@ drop table csq_m1;
 -- MPP-14441 Don't lose track of initplans
 --
 drop table if exists csq_t1;
-NOTICE:  table "csq_t1" does not exist, skipping
 CREATE TABLE csq_t1 (a int, b int, c int, d int, e text) DISTRIBUTED BY (a);
 INSERT INTO csq_t1 SELECT i, i/3, i%2, 100-i, 'text'||i  FROM generate_series(1,100) i;
 select count(*) from csq_t1 t1 where a > (SELECT x.b FROM ( select avg(a)::int as b,'haha'::text from csq_t1 t2 where t2.a=t1.d) x ) ;
@@ -461,7 +435,6 @@ select count(*) from csq_t1 t1 where a > ( select avg(a)::int from csq_t1 t2 whe
 --
 CREATE OR REPLACE FUNCTION csq_f(a int) RETURNS int AS $$ select $1 $$ LANGUAGE SQL CONTAINS SQL;
 DROP TABLE IF EXISTS csq_r;
-NOTICE:  table "csq_r" does not exist, skipping
 CREATE TABLE csq_r(a int) distributed by (a);
 INSERT INTO csq_r VALUES (1);
 -- subqueries shouldn't be pulled into a join if the from clause has a function call
@@ -476,7 +449,6 @@ explain SELECT * FROM csq_r WHERE a IN (SELECT * FROM csq_f(csq_r.a));
                Filter: (SubPlan 1)
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE a IN (SELECT * FROM csq_f(csq_r.a));
@@ -495,7 +467,6 @@ explain SELECT * FROM csq_r WHERE a not IN (SELECT * FROM csq_f(csq_r.a));
                Filter: (SubPlan 1)
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE a not IN (SELECT * FROM csq_f(csq_r.a));
@@ -513,7 +484,6 @@ explain SELECT * FROM csq_r WHERE exists (SELECT * FROM csq_f(csq_r.a));
                Filter: (SubPlan 1)
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=0)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE exists (SELECT * FROM csq_f(csq_r.a));
@@ -532,7 +502,6 @@ explain SELECT * FROM csq_r WHERE not exists (SELECT * FROM csq_f(csq_r.a));
                Filter: (NOT (SubPlan 1))
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=0)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE not exists (SELECT * FROM csq_f(csq_r.a));
@@ -551,7 +520,6 @@ explain SELECT * FROM csq_r WHERE a > (SELECT csq_f FROM csq_f(csq_r.a) limit 1)
                SubPlan 1
                  ->  Limit  (cost=0.00..0.01 rows=1 width=4)
                        ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (8 rows)
 
 SELECT * FROM csq_r WHERE a > (SELECT csq_f FROM csq_f(csq_r.a) limit 1);
@@ -569,7 +537,6 @@ explain SELECT * FROM csq_r WHERE a < ANY (SELECT csq_f FROM csq_f(csq_r.a));
                Filter: (SubPlan 1)
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE a < ANY (SELECT csq_f FROM csq_f(csq_r.a));
@@ -587,7 +554,6 @@ explain SELECT * FROM csq_r WHERE a <= ALL (SELECT csq_f FROM csq_f(csq_r.a));
                Filter: (SubPlan 1)
                SubPlan 1
                  ->  Function Scan on csq_f  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (7 rows)
 
 SELECT * FROM csq_r WHERE a <= ALL (SELECT csq_f FROM csq_f(csq_r.a));
@@ -610,7 +576,6 @@ explain SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
                        ->  Materialize  (cost=0.00..2120.50 rows=96300 width=0)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=0)
                                    ->  Seq Scan on csq_r csq_r_1  (cost=0.00..355.00 rows=32100 width=0)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
@@ -626,7 +591,6 @@ SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
 -- Test data
 --
 drop table if exists csq_pullup;
-NOTICE:  table "csq_pullup" does not exist, skipping
 create table csq_pullup(t text, n numeric, i int, v varchar(10)) distributed by (t);
 insert into csq_pullup values ('abc',1, 2, 'xyz');
 analyze csq_pullup;
@@ -653,15 +617,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                        Group Key: t1.t
                                        Filter: (1 = count(*))
                                        ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (13 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t);
   t  | n | i |  v  
 -----+---+---+-----
+ def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
- def | 3 | 1 | abc
 (3 rows)
 
 --
@@ -690,9 +653,9 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.v);
   t  | n | i |  v  
 -----+---+---+-----
+ def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
- def | 3 | 1 | abc
 (3 rows)
 
 --
@@ -722,9 +685,9 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n=t1.n);
   t  | n | i |  v  
 -----+---+---+-----
- def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
+ def | 3 | 1 | abc
 (3 rows)
 
 --
@@ -751,15 +714,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                              Hash Key: vector_region_1.c1
                                              ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=32)
                                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=32)
- Optimizer: Postgres query optimizer
 (19 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + 1=t1.n + 1);
   t  | n | i |  v  
 -----+---+---+-----
- abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
  def | 3 | 1 | abc
+ abc | 1 | 2 | xyz
 (3 rows)
 
 --
@@ -786,7 +748,6 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                              Hash Key: vector_region_1.c1
                                              ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=32)
                                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=32)
- Optimizer: Postgres query optimizer
 (19 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + 1=t1.i + 1);
@@ -817,7 +778,6 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
                                                ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                                                      ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t LIMIT 1);
@@ -845,15 +805,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
                                          ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                                                ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t HAVING count(*) < 10);
   t  | n | i |  v  
 -----+---+---+-----
- def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
+ def | 3 | 1 | abc
 (3 rows)
 
 -- subquery contains quals of form 'function(outervar, innervar1) = innvervar2'
@@ -872,7 +831,6 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=9)
                                          ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=9)
                                                ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=9)
- Optimizer: Postgres query optimizer
 (13 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + t1.n =t1.i);
@@ -898,7 +856,6 @@ explain select * from csq_pullup t0 where not exists (select 1 from csq_pullup t
                      ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                            ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=4)
                                  Filter: (i = 1)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where t0.t=t1.t and t1.i = 1);
@@ -923,7 +880,6 @@ explain select * from csq_pullup t0 where not exists (select 1 from csq_pullup t
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
                            ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                                  ->  Seq Scan on csq_pullup t1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer status: Postgres query optimizer
 (10 rows)
 
 select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where t0.i=t1.i + 1);
@@ -936,9 +892,7 @@ select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where 
 -- wrong results bug MPP-16477
 --
 drop table if exists subselect_t1;
-NOTICE:  table "subselect_t1" does not exist, skipping
 drop table if exists subselect_t2;
-NOTICE:  table "subselect_t2" does not exist, skipping
 create table subselect_t1(x int) distributed by (x);
 insert into subselect_t1 values(1),(2);
 create table subselect_t2(y int) distributed by (y);
@@ -956,7 +910,6 @@ explain select * from subselect_t1 where x in (select y from subselect_t2);
                ->  Hash  (cost=1.01..1.01 rows=1 width=4)
                      ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                            ->  Seq Scan on subselect_t2  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from subselect_t1 where x in (select y from subselect_t2);
@@ -966,9 +919,6 @@ select * from subselect_t1 where x in (select y from subselect_t2);
  1
 (2 rows)
 
--- start_ignore
--- Known_opt_diff: MPP-21351
--- end_ignore
 explain select * from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
                                                   QUERY PLAN                                                   
 ---------------------------------------------------------------------------------------------------------------
@@ -982,14 +932,13 @@ explain select * from subselect_t1 where x in (select y from subselect_t2 union 
                            ->  Append  (cost=0.00..2.03 rows=2 width=4)
                                  ->  Seq Scan on subselect_t2  (cost=0.00..1.01 rows=1 width=4)
                                  ->  Seq Scan on subselect_t2 subselect_t2_1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (11 rows)
 
 select * from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
  x 
 ---
- 2
  1
+ 2
 (2 rows)
 
 explain select count(*) from subselect_t1 where x in (select y from subselect_t2);
@@ -1004,7 +953,6 @@ explain select count(*) from subselect_t1 where x in (select y from subselect_t2
                      ->  Hash  (cost=1.01..1.01 rows=1 width=4)
                            ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
                                  ->  Seq Scan on subselect_t2  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 select count(*) from subselect_t1 where x in (select y from subselect_t2);
@@ -1013,9 +961,6 @@ select count(*) from subselect_t1 where x in (select y from subselect_t2);
      2
 (1 row)
 
--- start_ignore
--- Known_opt_diff: MPP-21351
--- end_ignore
 explain select count(*) from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
                                                      QUERY PLAN                                                      
 ---------------------------------------------------------------------------------------------------------------------
@@ -1030,7 +975,6 @@ explain select count(*) from subselect_t1 where x in (select y from subselect_t2
                                  ->  Append  (cost=0.00..2.03 rows=2 width=4)
                                        ->  Seq Scan on subselect_t2  (cost=0.00..1.01 rows=1 width=4)
                                        ->  Seq Scan on subselect_t2 subselect_t2_1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (12 rows)
 
 select count(*) from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
@@ -1056,17 +1000,9 @@ drop table if exists t2;
 drop table if exists t3; 
 drop table if exists t4; 
 CREATE TABLE t1 AS (SELECT generate_series(1, 5000) AS i, generate_series(5001, 10000) AS j);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t2 AS (SELECT * FROM t1 WHERE gp_segment_id = 0);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t3 AS (SELECT * FROM t1 WHERE gp_segment_id = 1);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t4 (i1 int, i2 int); 
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 set gp_interconnect_queue_depth=1;
 -- This query was deadlocking on a 2P system
 INSERT INTO t4 
@@ -1089,15 +1025,9 @@ drop table if exists t4;
 -- Initplans with no corresponding params should be removed MPP-20600
 --
 drop table if exists t1;
-NOTICE:  table "t1" does not exist, skipping
 drop table if exists t2;
-NOTICE:  table "t2" does not exist, skipping
 create table t1(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2(b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
  a 
 ---
@@ -1108,7 +1038,6 @@ explain select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
 ------------------------------------------------
  Result  (cost=1639.00..1639.00 rows=0 width=0)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 explain select * from t1 where a=1 and a=2 and a > (select t2.b from t2)
@@ -1118,7 +1047,6 @@ select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
 ------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=0)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from t1 where a=1 and a=2 and a > (select t2.b from t2)
@@ -1135,7 +1063,6 @@ where t1.a = foo.a;
 ------------------------------------------------
  Result  (cost=1639.00..1639.00 rows=0 width=8)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from t1,
@@ -1165,7 +1092,6 @@ explain select 1 from t1 where a in (select b from t2 where a = 1 limit 1);
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
                                          ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
                                                ->  Seq Scan on t2  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
 (13 rows)
 
 explain select 1 from t1 where a in (select b from t2 where a = 1 offset 1);
@@ -1183,7 +1109,6 @@ explain select 1 from t1 where a in (select b from t2 where a = 1 offset 1);
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
                                          ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
                                                ->  Seq Scan on t2  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
 (13 rows)
 
 select 1 from t1 where a in (select b from t2 where a = 1 limit 1);
@@ -1206,8 +1131,6 @@ drop table if exists t2;
 -- present.
 --
 CREATE TABLE initplan_x (i int4, t text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_x values
  (1, 'foobar1'),
  (2, 'foobar2'),
@@ -1215,8 +1138,6 @@ insert into initplan_x values
  (4, 'foobar4'),
  (5, 'foobar5');
 CREATE TABLE initplan_y (content int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'content' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_y values (5);
 select i, t from initplan_x
 except
@@ -1233,8 +1154,6 @@ drop table if exists initplan_y;
 -- Test Initplans that return multiple params.
 --
 create table initplan_test(i int, j int, m int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_test values (1,1,1);
 select * from initplan_test where row(j, m) = (select j, m from initplan_test where i = 1);
  i | j | m 
@@ -1273,7 +1192,6 @@ from
                        ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
                              ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
                                    ->  Seq Scan on t1_mpp_24563 t1  (cost=0.00..321.00 rows=28700 width=4)
- Optimizer status: Postgres query optimizer
 (18 rows)
 
 drop table t1_mpp_24563;
@@ -1320,7 +1238,6 @@ explain SELECT  cc, sum(nn) over() FROM v1_mpp_20470;
                                    ->  Append  (cost=0.00..535.00 rows=31133 width=32)
                                          ->  Seq Scan on t_mpp_20470_ptr1 a  (cost=0.00..189.67 rows=15567 width=32)
                                          ->  Seq Scan on t_mpp_20470_ptr2 a_1  (cost=0.00..189.67 rows=15567 width=32)
- Optimizer: Postgres query optimizer
 (17 rows)
 
 drop view v1_mpp_20470;
@@ -1412,8 +1329,6 @@ drop table bar;
 -- Multiple SUBPLAN nodes referring to the same plan_id
 --
 CREATE TABLE bar_s (c integer, d character varying(10));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO bar_s VALUES (9,9);
 ANALYZE bar_s;
 SELECT * FROM bar_s T1 WHERE c = (SELECT max(c) FROM bar_s T2 WHERE T2.d = T1.d GROUP BY c) AND c < 10;
@@ -1425,8 +1340,6 @@ SELECT * FROM bar_s T1 WHERE c = (SELECT max(c) FROM bar_s T2 WHERE T2.d = T1.d 
 CREATE TABLE foo_s (a integer, b integer)  PARTITION BY RANGE(b)
     (PARTITION sub_one START (1) END (10),
      PARTITION sub_two START (11) END (22));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO foo_s VALUES (9,9);
 INSERT INTO foo_s VALUES (2,9);
 SELECT bar_s.c from bar_s, foo_s WHERE foo_s.a=2 AND foo_s.b = (SELECT max(b) FROM foo_s WHERE bar_s.c = 9);
@@ -1436,8 +1349,6 @@ SELECT bar_s.c from bar_s, foo_s WHERE foo_s.a=2 AND foo_s.b = (SELECT max(b) FR
 (1 row)
 
 CREATE TABLE baz_s (i int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO baz_s VALUES (9);
 ANALYZE baz_s;
 -- In this query, the planner avoids using SubPlan 1 in the qual in the join,
@@ -1453,32 +1364,32 @@ SELECT bar_s.c FROM bar_s, foo_s WHERE foo_s.b = (SELECT max(i) FROM baz_s WHERE
 -- Same as above, but with another subquery, so it must use a SubPlan. There
 -- are two references to the same SubPlan in the plan, on different slices.
 explain SELECT bar_s.c FROM bar_s, foo_s WHERE foo_s.b = (SELECT max(i) FROM baz_s WHERE bar_s.c = 9) AND foo_s.b = (select bar_s.d::int4);
-                                                              QUERY PLAN                                                               
----------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=2.12..1077.56 rows=172 width=4)
-   ->  Hash Join  (cost=2.12..1075.26 rows=57 width=4)
-         Hash Cond: (vector_region.c1 = vector_region_1.c2)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=4)
-               ->  Append  (cost=0.00..929.00 rows=57400 width=4)
-                     ->  Seq Scan on foo_s_1_prt_sub_one  (cost=0.00..321.00 rows=28700 width=4)
-                     ->  Seq Scan on foo_s_1_prt_sub_two  (cost=0.00..321.00 rows=28700 width=4)
-         ->  Hash  (cost=2.10..2.10 rows=1 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..2.10 rows=1 width=12)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..2.08 rows=1 width=12)
-                           ->  Seq Scan on bar_s  (cost=0.00..2.08 rows=1 width=12)
-                                 Filter: ((SubPlan 1) = (SubPlan 2))
-                                 SubPlan 1
-                                   ->  Aggregate  (cost=1.05..1.06 rows=1 width=4)
-                                         ->  Result  (cost=0.00..1.04 rows=1 width=4)
-                                               One-Time Filter: (bar_s.c = 9)
-                                               ->  Materialize  (cost=0.00..1.03 rows=1 width=4)
-                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
-                                                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
-                                                                 ->  Seq Scan on baz_s  (cost=0.00..1.01 rows=1 width=4)
-                                 SubPlan 2
-                                   ->  Result  (cost=0.00..0.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
-(23 rows)
+   ->  Custom Scan (VectorRegion)  (cost=2.12..1075.26 rows=57 width=4)
+         ->  Hash Join  (cost=2.12..1075.26 rows=57 width=4)
+               Hash Cond: (vector_region.c1 = vector_region_1.c2)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=4)
+                     ->  Append  (cost=0.00..929.00 rows=57400 width=4)
+                           ->  Seq Scan on foo_s_1_prt_sub_one  (cost=0.00..321.00 rows=28700 width=4)
+                           ->  Seq Scan on foo_s_1_prt_sub_two  (cost=0.00..321.00 rows=28700 width=4)
+               ->  Hash  (cost=2.10..2.10 rows=1 width=12)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..2.10 rows=1 width=12)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..2.08 rows=1 width=12)
+                                 ->  Seq Scan on bar_s  (cost=0.00..2.08 rows=1 width=12)
+                                       Filter: ((SubPlan 1) = (SubPlan 2))
+                                       SubPlan 1
+                                         ->  Aggregate  (cost=1.05..1.06 rows=1 width=4)
+                                               ->  Result  (cost=0.00..1.04 rows=1 width=4)
+                                                     One-Time Filter: (bar_s.c = 9)
+                                                     ->  Materialize  (cost=0.00..1.03 rows=1 width=4)
+                                                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
+                                                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4)
+                                                                       ->  Seq Scan on baz_s  (cost=0.00..1.01 rows=1 width=4)
+                                       SubPlan 2
+                                         ->  Result  (cost=0.00..0.01 rows=1 width=4)
+(24 rows)
 
 SELECT bar_s.c FROM bar_s, foo_s WHERE foo_s.b = (SELECT max(i) FROM baz_s WHERE bar_s.c = 9) AND foo_s.b = (select bar_s.d::int4);
  c 
@@ -1499,8 +1410,6 @@ CREATE TABLE SUBSELECT_TBL (
   f2 integer,
   f3 float
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO SUBSELECT_TBL VALUES (1, 2, 3);
 INSERT INTO SUBSELECT_TBL VALUES (2, 3, 4);
 INSERT INTO SUBSELECT_TBL VALUES (3, 4, 5);
@@ -1528,7 +1437,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
                                  Hash Key: vector_region.c1
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4)
                                        ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..1.03 rows=3 width=4)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
@@ -1555,7 +1463,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
                                        ->  Hash  (cost=1.03..1.03 rows=3 width=4)
                                              ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4)
                                                    ->  Seq Scan on subselect_tbl subselect_tbl_2  (cost=0.00..1.03 rows=3 width=4)
- Optimizer: Postgres query optimizer
 (20 rows)
 
 EXPLAIN SELECT '' AS three, f1, f2
@@ -1577,7 +1484,6 @@ EXPLAIN SELECT '' AS three, f1, f2
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=2 width=12)
                                        ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..1.03 rows=2 width=12)
                                              Filter: (f3 IS NOT NULL)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 ANALYZE tenk1;
@@ -1588,25 +1494,25 @@ WHERE (a.unique1,b.unique2) IN (SELECT unique1,unique2 FROM tenk1 c);
  Gather Motion 3:1  (slice1; segments: 3)  (cost=353.67..703.67 rows=10000 width=488)
    ->  Custom Scan (VectorRegion)  (cost=353.67..570.33 rows=3333 width=488)
          ->  Hash Join  (cost=353.67..570.33 rows=3333 width=488)
-               Hash Cond: (vector_region.c2 = vector_region_2.c2)
+               Hash Cond: (vector_region_2.c17 = vector_region_3.c2)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=183.00..353.83 rows=3333 width=248)
-                     Hash Key: vector_region.c2
-                     ->  Hash Join  (cost=183.00..287.17 rows=3333 width=248)
-                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                           ->  Custom Scan (VectorRegion)  (cost=79.00..112.33 rows=10000 width=8)
-                                 ->  HashAggregate  (cost=79.00..112.33 rows=10000 width=8)
-                                       Group Key: c.unique1, c.unique2
-                                       ->  Seq Scan on tenk1 c  (cost=0.00..62.33 rows=3333 width=8)
-                           ->  Hash  (cost=62.33..62.33 rows=3333 width=244)
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=244)
-                                       ->  Seq Scan on tenk1 a  (cost=0.00..62.33 rows=3333 width=244)
+                     Hash Key: vector_region_2.c17
+                     ->  Custom Scan (VectorRegion)  (cost=183.00..287.17 rows=3333 width=248)
+                           ->  Hash Join  (cost=183.00..287.17 rows=3333 width=248)
+                                 Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                                 ->  Custom Scan (VectorRegion)  (cost=79.00..112.33 rows=10000 width=8)
+                                       ->  HashAggregate  (cost=79.00..112.33 rows=10000 width=8)
+                                             Group Key: c.unique1, c.unique2
+                                             ->  Seq Scan on tenk1 c  (cost=0.00..62.33 rows=3333 width=8)
+                                 ->  Hash  (cost=62.33..62.33 rows=3333 width=244)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=244)
+                                             ->  Seq Scan on tenk1 a  (cost=0.00..62.33 rows=3333 width=244)
                ->  Hash  (cost=129.00..129.00 rows=3333 width=244)
                      ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..129.00 rows=3333 width=244)
-                           Hash Key: vector_region_2.c2
+                           Hash Key: vector_region_3.c2
                            ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=244)
                                  ->  Seq Scan on tenk1 b  (cost=0.00..62.33 rows=3333 width=244)
- Optimizer: Postgres query optimizer
-(21 rows)
+(22 rows)
 
 -- Correlated subselects
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
@@ -1626,7 +1532,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                            ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=1 width=8)
                                  ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=1 width=8)
                                        Filter: (f1 = f2)
- Optimizer: Postgres query optimizer
 (13 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
@@ -1648,7 +1553,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
                                  Hash Key: vector_region.c2
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=12)
                                        ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=3 width=12)
- Optimizer: Postgres query optimizer
 (14 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
@@ -1675,7 +1579,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
                                              ->  Materialize  (cost=0.00..1.04 rows=1 width=4)
                                                    ->  Seq Scan on subselect_tbl  (cost=0.00..1.04 rows=1 width=4)
                                                          Filter: (f2 = (f3)::integer)
- Optimizer: Postgres query optimizer
 (19 rows)
 
 EXPLAIN SELECT '' AS five, f1 AS "Correlated Field"
@@ -1698,7 +1601,6 @@ EXPLAIN SELECT '' AS five, f1 AS "Correlated Field"
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=2 width=12)
                                        ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..1.03 rows=2 width=12)
                                              Filter: (f3 IS NOT NULL)
- Optimizer: Postgres query optimizer
 (15 rows)
 
 -- Test simplify group-by/order-by inside subquery if sublink pull-up is possible
@@ -1716,7 +1618,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                      ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=1 width=8)
                            ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=1 width=8)
                                  Filter: (f1 = f2)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
@@ -1739,7 +1640,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                                                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.13 rows=8 width=8)
                                                      ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=8)
                                                            ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=3 width=8)
- Optimizer: Postgres query optimizer
 (16 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
@@ -1756,7 +1656,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                      ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=1 width=8)
                            ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=1 width=8)
                                  Filter: (f1 = f2)
- Optimizer: Postgres query optimizer
 (10 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
@@ -1778,7 +1677,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.13 rows=8 width=8)
                                                ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=8)
                                                      ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=3 width=8)
- Optimizer: Postgres query optimizer
 (15 rows)
 
 --
@@ -1805,7 +1703,6 @@ EXPLAIN select count(*) from
                                                    Hash Key: vector_region.c1
                                                    ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=4)
                                                          ->  Seq Scan on tenk1 b  (cost=0.00..62.33 rows=3333 width=4)
- Optimizer: Postgres query optimizer
 (16 rows)
 
 EXPLAIN select count(distinct ss.ten) from
@@ -1835,7 +1732,6 @@ EXPLAIN select count(distinct ss.ten) from
                                                                            Hash Key: vector_region.c1
                                                                            ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=4)
                                                                                  ->  Seq Scan on tenk1 b  (cost=0.00..62.33 rows=3333 width=4)
- Optimizer: Postgres query optimizer
 (23 rows)
 
 EXPLAIN select count(*) from
@@ -1858,7 +1754,6 @@ EXPLAIN select count(*) from
                                                    Hash Key: vector_region.c1
                                                    ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=4)
                                                          ->  Seq Scan on tenk1 b  (cost=0.00..62.33 rows=3333 width=4)
- Optimizer: Postgres query optimizer
 (16 rows)
 
 EXPLAIN select count(distinct ss.ten) from
@@ -1888,7 +1783,6 @@ EXPLAIN select count(distinct ss.ten) from
                                                                            Hash Key: vector_region.c1
                                                                            ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=4)
                                                                                  ->  Seq Scan on tenk1 b  (cost=0.00..62.33 rows=3333 width=4)
- Optimizer: Postgres query optimizer
 (23 rows)
 
 --
@@ -1906,7 +1800,6 @@ EXPLAIN SELECT EXISTS(SELECT * FROM tenk1 WHERE tenk1.unique1 = tenk2.unique1) F
                        ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..62.33 rows=3333 width=4)
                              ->  Custom Scan (VectorRegion)  (cost=0.00..62.33 rows=3333 width=4)
                                    ->  Seq Scan on tenk1  (cost=0.00..62.33 rows=3333 width=4)
- Optimizer: Postgres query optimizer
 (9 rows)
 
 SELECT EXISTS(SELECT * FROM tenk1 WHERE tenk1.unique1 = tenk2.unique1) FROM tenk2 LIMIT 1;
@@ -1926,14 +1819,6 @@ SELECT 1 AS col1 WHERE NOT (SELECT 1 = 1);
 --
 -- Test sane behavior in case of semi join semantics
 --
--- start_ignore
-DROP TABLE IF EXISTS dedup_test1;
-NOTICE:  table "dedup_test1" does not exist, skipping
-DROP TABLE IF EXISTS dedup_test2;
-NOTICE:  table "dedup_test2" does not exist, skipping
-DROP TABLE IF EXISTS dedup_test3;
-NOTICE:  table "dedup_test3" does not exist, skipping
--- end_ignore
 CREATE TABLE dedup_test1 ( a int, b int ) DISTRIBUTED BY (a);
 CREATE TABLE dedup_test2 ( e int, f int ) DISTRIBUTED BY (e);
 CREATE TABLE dedup_test3 ( a int, b int, c int) DISTRIBUTED BY (a) PARTITION BY RANGE(c) (START(1) END(2) EVERY(1)); 
@@ -1961,7 +1846,6 @@ EXPLAIN SELECT * FROM dedup_test1 INNER JOIN dedup_test2 ON dedup_test1.a= dedup
                                              ->  HashAggregate  (cost=1.04..1.05 rows=1 width=4)
                                                    Group Key: dedup_test3_1_prt_1.a
                                                    ->  Seq Scan on dedup_test3_1_prt_1  (cost=0.00..1.03 rows=3 width=4)
- Optimizer: Postgres query optimizer
 (16 rows)
 
 SELECT * FROM dedup_test1 INNER JOIN dedup_test2 ON dedup_test1.a= dedup_test2.e WHERE (a) IN (SELECT a FROM dedup_test3);
@@ -1976,7 +1860,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN 
 ------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=8)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN (SELECT a FROM dedup_test1);
@@ -1984,7 +1867,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN 
 ------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=8)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND EXISTS (SELECT b FROM dedup_test1) AND dedup_test3.b IN (SELECT b FROM dedup_test1);
@@ -1992,7 +1874,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND EXISTS (SELECT b 
 ------------------------------------------
  Result  (cost=0.27..0.27 rows=0 width=8)
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 -- More dedup semi-join tests.
@@ -2026,7 +1907,6 @@ select * from dedup_reptab r where r.a in (select t.a/10 from dedup_tab t);
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3; segments: 1)
                                                    ->  Seq Scan on dedup_reptab r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_reptab r where r.a in (select t.a/10 from dedup_tab t);
@@ -2079,14 +1959,13 @@ select * from dedup_srf() r(a) where r.a in (select t.a/10 from dedup_tab t);
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3; segments: 1)
                                                    ->  Function Scan on dedup_srf r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_srf() r(a) where r.a in (select t.a/10 from dedup_tab t);
  a 
 ---
- 3
  2
+ 3
  1
 (3 rows)
 
@@ -2109,7 +1988,6 @@ select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3)
                                                    ->  Function Scan on dedup_srf_stable r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2139,7 +2017,6 @@ select * from dedup_srf_volatile() r(a) where r.a in (select t.a/10 from dedup_t
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3)
                                                    ->  Function Scan on dedup_srf_volatile r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_srf_volatile() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2182,7 +2059,6 @@ select * from dedup_func() r(a) where r.a in (select t.a/10 from dedup_tab t);
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3; segments: 1)
                                                    ->  Function Scan on r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_func() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2210,7 +2086,6 @@ select * from dedup_func_stable() r(a) where r.a in (select t.a/10 from dedup_ta
                                        ->  Hash
                                              ->  Broadcast Motion 1:3  (slice3; segments: 1)
                                                    ->  Function Scan on r
- Optimizer: Postgres query optimizer
 (16 rows)
 
 select * from dedup_func_stable() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2241,7 +2116,6 @@ select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_
                                                          ->  Result
                                                                InitPlan 1 (returns $0)  (slice4)
                                                                  ->  Result
- Optimizer: Postgres query optimizer
 (19 rows)
 
 select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2254,8 +2128,6 @@ select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_
 -- Test init/main plan are not both parallel
 --
 create table init_main_plan_parallel (c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- case 1: init plan is parallel, main plan is not.
 select relname from pg_class where exists(select * from init_main_plan_parallel);
  relname 
@@ -2272,7 +2144,6 @@ select * from init_main_plan_parallel where exists (select * from pg_class);
 -- hashExpr are in its targetlist, test the motion node above it also updated
 -- its targetlist, otherwise, a wrong answer or a crash happens.
 DROP TABLE IF EXISTS TEST_IN;
-NOTICE:  table "test_in" does not exist, skipping
 CREATE TABLE TEST_IN(
     C01  FLOAT,
     C02  NUMERIC(10,0)
@@ -2298,8 +2169,6 @@ WHERE A.C01 IN(SELECT C02 FROM TEST_IN);
 -- mutate a plan tree (plan_tree_mutator()).
 --
 create temp table onerowtmp as select 1;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named '?column?' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select val.x
   from generate_series(1,10) as s(i),
   lateral (
@@ -2329,7 +2198,6 @@ where s.i < 10 and val.x < 110;
 
 -- EXISTS sublink simplication
 drop table if exists simplify_sub;
-NOTICE:  table "simplify_sub" does not exist, skipping
 create table simplify_sub (i int) distributed by (i);
 insert into simplify_sub values (1);
 insert into simplify_sub values (2);
@@ -2347,7 +2215,6 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
@@ -2369,7 +2236,6 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
@@ -2383,7 +2249,6 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
 -----------------------------------
  Result
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
@@ -2398,14 +2263,13 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on simplify_sub t1
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
  i 
 ---
- 2
  1
+ 2
 (2 rows)
 
 explain (costs off)
@@ -2420,14 +2284,13 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
  i 
 ---
- 1
  2
+ 1
 (2 rows)
 
 explain (costs off)
@@ -2442,7 +2305,6 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
@@ -2462,7 +2324,6 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
@@ -2484,7 +2345,6 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
                ->  Hash
                      ->  Custom Scan (VectorRegion)
                            ->  Seq Scan on simplify_sub t2
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
@@ -2500,14 +2360,13 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on simplify_sub t1
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
  i 
 ---
- 2
  1
+ 2
 (2 rows)
 
 explain (costs off)
@@ -2516,7 +2375,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 -----------------------------------
  Result
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
@@ -2531,7 +2389,6 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on simplify_sub t1
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
@@ -2547,7 +2404,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 -----------------------------------
  Result
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
@@ -2561,7 +2417,6 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
 -----------------------------------
  Result
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
@@ -2576,7 +2431,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on simplify_sub t1
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
@@ -2593,7 +2447,6 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on simplify_sub t1
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
@@ -2609,7 +2462,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 -----------------------------------
  Result
    One-Time Filter: false
- Optimizer: Postgres query optimizer
 (3 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
@@ -2632,8 +2484,8 @@ analyze bar;
 analyze baz;
 explain (verbose, costs off)
 select * from foo left outer join baz on (select bar.i from bar where bar.i = foo.i) + 1  = baz.j;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_2.i, vector_region_2.j, vector_region_2.i_1, vector_region_2.j_1
    ->  Custom Scan (VectorRegion)
@@ -2669,8 +2521,6 @@ select * from foo left outer join baz on (select bar.i from bar where bar.i = fo
                                                                  Output: vector_region_3.c1
                                                                  ->  Seq Scan on subselect_gp.bar
                                                                        Output: bar.i
- Optimizer: Postgres query optimizer
- Settings: optimizer=off
 (37 rows)
 
 select * from foo left outer join baz on (select bar.i from bar where bar.i = foo.i) + 1  = baz.j;
@@ -2699,8 +2549,8 @@ explain (verbose, costs off)
 select * from foo where
   (case when foo.i in (select a.i from baz a) then foo.i else null end) in
   (select b.i from baz b);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.i, vector_region_1.j
    ->  Custom Scan (VectorRegion)
@@ -2732,8 +2582,6 @@ select * from foo where
                                                                  Output: vector_region_2.i
                                                                  ->  Seq Scan on subselect_gp.baz a
                                                                        Output: a.i
- Optimizer: Postgres query optimizer
- Settings: optimizer=off
 (33 rows)
 
 select * from foo where
@@ -2742,11 +2590,11 @@ select * from foo where
  i  | j  
 ----+----
   9 |  9
-  6 |  6
- 10 | 10
-  8 |  8
   5 |  5
   7 |  7
+ 10 | 10
+  6 |  6
+  8 |  8
 (6 rows)
 
 -- When creating plan with subquery and CTE, it sets the useless flow for the plan.
@@ -2756,11 +2604,7 @@ select * from foo where
 -- unexpected gang size: XX
 -- This related to issue: https://github.com/GreengageDB/greengage/issues/12371
 create table extra_flow_dist(a int, b int, c date);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table extra_flow_dist1(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into extra_flow_dist select i, i, '1949-10-01'::date from generate_series(1, 10)i;
 insert into extra_flow_dist1 select i, i from generate_series(20, 22)i;
 -- case 1 subplan with outer general locus (CTE and subquery)
@@ -2773,8 +2617,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: ((SubPlan 1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
@@ -2813,8 +2657,6 @@ where dt < '2010-01-01'::date;
                Output: vector_region.c1, vector_region.c2
                ->  Seq Scan on subselect_gp.extra_flow_dist1
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
 (40 rows)
 
 with run_dt as (
@@ -2828,8 +2670,8 @@ select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
      dt     | a  | b  
 ------------+----+----
- 10-01-1949 | 22 | 22
  10-01-1949 | 20 | 20
+ 10-01-1949 | 22 | 22
  10-01-1949 | 21 | 21
 (3 rows)
 
@@ -2845,8 +2687,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.c1, vector_region_1.c1, vector_region_1.c2
    ->  Nested Loop
@@ -2886,8 +2728,6 @@ where dt < '2010-01-01'::date;
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
                      ->  Seq Scan on subselect_gp.extra_flow_dist1
                            Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
 (41 rows)
 
 with run_dt as (
@@ -2901,9 +2741,9 @@ select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
      dt     | a  | b  
 ------------+----+----
- 10-01-1949 | 20 | 20
  10-01-1949 | 21 | 21
  10-01-1949 | 22 | 22
+ 10-01-1949 | 20 | 20
 (3 rows)
 
 -- case 3 for subplan with outer entry locus (CTE and subquery)
@@ -2916,8 +2756,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: ((SubPlan 1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
@@ -2959,7 +2799,6 @@ where dt < '2010-01-01'::date;
                Output: vector_region.c1, vector_region.c2
                ->  Seq Scan on subselect_gp.extra_flow_dist1
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
 (43 rows)
 
 with run_dt as (
@@ -2973,9 +2812,9 @@ select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
      dt     | a  | b  
 ------------+----+----
- 10-01-1949 | 22 | 22
- 10-01-1949 | 20 | 20
  10-01-1949 | 21 | 21
+ 10-01-1949 | 20 | 20
+ 10-01-1949 | 22 | 22
 (3 rows)
 
 -- case 4 subplan with outer segment general locus without param in subplan (CTE and subquery)
@@ -2987,8 +2826,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < extra_flow_dist1.a;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: extra_flow_rand.a, (max(1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
@@ -3018,7 +2857,6 @@ where dt < extra_flow_dist1.a;
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
                      ->  Seq Scan on subselect_gp.extra_flow_dist1
                            Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
 (31 rows)
 
 -- case 5 for subplan with outer entry locus without param in subplan (CTE and subquery)
@@ -3030,8 +2868,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < extra_flow_dist1.a;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: pg_class.relnatts, (max(1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
@@ -3063,7 +2901,6 @@ where dt < extra_flow_dist1.a;
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
                      ->  Seq Scan on subselect_gp.extra_flow_dist1
                            Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
 (33 rows)
 
 -- case 6 without CTE, nested subquery should not add extral flow
@@ -3084,8 +2921,8 @@ explain (verbose, costs off) select * from (
 ) run_dt,
 extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                                           QUERY PLAN                                                           
---------------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.dt, vector_region.a, vector_region.b
    ->  Custom Scan (VectorRegion)
@@ -3160,7 +2997,6 @@ where dt < '2010-01-01'::date;
                                                                  Output: vector_region_4.c1, vector_region_4.c2
                                                                  ->  Seq Scan on subselect_gp.extra_flow_dist extra_flow_dist_3
                                                                        Output: extra_flow_dist_3.c, extra_flow_dist_3.b
- Optimizer: Postgres query optimizer
 (76 rows)
 
 -- Check DISTINCT ON clause and ORDER BY clause in SubLink, See https://github.com/GreengageDB/greengage/issues/12656.
@@ -3176,8 +3012,8 @@ insert into issue_12656 values (1, 10001), (1, 10002);
 -- case 1, check basic DISTINCT ON
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.i, vector_region_1.j
    ->  Custom Scan (VectorRegion)
@@ -3200,7 +3036,6 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
                                        Sort Key: issue_12656_1.i
                                        ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
                                              Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
 (24 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656);
@@ -3212,8 +3047,8 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
 -- case 2, check DISTINCT ON and ORDER BY
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j asc);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.i, vector_region_1.j
    ->  Custom Scan (VectorRegion)
@@ -3236,7 +3071,6 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
                                        Sort Key: issue_12656_1.i, issue_12656_1.j
                                        ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
                                              Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
 (24 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j asc);
@@ -3247,8 +3081,8 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
 
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j desc);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.i, vector_region_1.j
    ->  Custom Scan (VectorRegion)
@@ -3271,7 +3105,6 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
                                        Sort Key: issue_12656_1.i, issue_12656_1.j DESC
                                        ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
                                              Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
 (24 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j desc);
@@ -3299,7 +3132,6 @@ explain select * from issue_12656 a where (i, j) in
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=8)
                                                ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
                                                      ->  Seq Scan on issue_12656 b  (cost=0.00..321.00 rows=28700 width=8)
- Optimizer: Postgres query optimizer
 (15 rows)
 
 select * from issue_12656 a where (i, j) in
@@ -3313,10 +3145,7 @@ select * from issue_12656 a where (i, j) in
 --- Test param info is preserved when bringing a path to OuterQuery locus
 ---
 drop table if exists param_t;
-NOTICE:  table "param_t" does not exist, skipping
 create table param_t (i int, j int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into param_t select i, i from generate_series(1,10)i;
 analyze param_t;
 explain (costs off)
@@ -3353,7 +3182,6 @@ select * from param_t a where a.i in
                                    ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                          ->  Custom Scan (VectorRegion)
                                                ->  Seq Scan on param_t b
- Optimizer: Postgres query optimizer
 (27 rows)
 
 select * from param_t a where a.i in
@@ -3407,50 +3235,6 @@ with cte(table_oid, size) as
 select pc.relname, ts.size
 from pg_class pc, cte ts
 where pc.oid = ts.table_oid;
-                                                                                                            QUERY PLAN                                                                                                            
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: pc.relname, (sum(vector_region.in2))
-   ->  Nested Loop
-         Output: pc.relname, (sum(vector_region.in2))
-         Join Filter: (pc.oid = vector_region.c1)
-         ->  Redistribute Motion 1:3  (slice2)
-               Output: pc.relname, pc.oid
-               Hash Key: pc.oid
-               ->  Seq Scan on pg_catalog.pg_class pc
-                     Output: pc.relname, pc.oid
-         ->  Materialize
-               Output: vector_region.c1, (sum(vector_region.in2))
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.c1, (sum(vector_region.in2))
-                     ->  HashAggregate
-                           Output: pg_class.oid, sum((pg_relation_size((pg_class.oid)::regclass, 'main'::text)))
-                           Group Key: pg_class.oid
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Output: pg_class.oid, (pg_relation_size((pg_class.oid)::regclass, 'main'::text))
-                                 Hash Key: pg_class.oid
-                                 ->  Seq Scan on pg_catalog.pg_class
-                                       Output: pg_class.oid, pg_relation_size((pg_class.oid)::regclass, 'main'::text)
- Optimizer: Postgres query optimizer
-(24 rows)
-
-set gp_enable_multiphase_agg = off;
-explain (verbose on, costs off)
-with cte(table_oid, size) as
-(
-   select
-     table_oid,
-     sum(size) size
-   from (
-     select oid,
-          pg_relation_size(oid)
-     from gp_dist_random('pg_class')
-   ) x(table_oid, size)
-  group by table_oid
-)
-select pc.relname, ts.size
-from pg_class pc, cte ts
-where pc.oid = ts.table_oid;
                                                                                                                              QUERY PLAN                                                                                                                             
 --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -3475,7 +3259,49 @@ where pc.oid = ts.table_oid;
                                  Hash Key: pg_class.oid
                                  ->  Seq Scan on pg_catalog.pg_class
                                        Output: pg_class.oid, pg_relation_size((pg_class.oid)::regclass, 'main'::text)
- Optimizer: Postgres-based planner
+(24 rows)
+
+set gp_enable_multiphase_agg = off;
+explain (verbose on, costs off)
+with cte(table_oid, size) as
+(
+   select
+     table_oid,
+     sum(size) size
+   from (
+     select oid,
+          pg_relation_size(oid)
+     from gp_dist_random('pg_class')
+   ) x(table_oid, size)
+  group by table_oid
+)
+select pc.relname, ts.size
+from pg_class pc, cte ts
+where pc.oid = ts.table_oid;
+                                                                                                                                              QUERY PLAN                                                                                                                                              
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: pc.relname, (sum(vector_region.in2))
+   ->  Nested Loop
+         Output: pc.relname, (sum(vector_region.in2))
+         Join Filter: (pc.oid = vector_region.c1)
+         ->  Redistribute Motion 1:3  (slice2)
+               Output: pc.relname, pc.oid
+               Hash Key: pc.oid
+               ->  Seq Scan on pg_catalog.pg_class pc
+                     Output: pc.relname, pc.oid
+         ->  Materialize
+               Output: vector_region.c1, (sum(vector_region.in2))
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1, (sum(vector_region.in2))
+                     ->  HashAggregate
+                           Output: pg_class.oid, sum((pg_relation_size((pg_class.oid)::regclass, 'main'::text)))
+                           Group Key: pg_class.oid
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Output: pg_class.oid, (pg_relation_size((pg_class.oid)::regclass, 'main'::text))
+                                 Hash Key: pg_class.oid
+                                 ->  Seq Scan on pg_catalog.pg_class
+                                       Output: pg_class.oid, pg_relation_size((pg_class.oid)::regclass, 'main'::text)
 (24 rows)
 
 reset gp_enable_multiphase_agg;
@@ -3500,7 +3326,6 @@ explain select t.* from sublink_outer_table t join (select y ,10*avg(x) s from s
                            ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
                                  Group Key: sublink_inner_table.y
                                  ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres-based planner
 (12 rows)
 
 explain select * from sublink_outer_table T where a > (select 10*avg(x) from sublink_inner_table R where T.b=R.y);
@@ -3518,7 +3343,6 @@ explain select * from sublink_outer_table T where a > (select 10*avg(x) from sub
                                  ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
                                        Group Key: r.y
                                        ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres-based planner
 (13 rows)
 
 set enable_hashagg to off;
@@ -3538,7 +3362,6 @@ explain select t.* from sublink_outer_table t join (select y ,10*avg(x) s from s
                                  ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
                                        Sort Key: sublink_inner_table.y
                                        ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres-based planner
 (14 rows)
 
 explain select * from sublink_outer_table T where a > (select 10*avg(x) from sublink_inner_table R where T.b=R.y);
@@ -3558,7 +3381,6 @@ explain select * from sublink_outer_table T where a > (select 10*avg(x) from sub
                                        ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
                                              Sort Key: r.y
                                              ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres-based planner
 (15 rows)
 
 drop table sublink_outer_table;
@@ -3583,7 +3405,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on s
                                        Filter: (c = 10)
- Optimizer: Postgres-based planner
 (11 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c);
@@ -3607,7 +3428,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                                          ->  Custom Scan (VectorRegion)
                                                ->  Seq Scan on s
                                                      Filter: (c = 10)
- Optimizer: Postgres-based planner
 (13 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c limit 2);
@@ -3629,7 +3449,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on s
                                        Filter: (c = 10)
- Optimizer: Postgres-based planner
 (11 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c, b);
@@ -3655,7 +3474,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                                                ->  Custom Scan (VectorRegion)
                                                      ->  Seq Scan on s
                                                            Filter: (c = 10)
- Optimizer: Postgres-based planner
 (15 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c, b limit 2);
@@ -3677,7 +3495,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on s
                                        Filter: (c = 10)
- Optimizer: Postgres-based planner
 (11 rows)
 
 select * from r where b in (select b from s where c=10 order by c);
@@ -3703,7 +3520,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                                                    ->  Custom Scan (VectorRegion)
                                                          ->  Seq Scan on s
                                                                Filter: (c = 10)
- Optimizer: Postgres-based planner
 (15 rows)
 
 select * from r where b in (select b from s where c=10 order by c limit 2);
@@ -3744,17 +3560,12 @@ SELECT c FROM t0;
                                  ->  Seq Scan on s t
    SubPlan 1
      ->  Result
- Optimizer: Postgres-based planner
 (17 rows)
 
 -- Test push predicate into subquery
 -- more details could be found at https://github.com/GreengageDB/greengage/issues/8429
 CREATE TABLE foo_predicate_pushdown (a int, b  int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bar_predicate_pushdown (c int, d int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (costs off) select * from (   
  select distinct (select bar.c from bar_predicate_pushdown bar where c = foo.b) as ss from foo_predicate_pushdown foo
 ) ABC where ABC.ss = 5;
@@ -3785,7 +3596,6 @@ explain (costs off) select * from (
                                                ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                                      ->  Custom Scan (VectorRegion)
                                                            ->  Seq Scan on bar_predicate_pushdown bar_1
- Optimizer: Postgres-based planner
 (26 rows)
 
 DROP TABLE foo_predicate_pushdown;
@@ -3827,7 +3637,6 @@ explain (costs off) select * from table_left where exists (select 1 from table_r
                                  ->  Hash
                                        ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                              ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
 (14 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3852,7 +3661,6 @@ explain (costs off) select * from table_left where l1 in (select r1 from table_r
                                  ->  Hash
                                        ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                              ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
 (14 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3864,20 +3672,20 @@ select * from table_left where exists (select 1 from table_right where l1 = r1);
 --- case for replicate distribute
 alter table table_right set distributed replicated;
 explain (costs off) select * from table_left where exists (select 1 from table_right where l1 = r1);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: table_right.r1
-                     ->  Seq Scan on table_right
-         ->  Hash
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
                ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
-(11 rows)
+                     ->  HashAggregate
+                           Group Key: table_right.r1
+                           ->  Seq Scan on table_right
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on table_left
+(12 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
  l1 | l2 
@@ -3886,20 +3694,20 @@ select * from table_left where exists (select 1 from table_right where l1 = r1);
 (1 row)
 
 explain (costs off) select * from table_left where l1 in (select r1 from table_right);
-                         QUERY PLAN                         
-------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: table_right.r1
-                     ->  Seq Scan on table_right
-         ->  Hash
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
                ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
-(11 rows)
+                     ->  HashAggregate
+                           Group Key: table_right.r1
+                           ->  Seq Scan on table_right
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on table_left
+(12 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
  l1 | l2 
@@ -3915,28 +3723,28 @@ insert into table_right select i, i from generate_series(1, 299) i;
 insert into table_right select 1, 1 from generate_series(1, 100) i;
 analyze table_right;
 explain (costs off) select * from table_left where exists (select 1 from table_right where l1 = r1);
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  HashAggregate
-               Group Key: (RowIdExpr)
+               Group Key: vector_region_1.c3
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (RowIdExpr)
-                     ->  Hash Join
-                           Hash Cond: (vector_region.c1 = table_left.l1)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on table_right_1_prt_1
-                                       ->  Seq Scan on table_right_1_prt_2
-                                       ->  Seq Scan on table_right_1_prt_3
-                           ->  Hash
-                                 ->  Partition Selector (selector id: $0)
-                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                             ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
-(19 rows)
+                     Hash Key: vector_region_1.c3
+                     ->  Custom Scan (VectorRegion)
+                           ->  Hash Join
+                                 Hash Cond: (vector_region.c1 = table_left.l1)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Append
+                                             Partition Selectors: $0
+                                             ->  Seq Scan on table_right_1_prt_1
+                                             ->  Seq Scan on table_right_1_prt_2
+                                             ->  Seq Scan on table_right_1_prt_3
+                                 ->  Hash
+                                       ->  Partition Selector (selector id: $0)
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                   ->  Seq Scan on table_left
+(20 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
  l1 | l2 
@@ -3945,28 +3753,28 @@ select * from table_left where exists (select 1 from table_right where l1 = r1);
 (1 row)
 
 explain (costs off) select * from table_left where l1 in (select r1 from table_right);
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Custom Scan (VectorRegion)
          ->  HashAggregate
-               Group Key: (RowIdExpr)
+               Group Key: vector_region_1.c3
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (RowIdExpr)
-                     ->  Hash Join
-                           Hash Cond: (vector_region.c1 = table_left.l1)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on table_right_1_prt_1
-                                       ->  Seq Scan on table_right_1_prt_2
-                                       ->  Seq Scan on table_right_1_prt_3
-                           ->  Hash
-                                 ->  Partition Selector (selector id: $0)
-                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                             ->  Seq Scan on table_left
- Optimizer: Postgres-based planner
-(19 rows)
+                     Hash Key: vector_region_1.c3
+                     ->  Custom Scan (VectorRegion)
+                           ->  Hash Join
+                                 Hash Cond: (vector_region.c1 = table_left.l1)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Append
+                                             Partition Selectors: $0
+                                             ->  Seq Scan on table_right_1_prt_1
+                                             ->  Seq Scan on table_right_1_prt_2
+                                             ->  Seq Scan on table_right_1_prt_3
+                                 ->  Hash
+                                       ->  Partition Selector (selector id: $0)
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                   ->  Seq Scan on table_left
+(20 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
  l1 | l2 
@@ -3980,8 +3788,6 @@ drop table table_right;
 -- test cross params of initplan
 -- https://github.com/GreengageDB/greengage/pull/165
 create table tmp (a varchar, b varchar, c varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select (SELECT EXISTS
                  (SELECT
                   FROM pg_views
@@ -4002,7 +3808,6 @@ explain (costs off) select foo.a from foo where foo.a <= LEAST(foo.b, (SELECT 1)
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on foo
                Filter: (a <= LEAST(b, $0, NULL::integer))
- Optimizer: Postgres-based planner
 (7 rows)
 
 select foo.a from foo where foo.a <= LEAST(foo.b, (SELECT 1), NULL);
@@ -4020,7 +3825,6 @@ explain (costs off) select foo.a from foo where foo.a <= GREATEST(foo.b, (SELECT
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on foo
                Filter: (a <= GREATEST(b, $0, NULL::integer))
- Optimizer: Postgres-based planner
 (7 rows)
 
 select foo.a from foo where foo.a <= GREATEST(foo.b, (SELECT 1), NULL);
@@ -4041,7 +3845,6 @@ explain (costs off) select least((select 5), greatest(b, NULL, (select 1)), a) f
      ->  Result
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on foo
- Optimizer: Postgres-based planner
 (8 rows)
 
 select least((select 5), greatest(b, NULL, (select 1)), a) from foo;
@@ -4068,7 +3871,6 @@ explain (costs off) select (select a from bar)[1] from bar;
                  ->  Seq Scan on bar bar_1
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on bar
- Optimizer: Postgres-based planner
 (8 rows)
 
 select (select a from bar)[1] from bar;
@@ -4189,8 +3991,6 @@ select t1.a from outer_foo t1,  LATERAL(SELECT  distinct t2.a from inner_bar t2 
 (6 rows)
 
 create table t(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (costs off) with cte(x) as (select t1.a from outer_foo t1, LATERAL(SELECT distinct t2.a from inner_bar t2 where t1.b=t2.b) q order by 1)
 select * from t where a > (select count(1) from cte where x > t.a + random());
                                                    QUERY PLAN                                                    
@@ -4254,8 +4054,8 @@ set test_print_direct_dispatch_info = on;
 -- and commited using one-phase commit
 explain (verbose, costs off)
 select (select count(*) from foo), (select count(*) from foo);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0, $1
    InitPlan 1 (returns $0)  (slice1)
@@ -4294,8 +4094,8 @@ INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to ALL c
 -- Error during one of the InitPlans must abort the transaction on all segments
 explain (verbose, costs off)
 select (select count(*) from foo), (select i/0 from foo), (select count(*) from foo);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0, $1, $2
    InitPlan 1 (returns $0)  (slice1)
@@ -4333,12 +4133,12 @@ select (select count(*) from foo), (select i/0 from foo), (select count(*) from 
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 4) Dispatch command to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Abort (No Prepared)' to ALL contents: 0 1 2
-ERROR:  division by zero  (seg2 slice4 127.0.1.1:7004 pid=17083)
+ERROR:  division by zero
 -- Even if direct dispatch is used
 explain (verbose, costs off)
 select (select count(*) from foo), (select i/0 from foo where i = 1), (select count(*) from foo);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0, $1, $2
    InitPlan 1 (returns $0)  (slice1)
@@ -4377,12 +4177,12 @@ select (select count(*) from foo), (select i/0 from foo where i = 1), (select co
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 4) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Abort (No Prepared)' to ALL contents: 0 1 2
-ERROR:  division by zero  (seg1 slice4 127.0.1.1:7003 pid=17104)
+ERROR:  division by zero
 -- Check InitPlans not on the root node
 explain (verbose, costs off)
 select (select (select count(*) from foo) from foo t1 where t1.i = t2.i) from foo t2;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.count
    ->  Custom Scan (VectorRegion)

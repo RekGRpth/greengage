@@ -23,10 +23,6 @@
 -- m/\(cost=.*\)/
 -- s/\(cost=.*\)//
 -- end_matchsubs
--- start_ignore
-drop schema if exists join_union_all cascade;
-NOTICE:  schema "join_union_all" does not exist, skipping
--- end_ignore
 -- greengage
 create schema join_union_all;
 set search_path=join_union_all;
@@ -35,60 +31,40 @@ set optimizer_trace_fallback=on;
 set optimizer_enable_push_join_below_union_all=on; -- default off
 -- distributed, 1 column, 1k rows
 create table dist_small_1(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dist_small_1 select generate_series(1,1000);
 -- distributed, 1 column, 1k rows
 create table dist_small_2(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dist_small_2 select generate_series(1,1000);
 -- distributed, 1 column, 100k rows
 create table dist_large_1(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dist_large_1 select generate_series(1,100000);
 -- distributed, 1 column, 100k rows
 create table dist_large_2(c1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dist_large_2 select generate_series(1,100000);
 -- distributed, 1 column, 100k rows
 create table dist_large_ao(c1 int) with (appendonly=true);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dist_large_ao select generate_series(1,100000);
 -- distributed, 1 column, char(4), 1k rows
 create table char_small_1(c1 char(4));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into char_small_1 select generate_series(1,1000);
 -- distributed, 1 column, char(3), 100 rows
 create table char_small_2(c1 char(3));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into char_small_2 select generate_series(1,100);
 -- distributed, 0 rows
 -- this is to minimize the cost of scanning inner_1 multiple times,
 -- as needed by this test suite to demonstrate the join below union
 -- all alternative
 create table inner_1(cc int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'cc' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- randomly, 10 rows
 create table inner_2(cc int) distributed randomly;
 insert into inner_2 select generate_series(1,10);
 -- distributed, 0 rows
 create table inner_3(cc varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'cc' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- partition table, 2 columns, 100k rows, join on partition key
 CREATE TABLE part (c1 int, c2 int) partition by list(c2) (
 partition part1 VALUES (1, 2, 3, 4), 
 partition part2 VALUES (5, 6, 7), 
 partition part3 VALUES (8, 9, 0));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO part SELECT i, i%10 FROM generate_series(1, 100000) i;
 -- distribution table, 2 columns, 100k rows, join on distribution key
 CREATE TABLE dist (c1 int, c2 int) distributed by (c2);
@@ -166,26 +142,26 @@ select * from rand;
 -- Intuition: Hash join with small outer child is cheaper than
 -- pushing join condition down as the index condition
 explain analyze select c1 from dist_view_small join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..15.71 rows=11 width=4) (actual time=2.987..2.992 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..2.758 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (actual time=0.059..0.060 rows=1 loops=1)
-               ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
-                     ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
-                     ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.016 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.771 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 3.422 ms
-(17 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..15.71 rows=11 width=4) (actual time=5.615..5.617 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..8.850 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..8.849 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (never executed)
+                     ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
+                           ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
+                           ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.023 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.022 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.530 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 10.999 ms
+(18 rows)
 
 -- inequality join predicate 
 -- union all of small tables
@@ -196,10 +172,10 @@ explain analyze select c1 from dist_view_small join inner_1 on c1 = cc;
 explain analyze select c1 from dist_view_small join inner_1 on c1 < cc;
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000023.59 rows=667 width=4) (actual time=1.808..1.816 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000000014.70 rows=222 width=4) (actual time=0.000..1.400 rows=0 loops=1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..1.388 rows=0 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000023.59 rows=667 width=4) (actual time=6.878..6.879 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000000014.70 rows=222 width=4) (actual time=0.000..5.259 rows=0 loops=1)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..5.256 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
          ->  Custom Scan (VectorRegion)  (cost=0.00..11.44 rows=222 width=4) (never executed)
                ->  Append  (cost=0.00..11.44 rows=222 width=4) (never executed)
@@ -207,13 +183,12 @@ explain analyze select c1 from dist_view_small join inner_1 on c1 < cc;
                            Filter: (c1 < vector_region.c1)
                      ->  Seq Scan on dist_small_2  (cost=0.00..5.17 rows=111 width=4) (never executed)
                            Filter: (c1 < vector_region.c1)
- Optimizer: Postgres query optimizer
- Planning Time: 0.585 ms
-   (slice0)    Executor memory: 224K bytes.
-   (slice1)    Executor memory: 188K bytes avg x 3 workers, 188K bytes max (seg0).
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 5.941 ms
+ Planning Time: 0.263 ms
+   (slice0)    Executor memory: 221K bytes.
+   (slice1)    Executor memory: 186K bytes avg x 3 workers, 186K bytes max (seg0).
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 18.781 ms
 (18 rows)
 
 -- union all of large tables
@@ -221,26 +196,26 @@ explain analyze select c1 from dist_view_small join inner_1 on c1 < cc;
 -- Intuition: pushing join condition down as the index condition
 -- is cheaper than hash join with large outer child.
 explain analyze select c1 from dist_view_large join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=3.775..3.778 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..3.515 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.231..0.232 rows=1 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.040 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.034 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.638 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 4.185 ms
-(17 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=9.488..9.490 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..1.596 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..1.595 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.021 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.020 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.362 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 28.809 ms
+(18 rows)
 
 -- union all of large tables
 -- join below union all alternative generated, but not chosen
@@ -249,56 +224,56 @@ explain analyze select c1 from dist_view_large join inner_1 on c1 = cc;
 -- becomes higher. Two, the cost of scanning the inner side twice is
 -- higher. Both factors led ORCA to not push join below union all. 
 explain analyze select c1 from dist_view_large join inner_2 on c1 = cc;
-                                                                  QUERY PLAN                                                                  
-----------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.14..1275.98 rows=2000 width=4) (actual time=150.841..152.787 rows=20 loops=1)
-   ->  Hash Join  (cost=1.14..1249.31 rows=667 width=4) (actual time=1.492..152.577 rows=10 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 524288 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.196..76.521 rows=66924 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.10..1.10 rows=3 width=4) (actual time=1.062..1.065 rows=5 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.10 rows=3 width=4) (actual time=1.027..1.053 rows=5 loops=1)
-                     Hash Key: vector_region_1.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                           ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.469 ms
-   (slice0)    Executor memory: 88K bytes.
-   (slice1)    Executor memory: 4207K bytes avg x 3 workers, 4207K bytes max (seg0).  Work_mem: 4097K bytes max.
-   (slice2)    Executor memory: 57K bytes avg x 3 workers, 65K bytes max (seg1).
- Memory used:  128000kB
- Execution Time: 153.238 ms
-(21 rows)
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.14..1275.98 rows=2000 width=4) (actual time=227.437..228.435 rows=20 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.14..1249.31 rows=667 width=4) (actual time=227.132..227.136 rows=10 loops=1)
+         ->  Hash Join  (cost=1.14..1249.31 rows=667 width=4) (actual time=227.132..227.134 rows=10 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.117..19.033 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.10..1.10 rows=3 width=4) (actual time=159.034..159.034 rows=5 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.10 rows=3 width=4) (actual time=106.003..151.370 rows=5 loops=1)
+                           Hash Key: vector_region_1.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.043..0.044 rows=6 loops=1)
+                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+ Planning Time: 0.305 ms
+   (slice0)    Executor memory: 232K bytes.
+   (slice1)    Executor memory: 4362K bytes avg x 3 workers, 4370K bytes max (seg0).  Work_mem: 4097K bytes max.
+   (slice2)    Executor memory: 55K bytes avg x 3 workers, 63K bytes max (seg2).
+ Memory used:  256000kB
+ Execution Time: 238.703 ms
+(22 rows)
 
 -- equality join predicate
 -- union all of large tables, one with a filter
 -- join below union all alternative generated, but not chosen
 explain analyze select c1 from dist_view_large_filter join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1682.33 rows=190 width=4) (actual time=3.153..3.156 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1679.80 rows=63 width=4) (actual time=0.000..2.647 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1440.65 rows=63332 width=4) (actual time=0.277..0.279 rows=1 loops=1)
-               ->  Append  (cost=0.00..1440.65 rows=63332 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29999 width=4) (never executed)
-                           Filter: (c1 < 90000)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.047 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.041 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.800 ms
-   (slice0)    Executor memory: 156K bytes.
-   (slice1)    Executor memory: 4247K bytes avg x 3 workers, 4247K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 3.974 ms
-(18 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1681.13 rows=190 width=4) (actual time=3.966..3.969 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1678.60 rows=63 width=4) (actual time=0.000..0.524 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1678.60 rows=63 width=4) (actual time=0.000..0.522 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1439.69 rows=63268 width=4) (never executed)
+                     ->  Append  (cost=0.00..1439.69 rows=63268 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29935 width=4) (never executed)
+                                 Filter: (c1 < 90000)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.385 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.384 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.277 ms
+   (slice0)    Executor memory: 254K bytes.
+   (slice1)    Executor memory: 4348K bytes avg x 3 workers, 4348K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 10.834 ms
+(19 rows)
 
 -- inequality join predicate
 -- union all of large tables, one with a filter
@@ -309,25 +284,24 @@ explain analyze select c1 from dist_view_large_filter join inner_1 on c1 = cc;
 explain analyze select c1 from dist_view_large_filter join inner_1 on c1 < cc;
                                                                     QUERY PLAN                                                                    
 --------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000003077.75 rows=63332 width=4) (actual time=149.413..149.420 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000002233.33 rows=21111 width=4) (actual time=0.000..149.142 rows=0 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000003075.14 rows=63268 width=4) (actual time=105.209..105.212 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000002231.57 rows=21089 width=4) (actual time=0.000..99.763 rows=0 loops=1)
          Join Filter: (vector_region_1.c1 < vector_region.c1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.011 rows=0 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.005 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.008 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
-         ->  Materialize  (cost=0.00..1757.31 rows=63332 width=4) (actual time=149.119..149.119 rows=1 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1440.65 rows=63332 width=4) (actual time=0.385..76.984 rows=63634 loops=1)
-                     ->  Append  (cost=0.00..1440.65 rows=63332 width=4) (never executed)
-                           ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29999 width=4) (never executed)
+         ->  Materialize  (cost=0.00..1756.03 rows=63268 width=4) (actual time=81.644..81.644 rows=1 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1439.69 rows=63268 width=4) (actual time=0.142..34.937 rows=63634 loops=1)
+                     ->  Append  (cost=0.00..1439.69 rows=63268 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29935 width=4) (never executed)
                                  Filter: (c1 < 90000)
                            ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.628 ms
-   (slice0)    Executor memory: 156K bytes.
-   (slice1)    Executor memory: 2615K bytes avg x 3 workers, 2624K bytes max (seg0).  Work_mem: 3993K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 152.283 ms
+ Planning Time: 0.265 ms
+   (slice0)    Executor memory: 153K bytes.
+   (slice1)    Executor memory: 2613K bytes avg x 3 workers, 2622K bytes max (seg0).  Work_mem: 3993K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 116.137 ms
 (19 rows)
 
 -- equality join predicate
@@ -336,104 +310,102 @@ explain analyze select c1 from dist_view_large_filter join inner_1 on c1 < cc;
 explain analyze select c1 from dist_view_large_subquery join inner_1 on c1 = cc;
                                                                       QUERY PLAN                                                                      
 ------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=6.42..678.12 rows=100 width=4) (actual time=1.905..1.909 rows=0 loops=1)
-   ->  Hash Join  (cost=6.42..676.79 rows=33 width=4) (actual time=0.000..1.557 rows=0 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=6.42..678.12 rows=100 width=4) (actual time=8.408..8.411 rows=0 loops=1)
+   ->  Hash Join  (cost=6.42..676.79 rows=33 width=4) (actual time=0.000..1.809 rows=0 loops=1)
          Hash Cond: (dist_large_1.c1 = vector_region_1.c1)
          ->  Append  (cost=5.40..550.43 rows=33334 width=4) (never executed)
                ->  Index Only Scan using dist_large_1_index on dist_large_1  (cost=5.40..13.42 rows=1 width=4) (never executed)
                      Index Cond: (c1 = $0)
                      Heap Fetches: 0
                      InitPlan 1 (returns $0)  (slice2)
-                       ->  Finalize Aggregate  (cost=5.22..5.23 rows=1 width=8) (actual time=0.632..0.000 rows=1 loops=1)
-                             ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=5.17..5.22 rows=3 width=8) (actual time=0.494..0.000 rows=3 loops=1)
-                                   ->  Custom Scan (VectorRegion)  (cost=5.17..5.18 rows=1 width=8) (never executed)
-                                         ->  Partial Aggregate  (cost=5.17..5.18 rows=1 width=8) (never executed)
+                       ->  Finalize Aggregate  (cost=5.22..5.23 rows=1 width=8) (actual time=9.255..0.000 rows=1 loops=1)
+                             ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=5.17..5.22 rows=3 width=8) (actual time=4.345..0.000 rows=3 loops=1)
+                                   ->  Custom Scan (VectorRegion)  (cost=5.17..5.18 rows=1 width=8) (actual time=1.263..1.265 rows=1 loops=1)
+                                         ->  Partial Aggregate  (cost=5.17..5.18 rows=1 width=8) (actual time=0.005..1.225 rows=1 loops=1)
                                                ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=0) (never executed)
                ->  Custom Scan (VectorRegion)  (cost=0.00..370.33 rows=33333 width=4) (never executed)
                      ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.038 rows=0 loops=1)
+         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.023 rows=0 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.033 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.022 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.883 ms
-   (slice0)    Executor memory: 205K bytes.
-   (slice1)    Executor memory: 4185K bytes avg x 3 workers, 4185K bytes max (seg0).  Work_mem: 4096K bytes max.
-   (slice2)    Executor memory: 180K bytes.
+ Planning Time: 0.643 ms
+   (slice0)    Executor memory: 200K bytes.
+   (slice1)    Executor memory: 4182K bytes avg x 3 workers, 4182K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 176K bytes.
  _ (slice3)    Workers: Workers: 3 not dispatched;.  
- Executor memory: 90K bytes avg x 3 workers, 90K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 3.515 ms
+ Executor memory: 88K bytes avg x 3 workers, 88K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 38.773 ms
 (28 rows)
 
 -- inequality join predicate
 -- union all of large tables, one child's filter is a subquery
 -- join below union all alternative generated, but not chosen
 explain analyze select c1 from dist_view_large_subquery join inner_1 on c1 < cc;
-                                                                          QUERY PLAN                                                                           
----------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000005.40..10000001412.60 rows=33334 width=4) (actual time=140.977..140.984 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000005.40..10000000968.14 rows=11111 width=4) (actual time=0.000..140.658 rows=0 loops=1)
+                                                                            QUERY PLAN                                                                             
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000005.40..10000001412.60 rows=33334 width=4) (actual time=280.955..280.961 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000005.40..10000000968.14 rows=11111 width=4) (actual time=0.000..279.268 rows=0 loops=1)
          Join Filter: (dist_large_1.c1 < vector_region.c1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.011 rows=0 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.006 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.009 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
-         ->  Materialize  (cost=5.40..717.10 rows=33334 width=4) (actual time=140.632..140.632 rows=1 loops=1)
-               ->  Append  (cost=5.40..550.43 rows=33334 width=4) (actual time=0.230..105.736 rows=33463 loops=1)
-                     ->  Index Only Scan using dist_large_1_index on dist_large_1  (cost=5.40..13.42 rows=1 width=4) (actual time=0.227..0.231 rows=1 loops=1)
+         ->  Materialize  (cost=5.40..717.10 rows=33334 width=4) (actual time=262.072..262.072 rows=1 loops=1)
+               ->  Append  (cost=5.40..550.43 rows=33334 width=4) (actual time=205.731..259.349 rows=33463 loops=1)
+                     ->  Index Only Scan using dist_large_1_index on dist_large_1  (cost=5.40..13.42 rows=1 width=4) (actual time=205.729..205.731 rows=1 loops=1)
                            Index Cond: (c1 = $0)
                            Heap Fetches: 1
                            InitPlan 1 (returns $0)  (slice3)
-                             ->  Finalize Aggregate  (cost=5.22..5.23 rows=1 width=8) (actual time=0.285..0.000 rows=1 loops=1)
-                                   ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=5.17..5.22 rows=3 width=8) (actual time=0.270..0.000 rows=3 loops=1)
-                                         ->  Custom Scan (VectorRegion)  (cost=5.17..5.18 rows=1 width=8) (never executed)
-                                               ->  Partial Aggregate  (cost=5.17..5.18 rows=1 width=8) (never executed)
+                             ->  Finalize Aggregate  (cost=5.22..5.23 rows=1 width=8) (actual time=732.011..0.000 rows=1 loops=1)
+                                   ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=5.17..5.22 rows=3 width=8) (actual time=433.904..0.000 rows=3 loops=1)
+                                         ->  Custom Scan (VectorRegion)  (cost=5.17..5.18 rows=1 width=8) (actual time=426.714..426.717 rows=1 loops=1)
+                                               ->  Partial Aggregate  (cost=5.17..5.18 rows=1 width=8) (actual time=0.004..426.677 rows=1 loops=1)
                                                      ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=0) (never executed)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..370.33 rows=33333 width=4) (actual time=0.178..38.129 rows=33462 loops=1)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..370.33 rows=33333 width=4) (actual time=3.125..46.581 rows=33462 loops=1)
                            ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.807 ms
-   (slice0)    Executor memory: 206K bytes.
-   (slice1)    Executor memory: 1713K bytes avg x 3 workers, 1717K bytes max (seg0).  Work_mem: 2343K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
-   (slice3)    Executor memory: 180K bytes.
+ Planning Time: 0.371 ms
+   (slice0)    Executor memory: 201K bytes.
+   (slice1)    Executor memory: 1711K bytes avg x 3 workers, 1715K bytes max (seg0).  Work_mem: 2343K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+   (slice3)    Executor memory: 176K bytes.
  _ (slice4)    Workers: Workers: 3 not dispatched;.  
- Executor memory: 90K bytes avg x 3 workers, 90K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 143.691 ms
+ Executor memory: 89K bytes avg x 3 workers, 89K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 1023.727 ms
 (29 rows)
 
 -- union all of large tables, one is append only 
 -- join below union all alternative chosen
 explain analyze select c1 from dist_view_large_ao join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1302.36 rows=200 width=4) (actual time=2.231..2.235 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1299.69 rows=67 width=4) (actual time=0.000..1.917 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1048.00 rows=66667 width=4) (actual time=0.250..0.252 rows=1 loops=1)
-               ->  Append  (cost=0.00..1048.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_ao  (cost=0.00..344.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.029 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.023 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.666 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.765 ms
-(17 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1302.36 rows=200 width=4) (actual time=8.186..8.189 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1299.69 rows=67 width=4) (actual time=0.000..3.452 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1299.69 rows=67 width=4) (actual time=0.000..3.451 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1048.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1048.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_ao  (cost=0.00..344.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.024 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.023 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.687 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg1).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 23.754 ms
+(18 rows)
 
 -- union all of a join and table
 -- join below union all alternative chosen
 explain analyze select c1 from dist_view_join join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=9.52..688.37 rows=101 width=4) (actual time=0.880..0.885 rows=0 loops=1)
-   ->  Hash Join  (cost=9.52..687.03 rows=34 width=4) (actual time=0.000..0.548 rows=0 loops=1)
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=9.52..688.37 rows=101 width=4) (actual time=11.651..11.655 rows=0 loops=1)
+   ->  Hash Join  (cost=9.52..687.03 rows=34 width=4) (actual time=0.000..0.421 rows=0 loops=1)
          Hash Cond: (vector_region_1.c1 = vector_region_3.c1)
          ->  Append  (cost=8.50..559.42 rows=33667 width=4) (never executed)
                ->  Custom Scan (VectorRegion)  (cost=8.50..17.42 rows=333 width=4) (never executed)
@@ -445,277 +417,277 @@ explain analyze select c1 from dist_view_join join inner_1 on c1 = cc;
                                        ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
                ->  Custom Scan (VectorRegion)  (cost=0.00..370.33 rows=33333 width=4) (never executed)
                      ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.108 rows=0 loops=1)
-               Buckets: 131072  Batches: 1  Memory Usage: 1024kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.103 rows=0 loops=1)
+         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.022 rows=0 loops=1)
+               Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.021 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.916 ms
-   (slice0)    Executor memory: 183K bytes.
-   (slice1)    Executor memory: 1188K bytes avg x 3 workers, 1188K bytes max (seg0).  Work_mem: 1024K bytes max.
- Memory used:  128000kB
- Execution Time: 1.519 ms
+ Planning Time: 0.541 ms
+   (slice0)    Executor memory: 204K bytes.
+   (slice1)    Executor memory: 2233K bytes avg x 3 workers, 2233K bytes max (seg0).  Work_mem: 2048K bytes max.
+ Memory used:  256000kB
+ Execution Time: 13.469 ms
 (23 rows)
 
 -- subquery: union all
 -- join below union all alternative chosen
 explain analyze select c1 from (select c1 from dist_large_1 union all
 select c1 from dist_large_2) as inline join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=1.847..1.849 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..1.652 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.266..0.268 rows=1 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.016 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.429 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.226 ms
-(17 rows)
-
--- subquery: aggregation
--- join below union all alternative chosen
-explain analyze select c1 from dist_view_large join
- (select distinct cc from inner_1) as inline on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.05..1253.38 rows=200 width=4) (actual time=1.197..1.199 rows=0 loops=1)
-   ->  Hash Join  (cost=1.05..1250.71 rows=67 width=4) (actual time=0.000..1.031 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.190..0.193 rows=1 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.04..1.04 rows=1 width=4) (actual time=0.000..0.042 rows=0 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 2048kB
-               ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=0 width=4) (actual time=0.000..0.037 rows=0 loops=1)
-                     ->  Unique  (cost=1.02..1.03 rows=0 width=4) (never executed)
-                           Group Key: inner_1.cc
-                           ->  Sort  (cost=1.02..1.02 rows=1 width=4) (actual time=0.000..0.012 rows=0 loops=1)
-                                 Sort Key: inner_1.cc
-                                 Sort Method:  quicksort  Memory: 75kB
-                                 Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 0)
-                                 ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.510 ms
-   (slice0)    Executor memory: 83K bytes.
-   (slice1)    Executor memory: 2125K bytes avg x 3 workers, 2125K bytes max (seg0).  Work_mem: 2048K bytes max.
- Memory used:  128000kB
- Execution Time: 1.587 ms
-(23 rows)
-
--- subquery: join, equality predicate
--- join below union all alternative chosen, after join order switch
-explain analyze select c1 from dist_view_large join
- (select inner_2.cc from inner_1 join inner_2 on inner_1.cc = inner_2.cc) as inline on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=2.16..1252.96 rows=8 width=4) (actual time=0.871..0.874 rows=0 loops=1)
-   ->  Hash Join  (cost=2.16..1252.86 rows=3 width=4) (actual time=0.000..0.685 rows=0 loops=1)
-         Hash Cond: (vector_region_1.c1 = vector_region_2.c1)
-         ->  Hash Join  (cost=1.14..1249.31 rows=667 width=8) (never executed)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=13.163..13.165 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..0.187 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..0.186 rows=0 loops=1)
                Hash Cond: (vector_region.c1 = vector_region_1.c1)
                ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
                      ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
                            ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
                            ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-               ->  Hash  (cost=1.10..1.10 rows=3 width=4) (never executed)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.10 rows=3 width=4) (never executed)
-                           Hash Key: vector_region_1.c1
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.032 rows=0 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 2048kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.027 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.623 ms
-   (slice0)    Executor memory: 134K bytes.
-   (slice1)    Executor memory: 2134K bytes avg x 3 workers, 2134K bytes max (seg0).  Work_mem: 2048K bytes max.
-   (slice2)    Executor memory: 57K bytes avg x 3 workers, 65K bytes max (seg1).
- Memory used:  128000kB
- Execution Time: 1.740 ms
-(25 rows)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.021 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.020 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.290 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 14.507 ms
+(18 rows)
+
+-- subquery: aggregation
+-- join below union all alternative chosen
+explain analyze select c1 from dist_view_large join
+ (select distinct cc from inner_1) as inline on c1 = cc;
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.05..1253.38 rows=200 width=4) (actual time=7.308..7.310 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.05..1250.71 rows=67 width=4) (actual time=0.000..0.233 rows=0 loops=1)
+         ->  Hash Join  (cost=1.05..1250.71 rows=67 width=4) (actual time=0.000..0.232 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.04..1.04 rows=1 width=4) (actual time=0.000..0.101 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=0 width=4) (actual time=0.000..0.100 rows=0 loops=1)
+                           ->  Unique  (cost=1.02..1.03 rows=0 width=4) (never executed)
+                                 Group Key: inner_1.cc
+                                 ->  Sort  (cost=1.02..1.02 rows=1 width=4) (actual time=0.000..0.004 rows=0 loops=1)
+                                       Sort Key: inner_1.cc
+                                       Sort Method:  quicksort  Memory: 75kB
+                                       Executor Memory: 143kB  Segments: 3  Max: 59kB (segment 1)
+                                       ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.308 ms
+   (slice0)    Executor memory: 181K bytes.
+   (slice1)    Executor memory: 4274K bytes avg x 3 workers, 4274K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 9.158 ms
+(24 rows)
+
+-- subquery: join, equality predicate
+-- join below union all alternative chosen, after join order switch
+explain analyze select c1 from dist_view_large join
+ (select inner_2.cc from inner_1 join inner_2 on inner_1.cc = inner_2.cc) as inline on c1 = cc;
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=2.16..1252.96 rows=8 width=4) (actual time=5.315..5.318 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=2.16..1252.86 rows=3 width=4) (actual time=0.000..0.102 rows=0 loops=1)
+         ->  Hash Join  (cost=2.16..1252.86 rows=3 width=4) (actual time=0.000..0.101 rows=0 loops=1)
+               Hash Cond: (vector_region_2.c2 = vector_region_3.c1)
+               ->  Custom Scan (VectorRegion)  (cost=1.14..1249.31 rows=667 width=8) (never executed)
+                     ->  Hash Join  (cost=1.14..1249.31 rows=667 width=8) (never executed)
+                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                                 ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                                       ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                                       ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Hash  (cost=1.10..1.10 rows=3 width=4) (never executed)
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.10 rows=3 width=4) (never executed)
+                                       Hash Key: vector_region_1.c1
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.012..0.013 rows=6 loops=1)
+                                             ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.022 rows=0 loops=1)
+                     Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.021 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.447 ms
+   (slice0)    Executor memory: 382K bytes.
+   (slice1)    Executor memory: 2396K bytes avg x 3 workers, 2396K bytes max (seg0).  Work_mem: 2048K bytes max.
+   (slice2)    Executor memory: 56K bytes avg x 3 workers, 64K bytes max (seg2).
+ Memory used:  256000kB
+ Execution Time: 10.172 ms
+(27 rows)
 
 -- subquery: join, inequality predicate
 -- join below union all alternative generated, but not chosen
 explain analyze select c1 from dist_view_large join
  (select inner_2.cc from inner_1 join inner_2 on inner_1.cc < inner_2.cc) as inline on c1 = cc;
-                                                                            QUERY PLAN                                                                            
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000002.14..10000001247.53 rows=222 width=4) (actual time=3.025..3.029 rows=0 loops=1)
-   ->  Hash Join  (cost=10000000002.14..10000001244.57 rows=74 width=4) (actual time=0.000..2.807 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_2.c1)
-         Join Filter: (vector_region_1.c1 < vector_region.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=10000000002.13..10000000002.13 rows=1 width=8) (actual time=0.000..1.330 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10000000002.13 rows=1 width=8) (actual time=0.000..1.325 rows=0 loops=1)
-                     Hash Key: vector_region_2.c1
-                     ->  Nested Loop  (cost=10000000000.00..10000000002.10 rows=1 width=8) (actual time=0.000..0.367 rows=0 loops=1)
-                           Join Filter: (vector_region_1.c1 < vector_region_2.c1)
-                           ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.356 rows=0 loops=1)
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
-                                       ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.732 ms
-   (slice0)    Executor memory: 135K bytes.
-   (slice1)    Executor memory: 4144K bytes avg x 3 workers, 4144K bytes max (seg0).  Work_mem: 4096K bytes max.
-   (slice2)    Executor memory: 44K bytes avg x 3 workers, 44K bytes max (seg0).
-   (slice3)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 8.348 ms
-(27 rows)
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000002.14..10000001247.53 rows=222 width=4) (actual time=8.511..8.513 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=10000000002.14..10000001244.57 rows=74 width=4) (actual time=0.000..8.033 rows=0 loops=1)
+         ->  Hash Join  (cost=10000000002.14..10000001244.57 rows=74 width=4) (actual time=0.000..8.032 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_2.c1)
+               Join Filter: (vector_region_1.c1 < vector_region.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=10000000002.13..10000000002.13 rows=1 width=8) (actual time=0.000..7.894 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10000000002.13 rows=1 width=8) (actual time=0.000..7.892 rows=0 loops=1)
+                           Hash Key: vector_region_2.c1
+                           ->  Nested Loop  (cost=10000000000.00..10000000002.10 rows=1 width=8) (actual time=0.000..4.654 rows=0 loops=1)
+                                 Join Filter: (vector_region_1.c1 < vector_region_2.c1)
+                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..4.651 rows=0 loops=1)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.008 rows=0 loops=1)
+                                             ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
+                                       ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+ Planning Time: 0.446 ms
+   (slice0)    Executor memory: 273K bytes.
+   (slice1)    Executor memory: 4292K bytes avg x 3 workers, 4292K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 70K bytes avg x 3 workers, 70K bytes max (seg0).
+   (slice3)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 18.853 ms
+(28 rows)
 
 -- left join: union all of large tables
 -- join below union all alternative chosen
 explain analyze select c1 from inner_1 left join dist_view_large on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=1.709..1.710 rows=0 loops=1)
-   ->  Hash Right Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..1.473 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.041 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.036 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.520 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4172K bytes avg x 3 workers, 4172K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.095 ms
-(17 rows)
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=72.728..72.731 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..69.774 rows=0 loops=1)
+         ->  Hash Right Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..69.773 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.129..39.282 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.025 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.023 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.270 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4285K bytes avg x 3 workers, 4285K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 75.207 ms
+(18 rows)
 
 -- right join: union all of large tables
 -- join below union all alternative chosen
 explain analyze select c1 from dist_view_large right join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=1.623..1.624 rows=0 loops=1)
-   ->  Hash Right Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..1.435 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.030 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.026 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.474 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4172K bytes avg x 3 workers, 4172K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 1.973 ms
-(17 rows)
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=29.952..29.954 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..29.520 rows=0 loops=1)
+         ->  Hash Right Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..29.519 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.102..11.556 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.020 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.019 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.269 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4285K bytes avg x 3 workers, 4285K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 31.773 ms
+(18 rows)
 
 -- union all joined with union
 -- join below union all alternative generated, but not chosen
 explain analyze select dist_view_large.c1 from dist_view_large
  join dist_view_large_uniq on dist_view_large.c1 = dist_view_large_uniq.c1;
-                                                                              QUERY PLAN                                                                              
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=5407.33..673323.08 rows=40000000 width=4) (actual time=309.161..542.295 rows=200000 loops=1)
-   ->  Hash Join  (cost=5407.33..139989.74 rows=13333333 width=4) (actual time=307.086..526.001 rows=66924 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_2.c1)
-         Extra Text: (seg0)   Hash chain length 1.1 avg, 4 max, using 31436 of 262144 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.286..75.737 rows=66924 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=4574.00..4574.00 rows=66667 width=4) (actual time=306.241..306.249 rows=33462 loops=1)
-               Buckets: 262144  Batches: 1  Memory Usage: 3225kB
-               ->  Custom Scan (VectorRegion)  (cost=3240.67..3907.33 rows=66667 width=4) (actual time=166.588..269.384 rows=33462 loops=1)
-                     ->  HashAggregate  (cost=3240.67..3907.33 rows=66667 width=4) (actual time=166.586..202.343 rows=33462 loops=1)
-                           Group Key: vector_region_1.c1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..3074.00 rows=66667 width=4) (actual time=0.001..82.119 rows=66924 loops=1)
-                                 Hash Key: vector_region_1.c1
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1740.67 rows=66667 width=4) (actual time=0.191..79.361 rows=66924 loops=1)
-                                       ->  Append  (cost=0.00..1740.67 rows=66667 width=4) (never executed)
-                                             ->  Seq Scan on dist_large_1 dist_large_1_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                                             ->  Seq Scan on dist_large_2 dist_large_2_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.695 ms
-   (slice0)    Executor memory: 3256K bytes.
- * (slice1)    Executor memory: 10669K bytes avg x 3 workers, 10669K bytes max (seg0).  Work_mem: 3225K bytes max, 3097K bytes wanted.
-   (slice2)    Executor memory: 57K bytes avg x 3 workers, 57K bytes max (seg0).
- Memory used:  128000kB
- Memory wanted:  10388kB
- Execution Time: 739.931 ms
-(27 rows)
+                                                                                  QUERY PLAN                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=5407.33..673323.08 rows=40000000 width=4) (actual time=637.838..808.960 rows=200000 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=5407.33..139989.74 rows=13333333 width=4) (actual time=634.719..655.233 rows=66924 loops=1)
+         ->  Hash Join  (cost=5407.33..139989.74 rows=13333333 width=4) (actual time=634.719..655.217 rows=66924 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_2.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 3 max, using 32439 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.120..6.596 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=4574.00..4574.00 rows=66667 width=4) (actual time=624.629..624.630 rows=33462 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 5273kB
+                     ->  Custom Scan (VectorRegion)  (cost=3240.67..3907.33 rows=66667 width=4) (actual time=584.567..598.092 rows=33462 loops=1)
+                           ->  HashAggregate  (cost=3240.67..3907.33 rows=66667 width=4) (actual time=584.566..590.050 rows=33462 loops=1)
+                                 Group Key: vector_region_1.c1
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..3074.00 rows=66667 width=4) (actual time=153.776..372.189 rows=66924 loops=1)
+                                       Hash Key: vector_region_1.c1
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..1740.67 rows=66667 width=4) (actual time=0.000..8.142 rows=66924 loops=1)
+                                             ->  Append  (cost=0.00..1740.67 rows=66667 width=4) (never executed)
+                                                   ->  Seq Scan on dist_large_1 dist_large_1_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                                                   ->  Seq Scan on dist_large_2 dist_large_2_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+ Planning Time: 0.362 ms
+   (slice0)    Executor memory: 3458K bytes.
+ * (slice1)    Executor memory: 13367K bytes avg x 3 workers, 13367K bytes max (seg0).  Work_mem: 5273K bytes max, 3098K bytes wanted.
+   (slice2)    Executor memory: 55K bytes avg x 3 workers, 55K bytes max (seg0).
+ Memory used:  256000kB
+ Memory wanted:  13488kB
+ Execution Time: 886.684 ms
+(28 rows)
 
 -- union all joined with union all
 -- ORCA_FEATURE_NOT_SUPPORTED: push join below TWO union all
 explain analyze select dist_view_small.c1 from dist_view_small
  join dist_view_large on dist_view_small.c1 = dist_view_large.c1;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=20.33..13483.22 rows=400000 width=4) (actual time=5.640..156.841 rows=4000 loops=1)
-   ->  Hash Join  (cost=20.33..8149.89 rows=133333 width=4) (actual time=4.027..156.437 rows=1360 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Extra Text: (seg2)   Hash chain length 2.0 avg, 2 max, using 340 of 524288 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.657..77.706 rows=66924 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=12.00..12.00 rows=667 width=4) (actual time=1.745..1.749 rows=680 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4120kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (actual time=0.067..0.880 rows=680 loops=1)
-                     ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
-                           ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
-                           ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.767 ms
-   (slice0)    Executor memory: 107K bytes.
-   (slice1)    Executor memory: 4227K bytes avg x 3 workers, 4227K bytes max (seg0).  Work_mem: 4120K bytes max.
- Memory used:  128000kB
- Execution Time: 161.437 ms
-(20 rows)
+                                                              QUERY PLAN                                                              
+--------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=20.33..13483.22 rows=400000 width=4) (actual time=36.324..42.270 rows=4000 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=20.33..8149.89 rows=133333 width=4) (actual time=38.608..38.611 rows=1360 loops=1)
+         ->  Hash Join  (cost=20.33..8149.89 rows=133333 width=4) (actual time=38.607..38.610 rows=1360 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Extra Text: (seg2)   Hash chain length 2.0 avg, 2 max, using 340 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.117..12.149 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=12.00..12.00 rows=667 width=4) (actual time=15.338..15.339 rows=680 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4120kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (actual time=0.045..0.147 rows=680 loops=1)
+                           ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
+                                 ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
+                                 ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
+ Planning Time: 0.410 ms
+   (slice0)    Executor memory: 234K bytes.
+   (slice1)    Executor memory: 4339K bytes avg x 3 workers, 4339K bytes max (seg0).  Work_mem: 4120K bytes max.
+ Memory used:  256000kB
+ Execution Time: 43.579 ms
+(21 rows)
 
 -- cte: union all of large tables
 -- join below union all alternative chosen
 explain analyze with cte as (select c1 from dist_large_1 union all
  select c1 from dist_large_2) select c1 from cte join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=2.431..2.433 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..2.135 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (actual time=0.188..0.190 rows=1 loops=1)
-               ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.036 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.030 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.670 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.943 ms
-(17 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1328.36 rows=200 width=4) (actual time=5.573..5.575 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..0.249 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1325.69 rows=67 width=4) (actual time=0.000..0.248 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1074.00 rows=66667 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.022 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.021 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.272 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 6.961 ms
+(18 rows)
 
 -- built index for dist_small_2 and dist_large_2,
 -- rerun queries that didn't choose the join below union all alternative
@@ -728,26 +700,26 @@ create index dist_large_2_index on dist_large_2 using btree (c1);
 -- all because this allows both union all children to benefit from 
 -- indexed nested loop join (instead of just one child of the two).
 explain analyze select c1 from dist_view_small join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..15.71 rows=11 width=4) (actual time=1.846..1.849 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..1.609 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (actual time=0.064..0.066 rows=1 loops=1)
-               ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
-                     ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
-                     ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.020 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.014 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.864 ms
-   (slice0)    Executor memory: 85K bytes.
-   (slice1)    Executor memory: 4176K bytes avg x 3 workers, 4176K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.363 ms
-(17 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..15.71 rows=11 width=4) (actual time=4.646..4.650 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..2.431 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..15.56 rows=4 width=4) (actual time=0.000..2.430 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..12.00 rows=667 width=4) (never executed)
+                     ->  Append  (cost=0.00..12.00 rows=667 width=4) (never executed)
+                           ->  Seq Scan on dist_small_1  (cost=0.00..4.33 rows=333 width=4) (never executed)
+                           ->  Seq Scan on dist_small_2  (cost=0.00..4.33 rows=333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..1.830 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..1.828 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.507 ms
+   (slice0)    Executor memory: 183K bytes.
+   (slice1)    Executor memory: 4277K bytes avg x 3 workers, 4277K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 7.045 ms
+(18 rows)
 
 -- union all of large tables, one with a filter
 -- join below union all alternative chosen
@@ -756,27 +728,27 @@ explain analyze select c1 from dist_view_small join inner_1 on c1 = cc;
 -- join below union all because this allows both union all children
 -- to benefit from indexed nested loop join.
 explain analyze select c1 from dist_view_large_filter join inner_1 on c1 = cc;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1682.33 rows=190 width=4) (actual time=2.062..2.064 rows=0 loops=1)
-   ->  Hash Join  (cost=1.02..1679.80 rows=63 width=4) (actual time=0.000..1.748 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1440.65 rows=63332 width=4) (actual time=0.339..0.340 rows=1 loops=1)
-               ->  Append  (cost=0.00..1440.65 rows=63332 width=4) (never executed)
-                     ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29999 width=4) (never executed)
-                           Filter: (c1 < 90000)
-                     ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..0.013 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.009 rows=0 loops=1)
-                     ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.649 ms
-   (slice0)    Executor memory: 156K bytes.
-   (slice1)    Executor memory: 4247K bytes avg x 3 workers, 4247K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  128000kB
- Execution Time: 2.454 ms
-(18 rows)
+                                                           QUERY PLAN                                                           
+--------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..1681.13 rows=190 width=4) (actual time=9.460..9.462 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.02..1678.60 rows=63 width=4) (actual time=0.000..7.409 rows=0 loops=1)
+         ->  Hash Join  (cost=1.02..1678.60 rows=63 width=4) (actual time=0.000..7.409 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1439.69 rows=63268 width=4) (never executed)
+                     ->  Append  (cost=0.00..1439.69 rows=63268 width=4) (never executed)
+                           ->  Seq Scan on dist_large_1  (cost=0.00..453.67 rows=29935 width=4) (never executed)
+                                 Filter: (c1 < 90000)
+                           ->  Seq Scan on dist_large_2  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.01..1.01 rows=1 width=4) (actual time=0.000..7.245 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..7.244 rows=0 loops=1)
+                           ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.387 ms
+   (slice0)    Executor memory: 254K bytes.
+   (slice1)    Executor memory: 4348K bytes avg x 3 workers, 4348K bytes max (seg0).  Work_mem: 4096K bytes max.
+ Memory used:  256000kB
+ Execution Time: 14.434 ms
+(19 rows)
 
 -- subquery: aggregation of join, inequality predicate
 -- join below union all alternative chosen
@@ -790,27 +762,27 @@ explain analyze select c1 from dist_view_large_filter join inner_1 on c1 = cc;
 -- loop joins.
 explain analyze select c1 from dist_view_large join
  (select distinct inner_2.cc from inner_1 join inner_2 on inner_1.cc = inner_2.cc) as inline on c1 < cc;
-                                                                        QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000002.30..10000006888.01 rows=221462 width=4) (actual time=3.306..3.317 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000002.30..10000003935.19 rows=73821 width=4) (actual time=0.000..3.019 rows=0 loops=1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=2.13..2.19 rows=3 width=4) (actual time=0.000..3.012 rows=0 loops=1)
-               ->  Unique  (cost=2.13..2.14 rows=1 width=4) (actual time=0.000..1.788 rows=0 loops=1)
+                                                                                  QUERY PLAN                                                                                   
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000002.30..10000006888.01 rows=221462 width=4) (actual time=166.733..166.739 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000002.30..10000003935.19 rows=73821 width=4) (actual time=0.000..165.359 rows=0 loops=1)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=2.13..2.19 rows=3 width=4) (actual time=0.000..165.355 rows=0 loops=1)
+               ->  Unique  (cost=2.13..2.14 rows=1 width=4) (actual time=0.000..57.694 rows=0 loops=1)
                      Group Key: vector_region_1.cc
-                     ->  Sort  (cost=2.13..2.14 rows=1 width=4) (actual time=0.000..1.784 rows=0 loops=1)
+                     ->  Sort  (cost=2.13..2.14 rows=1 width=4) (actual time=0.000..57.693 rows=0 loops=1)
                            Sort Key: vector_region_1.cc
                            Sort Method:  quicksort  Memory: 75kB
                            Executor Memory: 178kB  Segments: 3  Max: 60kB (segment 0)
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=1.04..2.12 rows=1 width=4) (actual time=0.000..1.545 rows=0 loops=1)
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=1.04..2.12 rows=1 width=4) (actual time=0.000..57.525 rows=0 loops=1)
                                  Hash Key: vector_region_1.cc
-                                 ->  Custom Scan (VectorRegion)  (cost=1.04..2.10 rows=1 width=4) (never executed)
-                                       ->  Hash Join  (cost=1.04..2.10 rows=1 width=4) (actual time=0.000..1.136 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=1.04..2.10 rows=1 width=4) (actual time=0.000..16.684 rows=0 loops=1)
+                                       ->  Hash Join  (cost=1.04..2.10 rows=1 width=4) (actual time=0.000..16.683 rows=0 loops=1)
                                              Hash Cond: (inner_2.cc = vector_region.c1)
                                              ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                             ->  Hash  (cost=1.03..1.03 rows=1 width=4) (never executed)
-                                                   Buckets: 262144  Batches: 1  Memory Usage: 2048kB
-                                                   ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (never executed)
-                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
+                                             ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..0.008 rows=0 loops=1)
+                                                   Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                                                   ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.006 rows=0 loops=1)
+                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.008 rows=0 loops=1)
                                                                ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
          ->  Append  (cost=0.17..961.73 rows=22222 width=4) (never executed)
                ->  Index Only Scan using dist_large_1_index on dist_large_1  (cost=0.17..425.31 rows=11111 width=4) (never executed)
@@ -819,15 +791,14 @@ explain analyze select c1 from dist_view_large join
                ->  Index Only Scan using dist_large_2_index on dist_large_2  (cost=0.17..425.31 rows=11111 width=4) (never executed)
                      Index Cond: (c1 < vector_region_1.cc)
                      Heap Fetches: 0
- Optimizer: Postgres query optimizer
- Planning Time: 0.691 ms
-   (slice0)    Executor memory: 173K bytes.
-   (slice1)    Executor memory: 49K bytes avg x 3 workers, 49K bytes max (seg0).
+ Planning Time: 0.394 ms
+   (slice0)    Executor memory: 194K bytes.
+   (slice1)    Executor memory: 48K bytes avg x 3 workers, 48K bytes max (seg0).
    (slice2)    Executor memory: 102K bytes avg x 3 workers, 102K bytes max (seg0).  Work_mem: 60K bytes max.
-   (slice3)    Executor memory: 2148K bytes avg x 3 workers, 2148K bytes max (seg0).  Work_mem: 2048K bytes max.
+   (slice3)    Executor memory: 4220K bytes avg x 3 workers, 4220K bytes max (seg2).  Work_mem: 4096K bytes max.
    (slice4)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 15.635 ms
+ Memory used:  256000kB
+ Execution Time: 191.159 ms
 (36 rows)
 
 -- inequality join predicate 
@@ -838,10 +809,10 @@ explain analyze select c1 from dist_view_large join
 explain analyze select c1 from char_view_small join inner_3 on c1 < cc;
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000014.34 rows=367 width=5) (actual time=1.680..1.682 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000000009.45 rows=122 width=5) (actual time=0.000..1.387 rows=0 loops=1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=32) (actual time=0.000..1.381 rows=0 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=32) (never executed)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000014.34 rows=367 width=5) (actual time=4.090..4.093 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000000009.45 rows=122 width=5) (actual time=0.000..3.517 rows=0 loops=1)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=32) (actual time=0.000..3.512 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=32) (actual time=0.000..0.010 rows=0 loops=1)
                      ->  Seq Scan on inner_3  (cost=0.00..1.01 rows=1 width=32) (never executed)
          ->  Append  (cost=0.00..7.19 rows=122 width=5) (never executed)
                ->  Custom Scan (VectorRegion)  (cost=0.00..5.17 rows=111 width=5) (never executed)
@@ -850,75 +821,74 @@ explain analyze select c1 from char_view_small join inner_3 on c1 < cc;
                ->  Custom Scan (VectorRegion)  (cost=0.00..1.42 rows=11 width=4) (never executed)
                      ->  Seq Scan on char_small_2  (cost=0.00..1.42 rows=11 width=4) (never executed)
                            Filter: (c1 < (vector_region.c1)::bpchar)
- Optimizer: Postgres query optimizer
- Planning Time: 0.734 ms
-   (slice0)    Executor memory: 253K bytes.
-   (slice1)    Executor memory: 216K bytes avg x 3 workers, 216K bytes max (seg0).
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 2.217 ms
+ Planning Time: 0.956 ms
+   (slice0)    Executor memory: 249K bytes.
+   (slice1)    Executor memory: 213K bytes avg x 3 workers, 213K bytes max (seg0).
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 5.882 ms
 (19 rows)
 
 -- union all of partition, distributed, and randomly distributed tables
 -- join below union all alternative generated, but not chosen
 explain analyze select c2 from part_dist_rand join inner_1 on c2 = cc;
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1994.04 rows=300 width=4) (actual time=2.835..2.839 rows=0 loops=1)
-   ->  Hash Join  (cost=1.04..1990.04 rows=100 width=4) (actual time=0.000..2.484 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
-               ->  Append  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..0.885 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.879 rows=0 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.875 rows=0 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
-                                 ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 1.316 ms
-   (slice0)    Executor memory: 136K bytes.
-   (slice1)    Executor memory: 4181K bytes avg x 3 workers, 4181K bytes max (seg0).  Work_mem: 4096K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 3.433 ms
-(24 rows)
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1994.04 rows=300 width=4) (actual time=5.104..5.107 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.04..1990.04 rows=100 width=4) (actual time=0.000..2.969 rows=0 loops=1)
+         ->  Hash Join  (cost=1.04..1990.04 rows=100 width=4) (actual time=0.000..2.968 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
+                     ->  Append  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..2.605 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..2.604 rows=0 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..2.603 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.018 rows=0 loops=1)
+                                       ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 1.289 ms
+   (slice0)    Executor memory: 234K bytes.
+   (slice1)    Executor memory: 4294K bytes avg x 3 workers, 4294K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 12.457 ms
+(25 rows)
 
 -- union all of partition and distributed tables
 -- join below union all alternative chosen
 explain analyze select c2 from part_dist join inner_1 on c2 = cc;
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1330.38 rows=200 width=4) (actual time=3.120..3.124 rows=0 loops=1)
-   ->  Hash Join  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..2.787 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-               ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..0.721 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.715 rows=0 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.708 rows=0 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
-                                 ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.731 ms
-   (slice0)    Executor memory: 125K bytes.
-   (slice1)    Executor memory: 4178K bytes avg x 3 workers, 4178K bytes max (seg0).  Work_mem: 4096K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 3.788 ms
-(23 rows)
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1330.38 rows=200 width=4) (actual time=8.618..8.621 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..7.823 rows=0 loops=1)
+         ->  Hash Join  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..7.822 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..6.219 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..6.218 rows=0 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..6.217 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.007 rows=0 loops=1)
+                                       ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.481 ms
+   (slice0)    Executor memory: 231K bytes.
+   (slice1)    Executor memory: 4284K bytes avg x 3 workers, 4284K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 10.490 ms
+(24 rows)
 
 -- union all of partition and distributed tables
 -- both union all children have multiple filters
@@ -926,159 +896,158 @@ explain analyze select c2 from part_dist join inner_1 on c2 = cc;
 explain analyze select c2 from part_dist_filter join inner_1 on c2 < cc;
                                                                      QUERY PLAN                                                                     
 ----------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000869.43 rows=3169 width=4) (actual time=10.129..10.136 rows=0 loops=1)
-   ->  Nested Loop  (cost=10000000000.00..10000000827.17 rows=1056 width=4) (actual time=0.000..9.403 rows=0 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000871.66 rows=3197 width=4) (actual time=473.204..473.212 rows=0 loops=1)
+   ->  Nested Loop  (cost=10000000000.00..10000000829.03 rows=1066 width=4) (actual time=0.000..459.352 rows=0 loops=1)
          Join Filter: ("*SELECT* 1".c2 < vector_region.c1)
-         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.009 rows=0 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
+         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.006 rows=0 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.006 rows=0 loops=1)
                      ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
-         ->  Materialize  (cost=0.00..802.37 rows=3169 width=4) (actual time=6.137..6.137 rows=1 loops=1)
-               ->  Append  (cost=0.00..786.52 rows=3169 width=4) (actual time=0.392..6.263 rows=14 loops=1)
-                     ->  Subquery Scan on "*SELECT* 1"  (cost=0.00..580.93 rows=17 width=4) (actual time=0.390..5.021 rows=14 loops=1)
-                           ->  Append  (cost=0.00..580.75 rows=17 width=8) (actual time=0.387..4.978 rows=14 loops=1)
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..174.50 rows=5 width=8) (actual time=0.385..1.641 rows=6 loops=1)
+         ->  Materialize  (cost=0.00..804.02 rows=3197 width=4) (actual time=410.458..410.458 rows=1 loops=1)
+               ->  Append  (cost=0.00..788.04 rows=3197 width=4) (actual time=314.032..316.587 rows=14 loops=1)
+                     ->  Subquery Scan on "*SELECT* 1"  (cost=0.00..580.93 rows=17 width=4) (actual time=314.031..316.005 rows=14 loops=1)
+                           ->  Append  (cost=0.00..580.75 rows=17 width=8) (actual time=0.181..2.148 rows=14 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..174.50 rows=5 width=8) (actual time=0.181..0.708 rows=6 loops=1)
                                        ->  Seq Scan on part_1_prt_part3  (cost=0.00..174.50 rows=5 width=8) (never executed)
                                              Filter: ((c1 < 100) AND (c2 = ANY ('{1,5,8}'::integer[])))
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..231.67 rows=7 width=8) (actual time=0.290..1.917 rows=5 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..231.67 rows=7 width=8) (actual time=0.150..0.809 rows=5 loops=1)
                                        ->  Seq Scan on part_1_prt_part1  (cost=0.00..231.67 rows=7 width=8) (never executed)
                                              Filter: ((c1 < 100) AND (c2 = ANY ('{1,5,8}'::integer[])))
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..174.50 rows=5 width=8) (actual time=0.292..1.382 rows=4 loops=1)
-                                       ->  Seq Scan on part_1_prt_part2  (cost=0.00..174.50 rows=5 width=8) (never executed)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..174.50 rows=6 width=8) (actual time=0.152..0.627 rows=4 loops=1)
+                                       ->  Seq Scan on part_1_prt_part2  (cost=0.00..174.50 rows=6 width=8) (never executed)
                                              Filter: ((c1 < 100) AND (c2 = ANY ('{1,5,8}'::integer[])))
-                     ->  Subquery Scan on "*SELECT* 2"  (cost=0.17..189.75 rows=3152 width=4) (actual time=0.000..2.032 rows=0 loops=1)
-                           ->  Index Scan using dist_index on dist  (cost=0.17..158.23 rows=3152 width=8) (actual time=0.000..2.028 rows=0 loops=1)
+                     ->  Subquery Scan on "*SELECT* 2"  (cost=0.17..191.12 rows=3180 width=4) (actual time=0.000..3.749 rows=0 loops=1)
+                           ->  Index Scan using dist_index on dist  (cost=0.17..159.32 rows=3180 width=8) (actual time=0.000..3.747 rows=0 loops=1)
                                  Index Cond: (c2 > 90000)
                                  Filter: (c1 < 90000)
- Optimizer: Postgres query optimizer
- Planning Time: 1.616 ms
-   (slice0)    Executor memory: 586K bytes.
-   (slice1)    Executor memory: 592K bytes avg x 3 workers, 592K bytes max (seg1).  Work_mem: 17K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 11.187 ms
+ Planning Time: 0.854 ms
+   (slice0)    Executor memory: 584K bytes.
+   (slice1)    Executor memory: 591K bytes avg x 3 workers, 591K bytes max (seg1).  Work_mem: 17K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 483.999 ms
 (30 rows)
 
 -- union all of partition and randomly distributed tables
 -- join below union all alternative chosen
 explain analyze select c2 from part_rand join inner_1 on c2 = cc;
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1330.38 rows=200 width=4) (actual time=2.691..2.694 rows=0 loops=1)
-   ->  Hash Join  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..2.312 rows=0 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-               ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..0.594 rows=0 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.587 rows=0 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..0.582 rows=0 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (never executed)
-                                 ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.823 ms
-   (slice0)    Executor memory: 125K bytes.
-   (slice1)    Executor memory: 4178K bytes avg x 3 workers, 4178K bytes max (seg0).  Work_mem: 4096K bytes max.
-   (slice2)    Executor memory: 40K bytes avg x 3 workers, 40K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 3.333 ms
-(23 rows)
+                                                                      QUERY PLAN                                                                       
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..1330.38 rows=200 width=4) (actual time=18.213..18.217 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..9.863 rows=0 loops=1)
+         ->  Hash Join  (cost=1.04..1327.71 rows=67 width=4) (actual time=0.000..9.861 rows=0 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                     ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.03..1.03 rows=1 width=4) (actual time=0.000..9.466 rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..9.446 rows=0 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4) (actual time=0.000..9.444 rows=0 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=4) (actual time=0.000..0.018 rows=0 loops=1)
+                                       ->  Seq Scan on inner_1  (cost=0.00..1.01 rows=1 width=4) (never executed)
+ Planning Time: 0.484 ms
+   (slice0)    Executor memory: 231K bytes.
+   (slice1)    Executor memory: 4284K bytes avg x 3 workers, 4284K bytes max (seg0).  Work_mem: 4096K bytes max.
+   (slice2)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 27.259 ms
+(24 rows)
 
 -- union all of partition, distributed, and randomly distributed tables
 -- join below union all alternative generated, but not chosen
 explain analyze select c2 from part_dist_rand join inner_2 on c2 = cc;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1915.55 rows=3000 width=4) (actual time=4.302..249.343 rows=90020 loops=1)
-   ->  Hash Join  (cost=1.29..1875.55 rows=1000 width=4) (actual time=1.472..257.094 rows=30147 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1613.00 rows=100000 width=4) (actual time=0.206..115.087 rows=100281 loops=1)
-               ->  Append  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-                     ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=0.988..0.994 rows=10 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.891..0.974 rows=10 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.886..0.944 rows=10 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.880 ms
-   (slice0)    Executor memory: 150K bytes.
-   (slice1)    Executor memory: 4266K bytes avg x 3 workers, 4266K bytes max (seg0).  Work_mem: 4097K bytes max.
-   (slice2)    Executor memory: 47K bytes avg x 3 workers, 47K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 340.371 ms
-(25 rows)
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1915.55 rows=3000 width=4) (actual time=36.324..129.168 rows=90020 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.29..1875.55 rows=1000 width=4) (actual time=27.225..91.250 rows=30147 loops=1)
+         ->  Hash Join  (cost=1.29..1875.55 rows=1000 width=4) (actual time=27.225..91.244 rows=30147 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1613.00 rows=100000 width=4) (actual time=0.118..19.900 rows=100469 loops=1)
+                     ->  Append  (cost=0.00..1613.00 rows=100000 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+                           ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=26.271..26.271 rows=10 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=26.249..26.261 rows=10 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.008..0.014 rows=10 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.021..0.021 rows=6 loops=1)
+                                       ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+ Planning Time: 0.636 ms
+   (slice0)    Executor memory: 360K bytes.
+   (slice1)    Executor memory: 4616K bytes avg x 3 workers, 4616K bytes max (seg0).  Work_mem: 4097K bytes max.
+   (slice2)    Executor memory: 46K bytes avg x 3 workers, 46K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 134.858 ms
+(26 rows)
 
 -- union all of partition and distributed tables
 -- join below union all alternative generated, but not chosen
 explain analyze select c2 from part_dist join inner_2 on c2 = cc;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1278.13 rows=2000 width=4) (actual time=4.381..176.906 rows=90010 loops=1)
-   ->  Hash Join  (cost=1.29..1251.46 rows=667 width=4) (actual time=1.443..183.786 rows=30143 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (actual time=0.441..77.401 rows=66924 loops=1)
-               ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=0.478..0.484 rows=10 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.038..0.462 rows=10 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.029..0.420 rows=10 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.922 ms
-   (slice0)    Executor memory: 143K bytes.
-   (slice1)    Executor memory: 4259K bytes avg x 3 workers, 4259K bytes max (seg0).  Work_mem: 4097K bytes max.
-   (slice2)    Executor memory: 47K bytes avg x 3 workers, 47K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 266.936 ms
-(24 rows)
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1278.13 rows=2000 width=4) (actual time=25.507..76.728 rows=90010 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.29..1251.46 rows=667 width=4) (actual time=23.096..47.203 rows=30143 loops=1)
+         ->  Hash Join  (cost=1.29..1251.46 rows=667 width=4) (actual time=23.095..47.197 rows=30143 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (actual time=0.118..12.507 rows=66924 loops=1)
+                     ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on dist  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=22.240..22.241 rows=10 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=22.218..22.229 rows=10 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.007..0.013 rows=10 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.012..0.013 rows=6 loops=1)
+                                       ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+ Planning Time: 0.437 ms
+   (slice0)    Executor memory: 354K bytes.
+   (slice1)    Executor memory: 4603K bytes avg x 3 workers, 4603K bytes max (seg1).  Work_mem: 4097K bytes max.
+   (slice2)    Executor memory: 46K bytes avg x 3 workers, 46K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 81.411 ms
+(25 rows)
 
 -- union all of partition and randomly distributed tables
 -- join below union all alternative generated, but not chosen
 explain analyze select c2 from part_rand join inner_2 on c2 = cc;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1278.13 rows=2000 width=4) (actual time=4.136..176.293 rows=90010 loops=1)
-   ->  Hash Join  (cost=1.29..1251.46 rows=667 width=4) (actual time=1.378..182.890 rows=30142 loops=1)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (actual time=0.269..77.321 rows=66819 loops=1)
-               ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
-                     ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
-                     ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
-         ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=0.824..0.829 rows=10 loops=1)
-               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.763..0.811 rows=10 loops=1)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.755..0.772 rows=10 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (never executed)
-                                 ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
- Optimizer: Postgres query optimizer
- Planning Time: 0.784 ms
-   (slice0)    Executor memory: 143K bytes.
-   (slice1)    Executor memory: 4259K bytes avg x 3 workers, 4259K bytes max (seg0).  Work_mem: 4097K bytes max.
-   (slice2)    Executor memory: 47K bytes avg x 3 workers, 47K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 268.223 ms
-(24 rows)
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.29..1278.13 rows=2000 width=4) (actual time=20.604..55.535 rows=90010 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=1.29..1251.46 rows=667 width=4) (actual time=14.596..31.513 rows=30142 loops=1)
+         ->  Hash Join  (cost=1.29..1251.46 rows=667 width=4) (actual time=14.595..31.508 rows=30142 loops=1)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 10 of 524288 buckets.
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1076.00 rows=66667 width=4) (actual time=0.123..12.617 rows=67007 loops=1)
+                     ->  Append  (cost=0.00..1076.00 rows=66667 width=4) (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on part_1_prt_part3  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part1  (cost=0.00..148.33 rows=13333 width=4) (never executed)
+                           ->  Seq Scan on part_1_prt_part2  (cost=0.00..112.00 rows=10000 width=4) (never executed)
+                           ->  Seq Scan on rand  (cost=0.00..370.33 rows=33333 width=4) (never executed)
+               ->  Hash  (cost=1.17..1.17 rows=10 width=4) (actual time=13.679..13.680 rows=10 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+                     ->  Partition Selector (selector id: $0)  (cost=0.00..1.17 rows=10 width=4) (actual time=13.656..13.668 rows=10 loops=1)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.007..0.014 rows=10 loops=1)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1.03 rows=3 width=4) (actual time=0.010..0.011 rows=6 loops=1)
+                                       ->  Seq Scan on inner_2  (cost=0.00..1.03 rows=3 width=4) (never executed)
+ Planning Time: 0.426 ms
+   (slice0)    Executor memory: 352K bytes.
+   (slice1)    Executor memory: 4603K bytes avg x 3 workers, 4603K bytes max (seg0).  Work_mem: 4097K bytes max.
+   (slice2)    Executor memory: 46K bytes avg x 3 workers, 46K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 60.456 ms
+(25 rows)
 

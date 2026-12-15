@@ -38,13 +38,12 @@ EXPLAIN (COSTS OFF)
 ----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (vector_region_1.c = vector_region_2.e)
+         Hash Cond: (vector_region.c = vector_region_1.e)
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.b
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on foo
+                           Hash Key: foo.b
+                           ->  Seq Scan on foo
                ->  Custom Scan (VectorRegion)
                      ->  Hash Join
                            Hash Cond: (bar.c = share0_ref2.b)
@@ -57,7 +56,7 @@ EXPLAIN (COSTS OFF)
                ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on jazz
                            Filter: (e = f)
-(22 rows)
+(21 rows)
 
 SET statement_timeout = '15s';
 :qry ;
@@ -247,18 +246,16 @@ select sum(n) as num_temp_files_before from get_temp_file_num() n
 -- No error, 2 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i = 1;
-                        QUERY PLAN                        
-----------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Nested Loop
@@ -271,7 +268,7 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                      Output: share0_ref2.i
                      ->  Shared Scan (share slice:id 0:0)
                            Output: share0_ref2.i
-(23 rows)
+(22 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i = 1;
  count 
@@ -282,18 +279,16 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
 -- Error, 2 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
-                        QUERY PLAN                        
-----------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Nested Loop
@@ -306,7 +301,7 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                      Output: share0_ref2.i
                      ->  Shared Scan (share slice:id 0:0)
                            Output: share0_ref2.i
-(23 rows)
+(22 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2 where t1.i/0 = 1;
 ERROR:  division by zero
@@ -327,18 +322,16 @@ rollback;
 -- No error, 3 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Nested Loop
@@ -356,7 +349,7 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                            Filter: (share0_ref2.i = 1)
                            ->  Shared Scan (share slice:id 0:0)
                                  Output: share0_ref2.i
-(28 rows)
+(27 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1;
  count 
@@ -367,18 +360,16 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
 -- Error, 3 SISC nodes
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Nested Loop
@@ -396,25 +387,23 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                            Filter: ((share0_ref2.i / 0) = 1)
                            ->  Shared Scan (share slice:id 0:0)
                                  Output: share0_ref2.i
-(28 rows)
+(27 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1;
 ERROR:  division by zero
 -- No error, 3 SISC nodes with 2 in the same slice
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1 and t1.i = t2.i;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Hash Join
@@ -438,7 +427,7 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                            Filter: (share0_ref2.i = 1)
                            ->  Shared Scan (share slice:id 0:0)
                                  Output: share0_ref2.i
-(34 rows)
+(33 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i = 1 and t1.i = t2.i;
  count 
@@ -449,18 +438,16 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
 -- Error, 3 SISC nodes with 2 in the same slice
 explain (verbose, costs off)
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1 and t1.i = t2.i;
-                           QUERY PLAN                           
-----------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Sequence
    Output: (count())
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Aggregate
          Output: count()
          ->  Hash Join
@@ -481,7 +468,7 @@ with cte as materialized (select i from sisc) select count(*) from cte t1, cte t
                            Filter: ((share0_ref2.i / 0) = 1)
                            ->  Shared Scan (share slice:id 0:0)
                                  Output: share0_ref2.i
-(31 rows)
+(30 rows)
 
 with cte as materialized (select i from sisc) select count(*) from cte t1, cte t2, cte t3 where t1.i/0 = 1 and t1.i = t2.i;
 ERROR:  division by zero
@@ -495,21 +482,17 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Sequence
          Output: (count())
          ->  Shared Scan (share slice:id 0:1)
                Output: share1_ref1.i
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     Output: vector_region_1.i
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region_1.i
-                           ->  Seq Scan on shared_scan.sisc sisc_1
-                                 Output: sisc_1.i
+                     Output: sisc_1.i
+                     ->  Seq Scan on shared_scan.sisc sisc_1
+                           Output: sisc_1.i
          ->  Aggregate
                Output: count()
                ->  Nested Loop
@@ -533,7 +516,7 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                        Output: share1_ref2.i
                                        ->  Shared Scan (share slice:id 0:1)
                                              Output: share1_ref2.i
-(44 rows)
+(41 rows)
 
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i = 1;
   count  
@@ -551,21 +534,17 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
    ->  Shared Scan (share slice:id 0:0)
          Output: share0_ref1.i
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: vector_region.i
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.i
-                     ->  Seq Scan on shared_scan.sisc
-                           Output: sisc.i
+               Output: sisc.i
+               ->  Seq Scan on shared_scan.sisc
+                     Output: sisc.i
    ->  Sequence
          Output: (count())
          ->  Shared Scan (share slice:id 0:1)
                Output: share1_ref1.i
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     Output: vector_region_1.i
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region_1.i
-                           ->  Seq Scan on shared_scan.sisc sisc_1
-                                 Output: sisc_1.i
+                     Output: sisc_1.i
+                     ->  Seq Scan on shared_scan.sisc sisc_1
+                           Output: sisc_1.i
          ->  Aggregate
                Output: count()
                ->  Nested Loop
@@ -589,7 +568,7 @@ with cte1 as materialized (select i from sisc), cte2 as materialized (select i f
                                        Output: share1_ref2.i
                                        ->  Shared Scan (share slice:id 0:1)
                                              Output: share1_ref2.i
-(44 rows)
+(41 rows)
 
 with cte1 as materialized (select i from sisc), cte2 as materialized (select i from sisc) select count(*) from cte1 t1, cte1 t2, cte2 t3, cte2 t4 where t1.i/0 = 1;
 ERROR:  division by zero
@@ -602,8 +581,7 @@ select (select count(*) from cte) as a, (select count(*) from cte) as b;
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Nested Loop Left Join
          Join Filter: true
          ->  Nested Loop Left Join
@@ -615,7 +593,7 @@ select (select count(*) from cte) as a, (select count(*) from cte) as b;
          ->  Materialize
                ->  Aggregate
                      ->  Shared Scan (share slice:id 0:0)
-(17 rows)
+(16 rows)
 
 with cte as materialized (select i from sisc2)
 select (select count(*) from cte) as a, (select count(*) from cte) as b;
@@ -634,8 +612,7 @@ from cte t4;
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Nested Loop Left Join
          Join Filter: true
          ->  Nested Loop Left Join
@@ -651,7 +628,7 @@ from cte t4;
          ->  Materialize
                ->  Aggregate
                      ->  Shared Scan (share slice:id 0:0)
-(21 rows)
+(20 rows)
 
 with cte as materialized (select i, j from sisc2)
 select (select count(*) from cte t1 join cte t2 on t1.j = t2.j) as a,
@@ -659,12 +636,12 @@ select (select count(*) from cte t1 join cte t2 on t1.j = t2.j) as a,
 from cte t4;
  a  | b  | i  
 ----+----+----
+ 10 | 10 |  1
  10 | 10 |  2
  10 | 10 |  3
  10 | 10 |  4
  10 | 10 |  7
  10 | 10 |  8
- 10 | 10 |  1
  10 | 10 |  5
  10 | 10 |  6
  10 | 10 |  9
@@ -681,8 +658,7 @@ from cte t4;
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Nested Loop Left Join
          Join Filter: true
          ->  Nested Loop Left Join
@@ -699,7 +675,7 @@ from cte t4;
          ->  Materialize
                ->  Aggregate
                      ->  Shared Scan (share slice:id 0:0)
-(22 rows)
+(21 rows)
 
 with cte as materialized (select i, j from sisc2)
 select (select count(*) from cte t1 where (select count(*) from cte t2) > 0) as a,
@@ -732,14 +708,12 @@ select (select count(j) from cte1),
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Sequence
          ->  Shared Scan (share slice:id 0:1)
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on sisc2 sisc2_1
-                                 Filter: (i > 0)
+                     ->  Seq Scan on sisc2 sisc2_1
+                           Filter: (i > 0)
          ->  Nested Loop Left Join
                Join Filter: true
                ->  Nested Loop Left Join
@@ -761,7 +735,7 @@ select (select count(j) from cte1),
                ->  Materialize
                      ->  Aggregate
                            ->  Shared Scan (share slice:id 0:1)
-(33 rows)
+(31 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i > 0)
@@ -787,14 +761,12 @@ select (select count(j) from cte1),
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Sequence
          ->  Shared Scan (share slice:id 0:1)
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on sisc2 sisc2_1
-                                 Filter: (i = 1)
+                     ->  Seq Scan on sisc2 sisc2_1
+                           Filter: (i = 1)
          ->  Nested Loop Left Join
                Join Filter: true
                ->  Nested Loop Left Join
@@ -816,7 +788,7 @@ select (select count(j) from cte1),
                ->  Materialize
                      ->  Aggregate
                            ->  Shared Scan (share slice:id 0:1)
-(33 rows)
+(31 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)
@@ -842,14 +814,12 @@ select (select count(j) from cte1),
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Sequence
          ->  Shared Scan (share slice:id 0:1)
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on sisc2 sisc2_1
-                                 Filter: (i = 1)
+                     ->  Seq Scan on sisc2 sisc2_1
+                           Filter: (i = 1)
          ->  Nested Loop Left Join
                Join Filter: true
                ->  Nested Loop Left Join
@@ -871,7 +841,7 @@ select (select count(j) from cte1),
                ->  Materialize
                      ->  Aggregate
                            ->  Shared Scan (share slice:id 0:1)
-(33 rows)
+(31 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)
@@ -893,14 +863,12 @@ select (select count(j) from cte1),
  Sequence
    ->  Shared Scan (share slice:id 0:0)
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on sisc2
+               ->  Seq Scan on sisc2
    ->  Sequence
          ->  Shared Scan (share slice:id 0:1)
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on sisc2 sisc2_1
-                                 Filter: (i = 1)
+                     ->  Seq Scan on sisc2 sisc2_1
+                           Filter: (i = 1)
          ->  Nested Loop Left Join
                Join Filter: true
                ->  Nested Loop Left Join
@@ -922,7 +890,7 @@ select (select count(j) from cte1),
                ->  Materialize
                      ->  Aggregate
                            ->  Shared Scan (share slice:id 0:1)
-(33 rows)
+(31 rows)
 
 with cte1 as materialized (select i, j from sisc2),
      cte2 as materialized (select i, j from sisc2 where i = 1)

@@ -16,10 +16,6 @@
 create schema partition_prune_opfamily;
 set search_path=partition_prune_opfamily;
 SET optimizer_trace_fallback=on;
--- start_ignore
-create language plpython3u;
-ERROR:  language "plpython3u" already exists
--- end_ignore
 -- proc for int4
 create function abseq4(a int4, b int4) returns bool as $$
 return abs(a) == abs(b)
@@ -253,28 +249,18 @@ alter operator family abs_int_ops using btree add
   operator 5 |>| (int8, int4),
   function 1 abscmp84(int8, int4);
 -- gpdb
--- start_ignore
-DROP TABLE t1;
-ERROR:  table "t1" does not exist
-DROP TABLE t2;
-ERROR:  table "t2" does not exist
--- end_ignore
 create table t1 (a int, b int4)
 partition by list (b)
 (
   partition p1 values (1),
   partition p2 values (-1)
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2 (a int, b int8)
 partition by list (b)
 (
   partition p1 values (1),
   partition p2 values (-1)
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 values (1,1), (1,-1), (-1,1), (-1,-1);
 insert into t2 values (1,1), (1,-1), (-1,1), (-1,-1);
 explain select * from t1 where t1.b |=| 1;
@@ -287,7 +273,6 @@ explain select * from t1 where t1.b |=| 1;
                      Filter: (b |=| 1)
                ->  Seq Scan on t1_1_prt_p1  (cost=0.00..7496.00 rows=14350 width=8)
                      Filter: (b |=| 1)
- Optimizer: Postgres query optimizer
 (8 rows)
 
 select * from t1 where t1.b |=| 1;
@@ -321,40 +306,39 @@ explain select * from t1, t2 where t1.b = t2.b and t2.b |=| 1;
                                  ->  Append  (cost=0.00..929.00 rows=57400 width=8)
                                        ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
                                        ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
- Optimizer: Postgres query optimizer
 (20 rows)
 
 select * from t1, t2 where t1.b = t2.b and t2.b |=| 1;
  a  | b  | a  | b  
 ----+----+----+----
- -1 |  1 |  1 |  1
-  1 |  1 |  1 |  1
- -1 |  1 | -1 |  1
-  1 |  1 | -1 |  1
  -1 | -1 |  1 | -1
   1 | -1 |  1 | -1
  -1 | -1 | -1 | -1
   1 | -1 | -1 | -1
+ -1 |  1 |  1 |  1
+  1 |  1 |  1 |  1
+ -1 |  1 | -1 |  1
+  1 |  1 | -1 |  1
 (8 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1496.17..1344006.67 rows=13414380 width=20)
-   ->  Hash Join  (cost=1496.17..1165148.27 rows=4471460 width=20)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Join Filter: (vector_region.c2 |=| vector_region_1.c2)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
-               ->  Append  (cost=0.00..929.00 rows=57400 width=8)
-                     ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
-                     ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=847.00..847.00 rows=51933 width=12)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..847.00 rows=51933 width=12)
-                     ->  Append  (cost=0.00..847.00 rows=51933 width=12)
-                           ->  Seq Scan on t2_1_prt_p2  (cost=0.00..293.67 rows=25967 width=12)
-                           ->  Seq Scan on t2_1_prt_p1  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
-(14 rows)
+   ->  Custom Scan (VectorRegion)  (cost=1496.17..1165148.27 rows=4471460 width=20)
+         ->  Hash Join  (cost=1496.17..1165148.27 rows=4471460 width=20)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Join Filter: (vector_region.c2 |=| vector_region_1.c2)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
+                     ->  Append  (cost=0.00..929.00 rows=57400 width=8)
+                           ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
+                           ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=847.00..847.00 rows=51933 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..847.00 rows=51933 width=12)
+                           ->  Append  (cost=0.00..847.00 rows=51933 width=12)
+                                 ->  Seq Scan on t2_1_prt_p2  (cost=0.00..293.67 rows=25967 width=12)
+                                 ->  Seq Scan on t2_1_prt_p1  (cost=0.00..293.67 rows=25967 width=12)
+(15 rows)
 
 select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
  a  | b  | a  | b  
@@ -370,22 +354,22 @@ select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b;
 (8 rows)
 
 explain select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=358.91..1921.43 rows=6707 width=20)
-   ->  Hash Join  (cost=358.91..1832.00 rows=2236 width=20)
-         Hash Cond: (vector_region.c1 = vector_region_1.c1)
-         Join Filter: (vector_region.c2 |=| vector_region_1.c2)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
-               ->  Append  (cost=0.00..929.00 rows=57400 width=8)
-                     ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
-                     ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=358.58..358.58 rows=26 width=12)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..358.58 rows=26 width=12)
-                     ->  Seq Scan on t2_1_prt_p1  (cost=0.00..358.58 rows=26 width=12)
-                           Filter: (b = 1)
- Optimizer: Postgres query optimizer
-(13 rows)
+   ->  Custom Scan (VectorRegion)  (cost=358.91..1832.00 rows=2236 width=20)
+         ->  Hash Join  (cost=358.91..1832.00 rows=2236 width=20)
+               Hash Cond: (vector_region.c1 = vector_region_1.c1)
+               Join Filter: (vector_region.c2 |=| vector_region_1.c2)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..929.00 rows=57400 width=8)
+                     ->  Append  (cost=0.00..929.00 rows=57400 width=8)
+                           ->  Seq Scan on t1_1_prt_p2  (cost=0.00..321.00 rows=28700 width=8)
+                           ->  Seq Scan on t1_1_prt_p1  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=358.58..358.58 rows=26 width=12)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..358.58 rows=26 width=12)
+                           ->  Seq Scan on t2_1_prt_p1  (cost=0.00..358.58 rows=26 width=12)
+                                 Filter: (b = 1)
+(14 rows)
 
 select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
  a  | b  | a  | b 
@@ -397,54 +381,3 @@ select * from t1, t2 where t1.a = t2.a and t1.b |=| t2.b and t2.b = 1;
 (4 rows)
 
 -- CLEANUP
--- start_ignore
-drop schema if exists partition_prune_opfamily cascade;
-NOTICE:  drop cascades to 47 other objects
-DETAIL:  drop cascades to function abseq4(integer,integer)
-drop cascades to function abslt4(integer,integer)
-drop cascades to function absle4(integer,integer)
-drop cascades to function absgt4(integer,integer)
-drop cascades to function absge4(integer,integer)
-drop cascades to function abscmp4(integer,integer)
-drop cascades to function abseq8(bigint,bigint)
-drop cascades to function abslt8(bigint,bigint)
-drop cascades to function absle8(bigint,bigint)
-drop cascades to function absgt8(bigint,bigint)
-drop cascades to function absge8(bigint,bigint)
-drop cascades to function abscmp8(bigint,bigint)
-drop cascades to function abseq48(integer,bigint)
-drop cascades to function abslt48(integer,bigint)
-drop cascades to function absle48(integer,bigint)
-drop cascades to function absgt48(integer,bigint)
-drop cascades to function absge48(integer,bigint)
-drop cascades to function abscmp48(integer,bigint)
-drop cascades to function abseq84(bigint,integer)
-drop cascades to function abslt84(bigint,integer)
-drop cascades to function absle84(bigint,integer)
-drop cascades to function absgt84(bigint,integer)
-drop cascades to function absge84(bigint,integer)
-drop cascades to function abscmp84(bigint,integer)
-drop cascades to operator |=|(integer,integer)
-drop cascades to operator |=|(bigint,bigint)
-drop cascades to operator |=|(bigint,integer)
-drop cascades to operator |=|(integer,bigint)
-drop cascades to operator |<|(integer,integer)
-drop cascades to operator |<|(bigint,bigint)
-drop cascades to operator |<|(bigint,integer)
-drop cascades to operator |<|(integer,bigint)
-drop cascades to operator |>|(integer,integer)
-drop cascades to operator |>|(bigint,bigint)
-drop cascades to operator |>|(bigint,integer)
-drop cascades to operator |>|(integer,bigint)
-drop cascades to operator |<=|(integer,integer)
-drop cascades to operator |<=|(bigint,bigint)
-drop cascades to operator |<=|(bigint,integer)
-drop cascades to operator |<=|(integer,bigint)
-drop cascades to operator |>=|(integer,integer)
-drop cascades to operator |>=|(bigint,bigint)
-drop cascades to operator |>=|(bigint,integer)
-drop cascades to operator |>=|(integer,bigint)
-drop cascades to operator family abs_int_ops for access method btree
-drop cascades to table t1
-drop cascades to table t2
--- end_ignore

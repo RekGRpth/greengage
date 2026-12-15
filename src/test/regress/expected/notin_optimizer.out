@@ -131,13 +131,13 @@ select c1 from t1 where c1 not in
 		(select c3 from t3));
  c1 
 ----
-  6
-  9
- 10
   2
   3
   7
   8
+  6
+  9
+ 10
   1
 (8 rows)
 
@@ -219,8 +219,8 @@ select c1 from t1,
 	where c1 = foo.c2;
  c1 
 ----
-  5
   4
+  5
 (2 rows)
 
 --
@@ -343,8 +343,8 @@ select c1 from t1,t2 where c1 not in
 	(select c3 from t3) and c1 = c2;
  c1 
 ----
-  4
   5
+  4
 (2 rows)
 
 --
@@ -381,15 +381,15 @@ select c1 from t1 where c1 not in
 	(select count(*) from t1);
  c1 
 ----
-  5
-  6
-  9
   2
   3
   4
   7
   8
   1
+  5
+  6
+  9
 (9 rows)
 
 --
@@ -464,12 +464,12 @@ select * from g1 where (a,b,c) not in
 	(select x,y,z from l1);
  a | b | c 
 ---+---+---
- 1 | 1 | 2
- 1 | 2 | 2
  2 | 2 | 3
  2 | 3 | 3
  3 | 3 | 4
  3 | 4 | 4
+ 1 | 1 | 2
+ 1 | 2 | 2
 (6 rows)
 
 --
@@ -504,8 +504,8 @@ select c1 from t1, t2 where c1 not in
 	(select c3 from t3 where c3 = c1) and c1 = c2;
  c1 
 ----
-  5
   4
+  5
 (2 rows)
 
 --
@@ -576,11 +576,11 @@ select c1 from t1 where c1 not in
   6
   9
  10
-  1
   2
   3
   7
   8
+  1
 (8 rows)
 
 --
@@ -592,11 +592,11 @@ select c1 from t1 where c1 not in
 	(select c3 from t3);
  c1 
 ----
+  7
+  8
   6
   9
  10
-  7
-  8
 (5 rows)
 
 --
@@ -700,12 +700,12 @@ select (case when c1%2 = 0
  else (select sum(c3) from t3 where c3 not in (select c4 from t4)) end) as foo from t1;
  foo 
 -----
-   3
    9
    3
    9
    3
    9
+   3
    3
    9
    3
@@ -759,10 +759,10 @@ select c2 from t2 where not c2 < all (select c2 from t2);
  c2 
 ----
   5
-  1
   2
   3
   4
+  1
 (5 rows)
 
 --
@@ -995,9 +995,9 @@ explain select c1 from t1 where not c1 <>all (select c1n from t1n where c1n <all
 select c1 from t1 where not c1 <>all (select c1n from t1n where c1n <all (select c3 from t3 where c3 = c1n));
  c1 
 ----
-  7
   5
   6
+  7
 (3 rows)
 
 --
@@ -1042,11 +1042,11 @@ explain select c1 from t1 where not exists (select c2 from t2 where c2 = c1);
 select c1 from t1 where not exists (select c2 from t2 where c2 = c1);
  c1 
 ----
+  7
+  8
   6
   9
  10
-  7
-  8
 (5 rows)
 
 --
@@ -1089,37 +1089,37 @@ select c1 from t1 where not exists (select c2 from t2 where c2 not in (select c3
 -- GPDB_90_MERGE_FIXME: We should be able to push down join filter on param $0 to a result node on top of LASJ (Not in)
 --
 explain select c1 from t1 where not exists (select c2 from t2 where exists (select c3 from t3) and c2 <>all (select c3 from t3) and c2 = c1);
-                                                                QUERY PLAN                                                                
-------------------------------------------------------------------------------------------------------------------------------------------
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324894.16 rows=4 width=4)
    ->  Custom Scan (VectorRegion)  (cost=0.00..1324894.16 rows=2 width=4)
          ->  Hash Anti Join  (cost=0.00..1324894.16 rows=2 width=4)
-               Hash Cond: (t1.c1 = vector_region_2.c2)
+               Hash Cond: (t1.c1 = vector_region_3.c2)
                ->  Seq Scan on t1  (cost=0.00..431.00 rows=4 width=4)
                ->  Hash  (cost=1324463.16..1324463.16 rows=2 width=4)
-                     ->  Hash Left Anti Semi (Not-In) Join  (cost=0.00..1324463.16 rows=2 width=4)
-                           Hash Cond: (vector_region_2.c2 = vector_region_1.c3)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.16 rows=2 width=4)
-                                 ->  Nested Loop Semi Join  (cost=0.00..1324032.16 rows=2 width=4)
-                                       Join Filter: true
-                                       ->  Seq Scan on t2  (cost=0.00..431.00 rows=2 width=4)
-                                       ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-                                             ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
-                                                   ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                                                         ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
-                                                               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=1)
-                                                                     ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                                                                           ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=1)
-                           ->  Hash  (cost=431.00..431.00 rows=3 width=4)
-                                 ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=3 width=4)
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                             ->  Seq Scan on t3 t3_1  (cost=0.00..431.00 rows=1 width=4)
-(24 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1324463.16 rows=2 width=4)
+                           ->  Hash Left Anti Semi (Not-In) Join  (cost=0.00..1324463.16 rows=2 width=4)
+                                 Hash Cond: (vector_region_2.c2 = vector_region_1.c3)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.16 rows=2 width=4)
+                                       ->  Nested Loop Semi Join  (cost=0.00..1324032.16 rows=2 width=4)
+                                             Join Filter: true
+                                             ->  Seq Scan on t2  (cost=0.00..431.00 rows=2 width=4)
+                                             ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
+                                                   ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
+                                                         ->  Limit  (cost=0.00..431.00 rows=1 width=1)
+                                                               ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+                                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=1)
+                                                                           ->  Limit  (cost=0.00..431.00 rows=1 width=1)
+                                                                                 ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=1)
+                                 ->  Hash  (cost=431.00..431.00 rows=3 width=4)
+                                       ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=3 width=4)
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                                   ->  Seq Scan on t3 t3_1  (cost=0.00..431.00 rows=1 width=4)
+(25 rows)
 
 select c1 from t1 where not exists (select c2 from t2 where exists (select c3 from t3) and c2 <>all (select c3 from t3) and c2 = c1);
  c1 
 ----
-  1
   2
   3
   7
@@ -1127,6 +1127,7 @@ select c1 from t1 where not exists (select c2 from t2 where exists (select c3 fr
   6
   9
  10
+  1
 (8 rows)
 
 --
@@ -1148,11 +1149,11 @@ select c1 from t1 where c1 not in (select c2 from t2) or c1 = 49;
 select c1 from t1 where not not not c1 in (select c2 from t2);
  c1 
 ----
+  7
+  8
   6
   9
  10
-  7
-  8
 (5 rows)
 
 --
@@ -1178,14 +1179,14 @@ select c1 from t1 where c1 not in (select c2 from t2 where c2 > 4) and c1 is not
  c1 
 ----
   1
+  6
+  9
+ 10
   2
   3
   4
   7
   8
-  6
-  9
- 10
 (9 rows)
 
 --

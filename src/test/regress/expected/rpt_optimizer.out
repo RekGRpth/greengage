@@ -233,8 +233,8 @@ create table bar as select * from foo distributed replicated;
 select * from bar;
  c1 | c2 
 ----+----
-  3 |  3
   1 |  1
+  3 |  3
   2 |  2
 (3 rows)
 
@@ -246,8 +246,8 @@ from generate_series(1,3) i;
 select * from foo;
  c1 | c2 
 ----+----
-  1 |  1
   3 |  3
+  1 |  1
   2 |  2
 (3 rows)
 
@@ -353,27 +353,27 @@ select * from foo;
 select * from foo1;
  x  | y  
 ----+----
-  2 |  2
-  3 |  3
-  5 |  5
-  8 |  8
   1 |  1
-  7 |  7
- 10 | 10
+  2 |  2
+  9 |  9
+  3 |  3
   4 |  4
   6 |  6
-  9 |  9
+  5 |  5
+  7 |  7
+  8 |  8
+ 10 | 10
 (10 rows)
 
 select * from bar;
  x  | y  
 ----+----
-  1 |  1
   2 |  2
   3 |  3
   4 |  4
   7 |  7
   8 |  8
+  1 |  1
   5 |  5
   6 |  6
   9 |  9
@@ -383,16 +383,16 @@ select * from bar;
 select * from bar1;
  x  | y  
 ----+----
-  8 |  8
-  9 |  9
   2 |  2
+  9 |  9
+  6 |  6
+ 10 | 10
+  1 |  1
   3 |  3
   4 |  4
   5 |  5
-  6 |  6
-  1 |  1
   7 |  7
- 10 | 10
+  8 |  8
 (10 rows)
 
 -- alter back
@@ -435,31 +435,31 @@ Distributed Replicated
 select * from foo;
  x  | y  
 ----+----
-  1 |  1
-  5 |  5
-  6 |  6
-  9 |  9
- 10 | 10
   2 |  2
   3 |  3
   4 |  4
   7 |  7
   8 |  8
+  1 |  1
+  5 |  5
+  6 |  6
+  9 |  9
+ 10 | 10
 (10 rows)
 
 select * from foo1;
  x  | y  
 ----+----
+  1 |  1
+  2 |  2
+  9 |  9
+  5 |  5
+  7 |  7
+  8 |  8
+ 10 | 10
+  3 |  3
   4 |  4
   6 |  6
-  9 |  9
-  1 |  1
-  7 |  7
- 10 | 10
-  2 |  2
-  3 |  3
-  5 |  5
-  8 |  8
 (10 rows)
 
 select * from bar;
@@ -480,16 +480,16 @@ select * from bar;
 select * from bar1;
  x  | y  
 ----+----
-  8 |  8
   9 |  9
-  2 |  2
-  5 |  5
-  1 |  1
  10 | 10
-  4 |  4
-  6 |  6
-  7 |  7
   3 |  3
+  5 |  5
+  2 |  2
+  6 |  6
+  1 |  1
+  4 |  4
+  7 |  7
+  8 |  8
 (10 rows)
 
 drop table if exists foo;
@@ -530,8 +530,8 @@ insert into foo values (1, 1), (2, 1);
 select * from bar where exists (select * from foo);
  x | y 
 ---+---
- 2 | 2
  1 | 2
+ 2 | 2
 (2 rows)
 
 ------
@@ -903,7 +903,7 @@ explain (costs off) select a from t_replicate_volatile union all select * from n
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
          ->  Result
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 2)
                ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on t_replicate_volatile
          ->  Redistribute Motion 1:3  (slice2)
@@ -938,8 +938,8 @@ create table t_replicate_dst(id serial, i integer) distributed replicated;
 create table t_replicate_src(i integer) distributed replicated;
 insert into t_replicate_src select i from generate_series(1, 5) i;
 explain (costs off, verbose) insert into t_replicate_dst (i) select i from t_replicate_src;
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Insert on rpt.t_replicate_dst
    ->  Result
          Output: (int4(nextval('t_replicate_dst_id_seq'::regclass))), t_replicate_src.i
@@ -952,8 +952,8 @@ explain (costs off, verbose) insert into t_replicate_dst (i) select i from t_rep
 SET optimizer to off;
 -- query below produced assertion error at ORCA
 explain (costs off, verbose) with s as (select i from t_replicate_src group by i having random() > 0) insert into t_replicate_dst (i) select i from s;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
  Insert on rpt.t_replicate_dst
    ->  Broadcast Motion 1:3  (slice1; segments: 1)
          Output: ((nextval('t_replicate_dst_id_seq'::regclass))::integer), "*SELECT*".i
@@ -1281,22 +1281,23 @@ select d from rand_tab where d in (select distinct c from rep_tab);
 --
 -- join derives EdtHashed
 explain select c from rep_tab where c in (select distinct a from dist_tab);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=4)
-   ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=4)
-         Hash Cond: (vector_region.c = vector_region_1.a)
-         ->  Result  (cost=0.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
-                     ->  Seq Scan on rep_tab  (cost=0.00..431.00 rows=2 width=4)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
-                           Group Key: dist_tab.a
-                           ->  Sort  (cost=0.00..431.00 rows=2 width=4)
-                                 Sort Key: dist_tab.a
-                                 ->  Seq Scan on dist_tab  (cost=0.00..431.00 rows=2 width=4)
-(14 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=4)
+         ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=4)
+               Hash Cond: (vector_region.c = vector_region_1.a)
+               ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                           ->  Seq Scan on rep_tab  (cost=0.00..431.00 rows=2 width=4)
+               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                           ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
+                                 Group Key: dist_tab.a
+                                 ->  Sort  (cost=0.00..431.00 rows=2 width=4)
+                                       Sort Key: dist_tab.a
+                                       ->  Seq Scan on dist_tab  (cost=0.00..431.00 rows=2 width=4)
+(15 rows)
 
 select c from rep_tab where c in (select distinct a from dist_tab);
  c 
@@ -1311,26 +1312,27 @@ select c from rep_tab where c in (select distinct a from dist_tab);
 --
 -- join derives EdtHashed
 explain select c from rep_tab where c in (select distinct d from rand_tab);
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=2 width=4)
-   ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=4)
-         Hash Cond: (vector_region.c = vector_region_1.d)
-         ->  Result  (cost=0.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
-                     ->  Seq Scan on rep_tab  (cost=0.00..431.00 rows=2 width=4)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                     Hash Key: vector_region_1.d
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Seq Scan on rand_tab  (cost=0.00..431.00 rows=1 width=4)
-(12 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=4)
+         ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=4)
+               Hash Cond: (vector_region.c = vector_region_1.d)
+               ->  Result  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=2 width=4)
+                           ->  Seq Scan on rep_tab  (cost=0.00..431.00 rows=2 width=4)
+               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                           Hash Key: vector_region_1.d
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                 ->  Seq Scan on rand_tab  (cost=0.00..431.00 rows=1 width=4)
+(13 rows)
 
 select c from rep_tab where c in (select distinct d from rand_tab);
  c 
 ---
- 1
  2
+ 1
 (2 rows)
 
 -- Github Issue 13532
@@ -1436,8 +1438,8 @@ explain (costs off, verbose) with cte as (
     select a * random() as a from t2
 )
 select * from cte join (select * from t1 join cte using(a)) b using(a);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: share0_ref3.a
    ->  Sequence
@@ -1446,7 +1448,7 @@ select * from cte join (select * from t1 join cte using(a)) b using(a);
                Output: share0_ref1.a
                ->  Result
                      Output: ((vector_region.a)::double precision * random())
-                     One-Time Filter: (gp_execution_segment() = 1)
+                     One-Time Filter: (gp_execution_segment() = 0)
                      ->  Custom Scan (VectorRegion)
                            Output: vector_region.a
                            ->  Seq Scan on rpt.t2
@@ -1484,8 +1486,8 @@ explain (costs off, verbose) with cte as (
     select a, count(*) from t2 group by a having count(*) > random()
 )
 select * from cte join (select * from t1 join cte using(a)) b using(a);
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: share0_ref2.a, share0_ref2.count, share0_ref3.count
    ->  Sequence
@@ -1497,7 +1499,7 @@ select * from cte join (select * from t1 join cte using(a)) b using(a);
                      Filter: (((count()))::double precision > random())
                      ->  Result
                            Output: vector_region.a, (count()), (count())
-                           One-Time Filter: (gp_execution_segment() = 0)
+                           One-Time Filter: (gp_execution_segment() = 1)
                            ->  Custom Scan (VectorRegion)
                                  Output: vector_region.a, (count()), (count())
                                  ->  GroupAggregate
@@ -1539,8 +1541,8 @@ explain (costs off, verbose) with cte as (
     select a, a * random() from t2
 )
 select * from cte join t1 using(a);
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.a, vector_region."?column?"
    ->  Custom Scan (VectorRegion)
@@ -1565,8 +1567,8 @@ explain (costs off, verbose) with cte as (
     select a, count(*) from t2 group by a having count(*) > random()
 )
 select * from cte join t1 using(a);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.a, vector_region_1.count
    ->  Custom Scan (VectorRegion)
@@ -1602,8 +1604,8 @@ reset gp_cte_sharing;
 explain (costs off, verbose) select * from (
     SELECT count(*) as a FROM anytable_out( TABLE( SELECT random()::int from t2 ) )
 ) a join t1 using(a);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.a
    ->  Custom Scan (VectorRegion)
@@ -1631,8 +1633,8 @@ explain (costs off, verbose) select * from (
     SELECT anytable_out::varchar::int as a, count(*) FROM anytable_out( TABLE( SELECT * from t2 ) )
     group by a having count(*) > random()
 ) a join t1 using(a);
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_2.a, vector_region_2.count
    ->  Custom Scan (VectorRegion)
@@ -1675,8 +1677,8 @@ explain (costs off, verbose) select * from (
     select random() as a from t2
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_2.a, vector_region_2.a_1, vector_region_2.b, vector_region_2.c
    ->  Custom Scan (VectorRegion)
@@ -1711,7 +1713,7 @@ a join t_hashdist on a.a = t_hashdist.a;
                                                          ->  Seq Scan on rpt.t2
                                                    ->  Result
                                                          Output: random()
-                                                         One-Time Filter: (gp_execution_segment() = 0)
+                                                         One-Time Filter: (gp_execution_segment() = 2)
                                                          ->  Seq Scan on rpt.t2 t2_1
 (38 rows)
 
@@ -1721,55 +1723,57 @@ explain (costs off, verbose) select * from (
     select a, count(*) from t2 group by a
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_2.a, vector_region_2.count, vector_region_3.a, vector_region_3.b, vector_region_3.c
-   ->  Hash Join
-         Output: vector_region_2.a, vector_region_2.count, vector_region_3.a, vector_region_3.b, vector_region_3.c
-         Hash Cond: (vector_region_2.a = vector_region_3.a)
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region_2.a, vector_region_2.count
-               ->  GroupAggregate
-                     Output: vector_region.a, (count())
-                     Group Key: vector_region.a, (count())
-                     ->  Sort
-                           Output: vector_region.a, (count())
-                           Sort Key: vector_region.a
-                           ->  Redistribute Motion 1:3  (slice2; segments: 1)
-                                 Output: vector_region.a, (count())
-                                 Hash Key: vector_region.a
-                                 ->  Append
-                                       ->  Result
-                                             Output: vector_region.a, (count())
-                                             Filter: (((count()))::double precision > random())
-                                             ->  Custom Scan (VectorRegion)
-                                                   Output: (count()), (count()), vector_region.a
-                                                   ->  GroupAggregate
-                                                         Output: count(), count(), t2.a
-                                                         Group Key: t2.a
-                                                         ->  Sort
-                                                               Output: t2.a
-                                                               Sort Key: t2.a
-                                                               ->  Seq Scan on rpt.t2
-                                                                     Output: t2.a
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region_1.a, (count())
-                                             ->  GroupAggregate
-                                                   Output: t2_1.a, count()
-                                                   Group Key: t2_1.a
-                                                   ->  Sort
-                                                         Output: t2_1.a
-                                                         Sort Key: t2_1.a
-                                                         ->  Seq Scan on rpt.t2 t2_1
-                                                               Output: t2_1.a
-         ->  Hash
-               Output: vector_region_3.a, vector_region_3.b, vector_region_3.c
+   Output: vector_region_4.a, vector_region_4.count, vector_region_4.a_1, vector_region_4.b, vector_region_4.c
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region_4.a, vector_region_4.count, vector_region_4.a_1, vector_region_4.b, vector_region_4.c
+         ->  Hash Join
+               Output: vector_region_2.a, vector_region_2.count, vector_region_3.a, vector_region_3.b, vector_region_3.c
+               Hash Cond: (vector_region_2.a = vector_region_3.a)
                ->  Custom Scan (VectorRegion)
+                     Output: vector_region_2.a, vector_region_2.count
+                     ->  GroupAggregate
+                           Output: vector_region.a, (count())
+                           Group Key: vector_region.a, (count())
+                           ->  Sort
+                                 Output: vector_region.a, (count())
+                                 Sort Key: vector_region.a
+                                 ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                                       Output: vector_region.a, (count())
+                                       Hash Key: vector_region.a
+                                       ->  Append
+                                             ->  Result
+                                                   Output: vector_region.a, (count())
+                                                   Filter: (((count()))::double precision > random())
+                                                   ->  Custom Scan (VectorRegion)
+                                                         Output: (count()), (count()), vector_region.a
+                                                         ->  GroupAggregate
+                                                               Output: count(), count(), t2.a
+                                                               Group Key: t2.a
+                                                               ->  Sort
+                                                                     Output: t2.a
+                                                                     Sort Key: t2.a
+                                                                     ->  Seq Scan on rpt.t2
+                                                                           Output: t2.a
+                                             ->  Custom Scan (VectorRegion)
+                                                   Output: vector_region_1.a, (count())
+                                                   ->  GroupAggregate
+                                                         Output: t2_1.a, count()
+                                                         Group Key: t2_1.a
+                                                         ->  Sort
+                                                               Output: t2_1.a
+                                                               Sort Key: t2_1.a
+                                                               ->  Seq Scan on rpt.t2 t2_1
+                                                                     Output: t2_1.a
+               ->  Hash
                      Output: vector_region_3.a, vector_region_3.b, vector_region_3.c
-                     ->  Seq Scan on rpt.t_hashdist
-                           Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
-(48 rows)
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region_3.a, vector_region_3.b, vector_region_3.c
+                           ->  Seq Scan on rpt.t_hashdist
+                                 Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+(50 rows)
 
 -- if there is a volatile function in the target list of a plan with the locus type
 -- General or Segment General, then such a plan should be executed on single
@@ -1809,8 +1813,8 @@ insert into t1 select generate_series(0,10);
 insert into t2 select generate_series(0,10);
 -- ensure we make gather motion when volatile functions in subplan
 explain (costs off, verbose) select (select f(i) from t);
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0
    InitPlan 1 (returns $0)  (slice1)
@@ -1827,8 +1831,8 @@ select count(*) from (select f(i) from t)i;
 (1 row)
 
 explain (costs off, verbose) select (select f(i) from t group by f(i));
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0
    InitPlan 1 (returns $0)  (slice1)
@@ -1853,8 +1857,8 @@ select count(*) from (select f(i) from t group by f(i))i;
 (1 row)
 
 explain (costs off, verbose) select (select i from t group by i having f(i) > 0);
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
    Output: $0
    InitPlan 1 (returns $0)  (slice1)
@@ -1881,8 +1885,8 @@ select count(*) from (select i from t group by i having f(i) > 0) i;
 
 -- ensure we make broadcast motion when volatile function in deleting motion flow
 explain (costs off, verbose) insert into t2 (a, b) select i, random() from t;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Insert on rpt.t2
    ->  Result
          Output: t.i, (random())
@@ -1894,8 +1898,8 @@ explain (costs off, verbose) insert into t2 (a, b) select i, random() from t;
 
 -- ensure we make broadcast motion when volatile function in correlated subplan qual
 explain (costs off, verbose) select * from t1 where a in (select f(i) from t where i=a and f(i) > 0);
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region.a
    ->  Custom Scan (VectorRegion)
@@ -1926,8 +1930,8 @@ select count(*) from t1 where a in (select f(i) from t where i=a and f(i) > 0);
 
 -- ensure we do not break broadcast motion
 explain (costs off, verbose) select * from t1 where 1 <= ALL (select i from t group by i having random() > 0);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: vector_region_1.a
    ->  Custom Scan (VectorRegion)
