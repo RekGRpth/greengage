@@ -801,6 +801,49 @@ region_subtree_has_subplan_and_motion(Plan *plan)
 	return ctx.has_subplan && ctx.motion_count >= 1;
 }
 
+/*
+ * The planner-mode force join capture gate.  The region machinery taxes
+ * every row flowing through it (the 12-16 profile measured ~1 microsecond
+ * per row in the region scan driver and the vector hash build each, against
+ * a 66 ns/row scan fill), so a capture pays by its input traffic while the
+ * vector win scales with the join's output work.  The measured classes:
+ * tiny inputs lose outright (query74's 161/187/471-row joins, 1.12-1.41x),
+ * extreme-selectivity inputs lose (query24's 0.02-0.08% ratio joins,
+ * 2.37x, mostly empty pipelines), mid-selectivity inputs win (query60's
+ * 0.79-1.97% ratio joins, 0.64x) and the huge classic-volume joins stay
+ * net-positive.  A join captures under planner force when its estimated
+ * input clears a low absolute floor AND its estimated selectivity clears
+ * a loss band; the classic fifty-times bar above it keeps capturing as
+ * before.  min_rows=0 releases every capture (the pin machine sections).
+ */
+static bool
+force_join_below_bar(HashJoin *node, const char **why)
+{
+	double		input = input_rows((Plan *) node);
+	double		selectivity;
+
+	if (input >= (double) gp_vectorized_min_rows * 50.0)
+		return false;
+	if (input < (double) gp_vectorized_min_rows / 5.0)
+	{
+		*why = psprintf("the join region input is below the join volume "
+						"floor (%.0f < %.0f)", input,
+						(double) gp_vectorized_min_rows / 5.0);
+		return true;
+	}
+	selectivity = input > 0
+		? ((double) node->join.plan.plan_rows) / input
+		: 0;
+	if (selectivity < 0.002)
+	{
+		*why = psprintf("the join region selectivity is inside the loss "
+						"band (%.4f < 0.0020 at %.0f input rows)",
+						selectivity, input);
+		return true;
+	}
+	return false;
+}
+
 static bool
 auto_allowed(VectorizeContext *ctx, Plan *plan)
 {
@@ -822,20 +865,30 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	/*
 	 * A join region's vector win scales with its join volume; the small
 	 * joins' regions pay their region-to-row output boundary more than
-	 * the vector hash join saves (query74's 273K-input regions measured
-	 * 1.4x over the row executor while query10's 1.2M-input region won
-	 * 1.85x).  A join region needs fifty times the plain bar.  The bar
-	 * gates both modes: the planner-mode force sweep measured 18 TPC-DS
-	 * losses (query24 2.5x) from sub-bar join regions captured in force.
+	 * the vector hash join saves.  Auto keeps the classic fifty-times
+	 * bar for every mode; planner force takes the two-part gate above
+	 * (before the force early return, so a force capture that passed
+	 * the gate cannot be declined again here).
 	 */
-	if (IsA(plan, HashJoin) &&
-		input_rows(plan) < (double) gp_vectorized_min_rows * 50.0)
+	if (IsA(plan, HashJoin))
 	{
-		decision(ctx, plan, psprintf("the join region input is below the "
-									 "join volume bar (%.0f < %.0f)",
-									 input_rows(plan),
-									 (double) gp_vectorized_min_rows * 50.0));
-		return false;
+		bool		below;
+		const char *why = NULL;
+
+		if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE &&
+			!optimizer)
+			below = force_join_below_bar((HashJoin *) plan, &why);
+		else
+			below = input_rows(plan) < (double) gp_vectorized_min_rows * 50.0;
+		if (below)
+		{
+			decision(ctx, plan, why != NULL ? why
+					 : psprintf("the join region input is below the "
+								"join volume bar (%.0f < %.0f)",
+								input_rows(plan),
+								(double) gp_vectorized_min_rows * 50.0));
+			return false;
+		}
 	}
 
 	if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE)
@@ -1424,31 +1477,29 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 		}
 		hash = innerPlan(node);
 		/*
-		 * Planner-mode force honors the join volume bar before the
-		 * pre-capture walks: a sub-bar join keeps its whole subtree
+		 * Planner-mode force honors the two-part join gate before the
+		 * pre-capture walks: a declined join keeps its whole subtree
 		 * row-wise - motions included - since capturing the producer
 		 * fragments would feed the row join through the region boundary
-		 * per row.  The planner's join regions measured 18 TPC-DS force
-		 * losses from sub-bar captures (query24 2.5x).  ORCA-planned
-		 * sub-bar regions measured net-positive (no force losses on the
-		 * same sweep) and keep capturing.
+		 * per row.  ORCA-planned sub-bar regions measured net-positive
+		 * (no force losses on the same sweep) and keep capturing.
 		 */
 		if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE &&
-			!optimizer &&
-			input_rows((Plan *) node) < (double) gp_vectorized_min_rows * 50.0)
+			!optimizer)
 		{
-			Node	   *result;
+			const char *bar_why = NULL;
 
-			decision(ctx, (Plan *) node, psprintf("the join region input is "
-												  "below the join volume bar "
-												  "(%.0f < %.0f)",
-												  input_rows((Plan *) node),
-												  (double) gp_vectorized_min_rows * 50.0));
-			ctx->suppress_all = true;
-			result = plan_tree_mutator((Node *) node, vectorize_mutator,
-									   ctx, false);
-			ctx->suppress_all = false;
-			return result;
+			if (force_join_below_bar((HashJoin *) node, &bar_why))
+			{
+				Node	   *result;
+
+				decision(ctx, (Plan *) node, bar_why);
+				ctx->suppress_all = true;
+				result = plan_tree_mutator((Node *) node, vectorize_mutator,
+										   ctx, false);
+				ctx->suppress_all = false;
+				return result;
+			}
 		}
 		/*
 		 * Capture swallows the whole chain: vectorize the motion producers

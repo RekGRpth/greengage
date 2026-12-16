@@ -1146,7 +1146,6 @@ VectorSortNextBatch(SortState *node, VectorBatch *batch,
 					const int *output_attnos)
 {
 	Instrumentation *instr = node->ss.ps.instrument;
-	uint64		emitted = 0;
 
 	/* the region drives the sort directly, so ExecProcNode's
 	 * instrumentation never runs; approximate it per output batch.
@@ -1185,7 +1184,6 @@ VectorSortNextBatch(SortState *node, VectorBatch *batch,
 			}
 		}
 		state->position += nrows;
-		emitted = (uint64) nrows;
 	}
 	else
 	{
@@ -1212,8 +1210,15 @@ VectorSortNextBatch(SortState *node, VectorBatch *batch,
 	VectorBatchSetRowCount(batch, nrows);
 	if (nrows == 0 && native && !node->delayEagerFree)
 		ExecEagerFreeSort(node);
+	/*
+	 * Credit the rows to the instrument in both paths: the non-native
+	 * reader fills the batch through VectorSortNextRow and leaves the
+	 * native branch's emitted assignment behind, so a tuplesort-fallback
+	 * sort reported actual rows=0 under EXPLAIN ANALYZE while sorting
+	 * hundreds of thousands of rows (query74's 88MB quicksorts).
+	 */
 	if (instr)
-		InstrStopNode(instr, emitted);
+		InstrStopNode(instr, (uint64) nrows);
 	return nrows > 0;
 }
 
