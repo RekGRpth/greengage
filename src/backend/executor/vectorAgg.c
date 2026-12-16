@@ -1423,7 +1423,23 @@ fast_convert(VectorAggState *state)
 		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew,
 									 NULL);
 		if (entry != NULL && isnew)
-			entry->additional = &t->states[(Size) i * t->ntrans];
+		{
+			/*
+			 * The additional space exists only when the table was built
+			 * with a nonzero additionalsize: a transition-less grouped
+			 * aggregate (an ORCA multistage partial stage) builds the
+			 * table with additionalsize 0, and TupleHashEntryGetAdditional
+			 * returns NULL for it.  The old per-entry pointer field always
+			 * existed, so the unconditional store was safe there; with the
+			 * new layout the states pointer is only stored when the space
+			 * exists, and the advance loop runs zero transitions for it.
+			 */
+			AggStatePerGroup *pgroup = (AggStatePerGroup *)
+				TupleHashEntryGetAdditional(perhash->hashtable, entry);
+
+			if (pgroup != NULL)
+				*pgroup = &t->states[(Size) i * t->ntrans];
+		}
 	}
 	/*
 	 * The groups were already counted in hash_ngroups_current when the fast
@@ -1709,7 +1725,8 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 			state->group_keys[col] = hashslot->tts_values[col];
 			state->group_key_nulls[col] = hashslot->tts_isnull[col];
 		}
-		state->group_pergroup = (AggStatePerGroup) entry->additional;
+		state->group_pergroup = (AggStatePerGroup)
+			TupleHashEntryGetAdditional(perhash->hashtable, entry);
 		state->group_valid = true;
 		return state->group_pergroup;
 	}
@@ -1762,7 +1779,8 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	{
 		if (isnew)
 			VectorAggInitializeEntry(agg, entry);
-		return (AggStatePerGroup) entry->additional;
+		return (AggStatePerGroup)
+			TupleHashEntryGetAdditional(perhash->hashtable, entry);
 	}
 
 	/* A new group that no longer fits is spilled and processed on refill. */
