@@ -161,8 +161,6 @@ struct VectorAggState
 	 * decoded-mantissa fast accumulators the window machinery shares.
 	 * NONE keeps the generic fmgr bridge.
 	 */
-	int			numfast;
-	unsigned char *fastkind;
 };
 
 bool
@@ -657,8 +655,6 @@ advance_phase(VectorAggState *state)
 	return true;
 }
 
-static void init_numeric_fast(VectorAggState *state);
-
 VectorAggState *
 VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 {
@@ -824,7 +820,6 @@ VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 	state->input_slot = ExecInitExtraTupleSlot(agg->ss.ps.state,
 											   agg->ss.ss_ScanTupleSlot->tts_tupleDescriptor,
 											   &TTSOpsVirtual);
-	init_numeric_fast(state);
 	return state;
 }
 
@@ -2293,190 +2288,6 @@ advance_combine_row(AggState *agg, AggStatePerTrans pertrans,
 							   combine_values, combine_nulls);
 }
 
-/*
- * What a numeric transition reduces to.  max/min compare the row's
- * decoded numeric against the group's stored value; sum/avg accumulate
- * through the decoded-mantissa fast accumulators the window machinery
- * shares.  NONE keeps the generic fmgr bridge.
- */
-#define VF_NUMERIC_NONE		0
-#define VF_NUMERIC_MAX		1
-#define VF_NUMERIC_MIN		2
-#define VF_NUMERIC_SUMACC	3
-
-/*
- * Classify every transition once at create: one non-ordered numeric
- * argument and one of the three known transition functions.  The same
- * transition functions serve non-numeric inputs (avg(int4) reaches
- * numeric_avg_accum over an int8 argument), so the argument's
- * expression type decides - a non-numeric argument decoded as a
- * numeric segfaults the decode and poisons the accumulation.  The
- * function names come from the catalog rather than generated OID
- * constants, so the classification survives OID renumbering.
- */
-static void
-init_numeric_fast(VectorAggState *state)
-{
-	AggState   *agg = state->agg;
-	int			transno;
-
-	state->numfast = agg->numtrans;
-	state->fastkind = palloc0(agg->numtrans);
-	if (state->is_combine)
-		return;
-	for (transno = 0; transno < agg->numtrans; transno++)
-	{
-		AggStatePerTrans pertrans = &agg->pertrans[transno];
-		char	   *fname;
-
-		if (pertrans->numTransInputs != 1 || pertrans->numSortCols != 0)
-			continue;
-		if (pertrans->aggref != NULL && pertrans->aggref->aggfilter != NULL)
-			continue;
-		if (pertrans->aggref == NULL ||
-			exprType((Node *) ((TargetEntry *) linitial(pertrans->aggref->args))->expr) != NUMERICOID)
-			continue;
-		fname = get_func_name(pertrans->transfn.fn_oid);
-		if (fname == NULL)
-			continue;
-		if (strcmp(fname, "numeric_larger") == 0)
-			state->fastkind[transno] = VF_NUMERIC_MAX;
-		else if (strcmp(fname, "numeric_smaller") == 0)
-			state->fastkind[transno] = VF_NUMERIC_MIN;
-		else if (strcmp(fname, "numeric_avg_accum") == 0)
-			state->fastkind[transno] = VF_NUMERIC_SUMACC;
-		pfree(fname);
-	}
-}
-
-/*
- * Advance one numeric transition without the fmgr bridge.  The argument
- * step's decode ladder runs first - deferred arithmetic results keep no
- * datum at all (the datum array holds a null placeholder while the value
- * lives in the step's mantissa arrays), the column cache serves plain
- * columns, and an undecodable datum is material already.  max/min
- * materialize the candidate through numeric_build_fast and keep it only
- * when it improves the group's extreme; sum/avg feed the group's
- * NumericAggState through the same accumulation ladder the window
- * machinery runs.  Null arguments leave the state alone once it exists,
- * mirroring the strict max/min transitions and the non-strict
- * numeric_avg_accum's null handling.
- */
-static void
-numeric_fast_advance(VectorAggState *state, AggStatePerGroup pergroup,
-					 AggStatePerTrans pertrans, int transno,
-					 int row, Datum rawval, bool newnull)
-{
-	AggStatePerGroup pergroupstate = &pergroup[transno];
-	MemoryContext aggcontext;
-	int64		mant;
-	int			scale;
-	int			dscale;
-	bool		decoded;
-	Datum		cand;
-
-	(void) AggCheckCallContext(pertrans->transfn_fcinfo, &aggcontext);
-
-	decoded = VectorExprStateNumericArgDecode(state->args[transno][0],
-											  row, state->args_gen,
-											  &mant, &scale, &dscale);
-
-	switch (state->fastkind[transno])
-	{
-		case VF_NUMERIC_MAX:
-		case VF_NUMERIC_MIN:
-			if (newnull)
-				return;
-			/*
-			 * The decode's mantissa aligns to the storage scale
-			 * (base-10000 padding makes it coarser than the display
-			 * scale); rebuild the candidate at the display scale so its
-			 * bytes match the value the row executor would store.  A
-			 * rescale that overflows int64 falls back to the datum,
-			 * which is material on that path.  The sum ladder keeps the
-			 * storage-scale mantissa: its accumulator aligns scales
-			 * itself, and a display-scale mantissa here would lose the
-			 * padding digits.
-			 */
-			if (decoded)
-			{
-				int			lscale = scale;
-				int64		lmant = mant;
-
-				if (!numeric_round_scale_fast(&lmant, lscale, dscale))
-				{
-					decoded = false;
-				}
-				else
-				{
-					cand = PointerGetDatum(numeric_build_fast(lmant, dscale));
-				}
-			}
-			if (!decoded)
-				cand = rawval;	/* undecodable: the datum is material */
-			{
-				bool		better;
-
-				if (pergroupstate->transValueIsNull)
-					better = true;
-				else
-				{
-					int			cmp = cmp_numeric_datums(cand,
-														pergroupstate->transValue);
-
-					better = (state->fastkind[transno] == VF_NUMERIC_MAX) ?
-						cmp > 0 : cmp < 0;
-				}
-				if (better)
-				{
-					Datum		stored;
-					MemoryContext oldctx = MemoryContextSwitchTo(aggcontext);
-
-					if (decoded)
-						stored = cand;	/* built in the current context */
-					else
-						stored = datumCopy(cand, false, -1);
-					if (!pergroupstate->transValueIsNull)
-						pfree(DatumGetPointer(pergroupstate->transValue));
-					MemoryContextSwitchTo(oldctx);
-					pergroupstate->transValue = stored;
-					pergroupstate->transValueIsNull = false;
-				}
-				else if (decoded)
-					pfree(DatumGetPointer(cand));
-			}
-			break;
-
-		case VF_NUMERIC_SUMACC:
-			{
-				NumericAggState *ns;
-				MemoryContext oldctx;
-
-				if (pergroupstate->transValueIsNull)
-				{
-					oldctx = MemoryContextSwitchTo(aggcontext);
-					ns = makeNumericAggStateCurrentContext(false);
-					MemoryContextSwitchTo(oldctx);
-					pergroupstate->transValue = PointerGetDatum(ns);
-					pergroupstate->transValueIsNull = false;
-				}
-				else
-					ns = (NumericAggState *)
-						DatumGetPointer(pergroupstate->transValue);
-				if (newnull)
-					return;
-				if (decoded)
-				{
-					if (!numeric_agg_fast_window_add(ns, mant, scale, dscale))
-						do_numeric_accum_fast(ns, mant, scale, dscale);
-				}
-				else
-					do_numeric_accum_datum(ns, rawval);
-			}
-			break;
-	}
-}
-
 static void
 advance_row(VectorAggState *state, AggStatePerGroup pergroup, int row)
 {
@@ -2524,13 +2335,6 @@ advance_row(VectorAggState *state, AggStatePerGroup pergroup, int row)
 					trans_arg_values[transno][argno][row];
 				trans_nulls[transno][argno] =
 					(trans_arg_nulls[transno][argno][row / 64] >> (row % 64)) & 1;
-			}
-			if (state->fastkind[transno] != VF_NUMERIC_NONE)
-			{
-				numeric_fast_advance(state, pergroup, pertrans, transno,
-									 row, trans_values[transno][0],
-									 trans_nulls[transno][0]);
-				continue;
 			}
 			if (is_combine)
 			{

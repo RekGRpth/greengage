@@ -3094,18 +3094,6 @@ VectorExprNumericArgDecode(VectorExprStep *arg, int row, uint32 gen,
 }
 
 /*
- * VectorExprState-flavored variant for callers holding the compiled
- * expression wrapper: the same ladder (deferred arithmetic results,
- * the column cache, the datum).
- */
-bool
-VectorExprStateNumericArgDecode(VectorExprState *state, int row, uint32 gen,
-								int64 *mant, int *scale, int *dscale)
-{
-	return numeric_arg_decode(state->root, row, gen, mant, scale, dscale);
-}
-
-/*
  * Runtime side of a compiled INT4 Var: read the value and the null flag
  * through the step, whose arrays VectorExprRebindVars re-points at the
  * batch just filled.  The chain machine flips its ping-pong shells per
