@@ -34,6 +34,7 @@ explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b wh
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.16..13.90 rows=6 width=8)
    ->  Hash Join  (cost=1.16..13.83 rows=2 width=8)
+<<<<<<< Updated upstream
          Hash Cond: (f.id = vector_region.c1)
          ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..12.75 rows=17 width=8)
          ->  Hash  (cost=1.01..1.01 rows=1 width=8)
@@ -41,6 +42,13 @@ explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b wh
                      ->  Seq Scan on bar b  (cost=0.00..1.01 rows=1 width=8)
  Optimizer: Postgres query optimizer
 (8 rows)
+=======
+         Hash Cond: (f.id = b.id)
+         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..12.75 rows=17 width=8)
+         ->  Hash  (cost=1.01..1.01 rows=1 width=8)
+               ->  Seq Scan on bar b  (cost=0.00..1.01 rows=1 width=8)
+(7 rows)
+>>>>>>> Stashed changes
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -53,6 +61,7 @@ set optimizer_enable_hashjoin = off;
 set enable_hashjoin=off;
 set enable_nestloop=on;
 explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
+<<<<<<< Updated upstream
                                           QUERY PLAN                                           
 -----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..5.51 rows=6 width=8)
@@ -63,6 +72,16 @@ explain select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b wh
                      Index Cond: (id = b.id)
  Optimizer: Postgres query optimizer
 (7 rows)
+=======
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..5.51 rows=6 width=8)
+   ->  Nested Loop  (cost=0.14..5.43 rows=2 width=8)
+         ->  Seq Scan on bar b  (cost=0.00..1.01 rows=1 width=8)
+         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..4.41 rows=1 width=8)
+               Index Cond: (id = b.id)
+(6 rows)
+>>>>>>> Stashed changes
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -72,13 +91,11 @@ select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id
 
 -- test with nested loop join and index scan
 set enable_seqscan = off;
--- start_ignore
--- Known_opt_diff: OPT-929
--- end_ignore
 explain select f.id from co_nestloop_idxscan.bar b, co_nestloop_idxscan.foo f where f.id = b.id;
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000005.51 rows=6 width=8)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)  (cost=10000000000.14..10000000005.43 rows=2 width=8)
          ->  Nested Loop  (cost=10000000000.14..10000000005.43 rows=2 width=8)
                ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.01 rows=1 width=8)
@@ -86,6 +103,13 @@ explain select f.id from co_nestloop_idxscan.bar b, co_nestloop_idxscan.foo f wh
                      Index Cond: (id = b.id)
  Optimizer: Postgres query optimizer
 (7 rows)
+=======
+   ->  Nested Loop  (cost=10000000000.14..10000000005.43 rows=2 width=8)
+         ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.01 rows=1 width=8)
+         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..4.41 rows=1 width=8)
+               Index Cond: (id = b.id)
+(6 rows)
+>>>>>>> Stashed changes
 
 select f.id from co_nestloop_idxscan.foo f, co_nestloop_idxscan.bar b where f.id = b.id;
  id 
@@ -114,6 +138,7 @@ explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id fr
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000010.54 rows=3 width=8)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)  (cost=10000000000.14..10000000010.49 rows=1 width=8)
          ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
                Join Filter: (b.id = f.id)
@@ -123,6 +148,15 @@ explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id fr
                      Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
  Optimizer: Postgres query optimizer
 (9 rows)
+=======
+   ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+         Join Filter: (b.id = f.id)
+         ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
+               Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..9.45 rows=2 width=8)
+               Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+(8 rows)
+>>>>>>> Stashed changes
 
 select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
  id 
@@ -139,6 +173,7 @@ explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id fr
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.14..10000000010.54 rows=3 width=8)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)  (cost=10000000000.14..10000000010.49 rows=1 width=8)
          ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
                Join Filter: (b.id = f.id)
@@ -148,6 +183,15 @@ explain select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id fr
                      Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
  Optimizer: Postgres query optimizer
 (9 rows)
+=======
+   ->  Nested Loop Semi Join  (cost=10000000000.14..10000000010.49 rows=1 width=8)
+         Join Filter: (b.id = f.id)
+         ->  Seq Scan on bar b  (cost=10000000000.00..10000000001.02 rows=1 width=8)
+               Filter: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+         ->  Index Only Scan using foo_id_idx on foo f  (cost=0.14..9.45 rows=2 width=8)
+               Index Cond: (id = ANY ('{1,2,3,4,5,6}'::bigint[]))
+(8 rows)
+>>>>>>> Stashed changes
 
 select b.id from co_nestloop_idxscan.bar b where b.id in (select f.id from co_nestloop_idxscan.foo f where f.id in (1, 2, 3, 4, 5, 6));
  id 

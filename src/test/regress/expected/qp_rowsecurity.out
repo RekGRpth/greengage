@@ -100,8 +100,12 @@ explain (costs off )select * from foo_rls where leak_data(c);
 (4 rows)
 
 select * from foo_rls where leak_data(c);
-NOTICE:  Value of column is: 200
 NOTICE:  Value of column is: 500
+NOTICE:  Value of column is: 200
+<<<<<<< Updated upstream
+NOTICE:  Value of column is: 500
+=======
+>>>>>>> Stashed changes
 NOTICE:  Value of column is: 300
 NOTICE:  Value of column is: 400
 NOTICE:  Value of column is: 500
@@ -172,6 +176,7 @@ t1.a=bar_rls.p and bar_rls.q is null and leak_data(c);
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Hash Join
                Hash Cond: (bar_rls.p = foo_rls.a)
@@ -181,6 +186,16 @@ t1.a=bar_rls.p and bar_rls.q is null and leak_data(c);
                      ->  Seq Scan on foo_rls
                            Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND leak_data(c))
 (10 rows)
+=======
+   ->  Hash Join
+         Hash Cond: (bar_rls.p = foo_rls.a)
+         ->  Seq Scan on bar_rls
+               Filter: (q IS NULL)
+         ->  Hash
+               ->  Seq Scan on foo_rls
+                     Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND leak_data(c))
+(9 rows)
+>>>>>>> Stashed changes
 
 -- The RTE of the relation containing security quals is present inside a
 -- SUBLINK node
@@ -189,6 +204,7 @@ from foo_rls where abs(a) >= 10 and leak_data(c)) and bar_rls.q is not null;
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Hash Semi Join
                Hash Cond: (bar_rls.p = foo_rls.a)
@@ -198,6 +214,16 @@ from foo_rls where abs(a) >= 10 and leak_data(c)) and bar_rls.q is not null;
                      ->  Seq Scan on foo_rls
                            Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND (abs(a) >= 10) AND leak_data(c))
 (10 rows)
+=======
+   ->  Hash Semi Join
+         Hash Cond: (bar_rls.p = foo_rls.a)
+         ->  Seq Scan on bar_rls
+               Filter: (q IS NOT NULL)
+         ->  Hash
+               ->  Seq Scan on foo_rls
+                     Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND (abs(a) >= 10) AND leak_data(c))
+(9 rows)
+>>>>>>> Stashed changes
 
 -- The RTE of the relation containing security quals is present inside a CTE
 explain (costs off ) with cte as (select * from foo_rls where
@@ -206,6 +232,7 @@ cte.a=bar_rls.p and q = 10 and leak_data(cte.a);
                                                 QUERY PLAN                                                 
 -----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Hash Right Join
                Hash Cond: (bar_rls.p = vector_region.c1)
@@ -217,6 +244,17 @@ cte.a=bar_rls.p and q = 10 and leak_data(cte.a);
                            ->  Seq Scan on foo_rls
                                  Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
 (12 rows)
+=======
+   ->  Hash Right Join
+         Hash Cond: (bar_rls.p = foo_rls.a)
+         Join Filter: leak_data(foo_rls.a)
+         ->  Seq Scan on bar_rls
+               Filter: (q = 10)
+         ->  Hash
+               ->  Seq Scan on foo_rls
+                     Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+(10 rows)
+>>>>>>> Stashed changes
 
 reset session authorization;
 drop policy p1 on foo_rls;
@@ -376,6 +414,7 @@ NOTICE:  Value of column is: 200
 NOTICE:  Value of column is: 300
 NOTICE:  Value of column is: 400
 NOTICE:  Value of column is: 500
+NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: <NULL>
 NOTICE:  Value of column is: <NULL>
 NOTICE:  Value of column is: 500
@@ -530,6 +569,7 @@ cte.a=bar_part_rls.p and q = 10 and leak_data(cte.a);
                                                    QUERY PLAN                                                    
 -----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Hash Right Join
                Hash Cond: (bar_part_rls_1_prt_1.p = vector_region.c1)
@@ -552,6 +592,28 @@ cte.a=bar_part_rls.p and q = 10 and leak_data(cte.a);
                                  ->  Seq Scan on foo_part_rls_1_prt_other_part
                                        Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
 (23 rows)
+=======
+   ->  Hash Right Join
+         Hash Cond: (bar_part_rls_1_prt_1.p = foo_part_rls_1_prt_2.a)
+         Join Filter: leak_data(foo_part_rls_1_prt_2.a)
+         ->  Seq Scan on bar_part_rls_1_prt_1
+               Filter: (q = 10)
+         ->  Hash
+               ->  Append
+                     ->  Seq Scan on foo_part_rls_1_prt_2
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+                     ->  Seq Scan on foo_part_rls_1_prt_3
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+                     ->  Seq Scan on foo_part_rls_1_prt_4
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+                     ->  Seq Scan on foo_part_rls_1_prt_5
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+                     ->  Seq Scan on foo_part_rls_1_prt_6
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+                     ->  Seq Scan on foo_part_rls_1_prt_other_part
+                           Filter: ((a > LEAST(a, b)) AND ((b IS DISTINCT FROM c) OR ((b + 1) = 4)))
+(21 rows)
+>>>>>>> Stashed changes
 
 reset session authorization;
 drop policy p1 on foo_part_rls;
@@ -662,10 +724,16 @@ explain (costs off) select * from rootpart_1_prt_2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on rootpart_1_prt_2
                Filter: (a >= 7)
 (5 rows)
+=======
+   ->  Seq Scan on rootpart_1_prt_2
+         Filter: (a >= 7)
+(4 rows)
+>>>>>>> Stashed changes
 
 reset session authorization;
 drop policy p1 on rootpart_1_prt_2;
@@ -692,10 +760,16 @@ explain (costs off) select * from rootpart_1_prt_2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on rootpart_1_prt_2
                Filter: (a >= 7)
 (5 rows)
+=======
+   ->  Seq Scan on rootpart_1_prt_2
+         Filter: (a >= 7)
+(4 rows)
+>>>>>>> Stashed changes
 
 reset session authorization;
 drop policy p1 on rootpart_1_prt_2;

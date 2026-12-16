@@ -49,6 +49,7 @@ INSERT INTO explaintest SELECT generate_series(1, 10);
 reset gp_use_legacy_hashops;
 ANALYZE explaintest;
 EXPLAIN ANALYZE SELECT * FROM explaintest;
+<<<<<<< Updated upstream
                                                        QUERY PLAN                                                        
 -------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.421..15.980 rows=10 loops=1)
@@ -60,6 +61,18 @@ EXPLAIN ANALYZE SELECT * FROM explaintest;
  Memory used:  256000kB
  Execution Time: 16.343 ms
 (9 rows)
+=======
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=0.166..0.711 rows=10 loops=1)
+   ->  Seq Scan on explaintest  (cost=0.00..1.03 rows=3 width=4) (actual time=0.021..0.022 rows=5 loops=1)
+ Planning Time: 0.158 ms
+   (slice0)    Executor memory: 36K bytes.
+   (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 0.949 ms
+(8 rows)
+>>>>>>> Stashed changes
 
 set explain_memory_verbosity='summary';
 -- The plan should include the slice table with two slices, with a
@@ -107,6 +120,7 @@ EXPLAIN ANALYZE SELECT id FROM
 ) as foo
 ORDER BY id
 LIMIT 1;
+<<<<<<< Updated upstream
                                                               QUERY PLAN                                                               
 ---------------------------------------------------------------------------------------------------------------------------------------
  Limit  (cost=1.06..1.07 rows=1 width=4) (actual time=8.527..8.531 rows=1 loops=1)
@@ -135,6 +149,35 @@ LIMIT 1;
  Memory used:  256000kB
  Execution Time: 49.245 ms
 (26 rows)
+=======
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=1.06..1.07 rows=1 width=4) (actual time=0.920..0.922 rows=1 loops=1)
+   InitPlan 1 (returns $0)  (slice2)
+     ->  Finalize Aggregate  (cost=1.10..1.11 rows=1 width=32) (actual time=2.097..2.097 rows=1 loops=1)
+           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=1.04..1.09 rows=3 width=32) (actual time=0.776..2.082 rows=3 loops=1)
+                 ->  Partial Aggregate  (cost=1.04..1.05 rows=1 width=32) (actual time=0.020..0.020 rows=1 loops=1)
+                       ->  Seq Scan on explaintest explaintest_1  (cost=0.00..1.03 rows=3 width=4) (actual time=0.015..0.016 rows=5 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.06..1.10 rows=3 width=4) (actual time=0.918..0.919 rows=1 loops=1)
+         Merge Key: explaintest.id
+         ->  Limit  (cost=1.06..1.06 rows=1 width=4) (actual time=0.155..0.158 rows=1 loops=1)
+               ->  Sort  (cost=1.06..1.06 rows=1 width=4) (actual time=0.154..0.155 rows=1 loops=1)
+                     Sort Key: explaintest.id
+                     Sort Method:  quicksort  Memory: 75kB
+                     Executor Memory: 177kB  Segments: 3  Max: 59kB (segment 0)
+                     ->  Seq Scan on explaintest  (cost=0.00..1.05 rows=1 width=4) (actual time=0.016..0.017 rows=3 loops=1)
+                           Filter: ((id)::numeric > $0)
+                           Rows Removed by Filter: 1
+ Planning Time: 0.276 ms
+   (slice0)    Executor memory: 62K bytes.
+   (slice1)    Executor memory: 59K bytes avg x 3 workers, 59K bytes max (seg0).  Work_mem: 59K bytes max.
+   (slice2)    Executor memory: 47K bytes.
+ _ (slice3)    Workers: Workers: 3 not dispatched;.  
+ Executor memory: 43K bytes avg x 3 workers, 43K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 3.521 ms
+(25 rows)
+>>>>>>> Stashed changes
 
 select * from
   test_util.extract_plan_stats($$
@@ -184,6 +227,7 @@ CREATE TABLE mpp22263 (
 create index mpp22263_idx1 on mpp22263 using btree(unique1);
 explain select * from mpp22263, (values(147, 'RFAAAA'), (931, 'VJAAAA')) as v (i, j)
 WHERE mpp22263.unique1 = v.i and mpp22263.stringu1 = v.j;
+<<<<<<< Updated upstream
                                                    QUERY PLAN                                                    
 -----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.06..93.80 rows=14 width=280)
@@ -194,6 +238,17 @@ WHERE mpp22263.unique1 = v.i and mpp22263.stringu1 = v.j;
                ->  Hash  (cost=0.03..0.03 rows=2 width=36)
                      ->  Values Scan on "*VALUES*"  (cost=0.00..0.03 rows=2 width=36)
 (8 rows)
+=======
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.06..93.80 rows=14 width=280)
+   ->  Hash Join  (cost=0.06..93.62 rows=5 width=280)
+         Hash Cond: ((mpp22263.unique1 = "*VALUES*".column1) AND (mpp22263.stringu1 = "*VALUES*".column2))
+         ->  Seq Scan on mpp22263  (cost=0.00..73.67 rows=3967 width=244)
+         ->  Hash  (cost=0.03..0.03 rows=2 width=36)
+               ->  Values Scan on "*VALUES*"  (cost=0.00..0.03 rows=2 width=36)
+(7 rows)
+>>>>>>> Stashed changes
 
 -- atmsort.pm masks out differences in the Filter line, so just memorizing
 -- the output of the above EXPLAIN isn't enough to catch a faulty Filter line.
@@ -356,6 +411,7 @@ explain (format xml, costs off) insert into dummy_aotab values (1);
 -- github issue 5794.
 set gp_enable_explain_allstat=on;
 explain analyze SELECT * FROM explaintest;
+<<<<<<< Updated upstream
                                                          QUERY PLAN                                                         
 ----------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=1.929..11.628 rows=10 loops=1)
@@ -370,6 +426,20 @@ explain analyze SELECT * FROM explaintest;
  Memory used:  256000kB
  Execution Time: 20.312 ms
 (12 rows)
+=======
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.17 rows=10 width=4) (actual time=1.306..8.967 rows=10 loops=1)
+   allstat: seg_firststart_total_ntuples/seg-1_0.212 ms_8.967 ms_10//end
+   ->  Seq Scan on explaintest  (cost=0.00..1.03 rows=3 width=4) (actual time=0.018..0.019 rows=5 loops=1)
+         allstat: seg_firststart_total_ntuples/seg0_1.455 ms_0.019 ms_5/seg1_1.750 ms_0.022 ms_1/seg2_9.093 ms_0.016 ms_4//end
+ Planning Time: 0.084 ms
+   (slice0)    Executor memory: 36K bytes.
+   (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).
+ Memory used:  256000kB
+ Execution Time: 9.348 ms
+(10 rows)
+>>>>>>> Stashed changes
 
 set gp_enable_explain_allstat=DEFAULT;
 --
@@ -383,7 +453,11 @@ explain (slicetable, costs off) SELECT * FROM explaintest;
          ->  Seq Scan on explaintest
  Slice 0: Dispatcher; root 0; parent -1; gang size 0
  Slice 1: Reader; root 0; parent 0; gang size 3
+<<<<<<< Updated upstream
 (6 rows)
+=======
+(5 rows)
+>>>>>>> Stashed changes
 
 -- same in JSON format
 explain (slicetable, costs off, format json) SELECT * FROM explaintest;

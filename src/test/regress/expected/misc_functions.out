@@ -129,12 +129,10 @@ SELECT num_nonnulls();
 ERROR:  function num_nonnulls() does not exist
 LINE 1: SELECT num_nonnulls();
                ^
-HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
 SELECT num_nulls();
 ERROR:  function num_nulls() does not exist
 LINE 1: SELECT num_nulls();
                ^
-HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
 --
 -- pg_log_backend_memory_contexts()
 --
@@ -255,6 +253,7 @@ CREATE FUNCTION my_int_eq(int, int) RETURNS bool
 EXPLAIN (COSTS OFF)
 SELECT * FROM tenk1 a JOIN tenk1 b ON a.unique1 = b.unique1
 WHERE my_int_eq(a.unique2, 42);
+<<<<<<< Updated upstream
                            QUERY PLAN                           
 ----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -268,6 +267,19 @@ WHERE my_int_eq(a.unique2, 42);
                                  Filter: my_int_eq(unique2, 42)
  Optimizer: Postgres query optimizer
 (10 rows)
+=======
+                        QUERY PLAN                        
+----------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (b.unique1 = a.unique1)
+               ->  Seq Scan on tenk1 b
+               ->  Hash
+                     ->  Seq Scan on tenk1 a
+                           Filter: my_int_eq(unique2, 42)
+(9 rows)
+>>>>>>> Stashed changes
 
 -- With support function that knows it's int4eq, we get a different plan
 ALTER FUNCTION my_int_eq(int, int) SUPPORT test_support_func;
@@ -277,6 +289,7 @@ WHERE my_int_eq(a.unique2, 42);
                          QUERY PLAN                          
 -------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Nested Loop
                ->  Seq Scan on tenk1 a
@@ -285,6 +298,14 @@ WHERE my_int_eq(a.unique2, 42);
                      Index Cond: (unique1 = a.unique1)
  Optimizer: Postgres query optimizer
 (8 rows)
+=======
+   ->  Nested Loop
+         ->  Seq Scan on tenk1 a
+               Filter: my_int_eq(unique2, 42)
+         ->  Index Scan using tenk1_unique1 on tenk1 b
+               Index Cond: (unique1 = a.unique1)
+(7 rows)
+>>>>>>> Stashed changes
 
 -- Also test non-default rowcount estimate
 CREATE FUNCTION my_gen_series(int, int) RETURNS SETOF integer
@@ -300,10 +321,15 @@ SELECT * FROM tenk1 a JOIN my_gen_series(1,1000) g ON a.unique1 = g;
          Hash Cond: (g.g = vector_region.c1)
          ->  Function Scan on my_gen_series g
          ->  Hash
+<<<<<<< Updated upstream
                ->  Custom Scan (VectorRegion)
                      ->  Seq Scan on tenk1 a
  Optimizer: Postgres query optimizer
 (8 rows)
+=======
+               ->  Seq Scan on tenk1 a
+(7 rows)
+>>>>>>> Stashed changes
 
 EXPLAIN (COSTS OFF)
 SELECT * FROM tenk1 a JOIN my_gen_series(1,10) g ON a.unique1 = g;
@@ -314,6 +340,5 @@ SELECT * FROM tenk1 a JOIN my_gen_series(1,10) g ON a.unique1 = g;
          ->  Function Scan on my_gen_series g
          ->  Index Scan using tenk1_unique1 on tenk1 a
                Index Cond: (unique1 = g.g)
- Optimizer: Postgres query optimizer
 (6 rows)
 

@@ -1,8 +1,6 @@
 set optimizer_print_missing_stats = off;
 drop table if exists ctas_src;
-NOTICE:  table "ctas_src" does not exist, skipping
 drop table if exists ctas_dst;
-NOTICE:  table "ctas_dst" does not exist, skipping
 create table ctas_src (domain integer, class integer, attr text, value integer) distributed by (domain);
 insert into ctas_src values(1, 1, 'A', 1);
 insert into ctas_src values(2, 1, 'A', 0);
@@ -18,15 +16,10 @@ create table ctas_dst as
 SELECT attr, class, (select count(distinct class) from ctas_src) as dclass, (select max(class) from ctas_src) as maxclass, (select min(class) from ctas_src) as minclass FROM ctas_src GROUP BY attr, class distributed by (attr);
 -- MPP-4298: "unknown" datatypes.
 drop table if exists ctas_foo;
-NOTICE:  table "ctas_foo" does not exist, skipping
 drop table if exists ctas_bar;
-NOTICE:  table "ctas_bar" does not exist, skipping
 drop table if exists ctas_baz;
-NOTICE:  table "ctas_baz" does not exist, skipping
 create table ctas_foo as select * from generate_series(1, 100);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 create table ctas_bar as select a.generate_series as a, b.generate_series as b from ctas_foo a, ctas_foo b;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 create table ctas_baz as select 'delete me' as action, * from ctas_bar distributed by (a);
 -- "action" becomes text
 \d ctas_baz
@@ -36,7 +29,6 @@ create table ctas_baz as select 'delete me' as action, * from ctas_bar distribut
  action | text    |           |          | 
  a      | integer |           |          | 
  b      | integer |           |          | 
-Distributed by: (a)
 
 select action, b from ctas_baz order by 1,2 limit 5;
   action   | b 
@@ -76,7 +68,6 @@ alter table ctas_baz alter column action type text;
  action | text    |           |          | 
  a      | integer |           |          | 
  b      | integer |           |          | 
-Distributed by: (a)
 
 select action, b from ctas_baz order by 1,2 limit 5;
   action   | b 
@@ -112,8 +103,6 @@ select action::text, b from ctas_baz order by 1,2 limit 5;
 -- Once upon a time, we had a bug in dispatching the table's OID in this
 -- scenario.
 create table ctas_input(x int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into ctas_input select * from generate_series(1, 10);
 CREATE FUNCTION ctas_inputArray() RETURNS INT[] AS $$
 DECLARE theArray INT[];
@@ -124,8 +113,6 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 create table ctas_output as select ctas_inputArray()::int[] as x;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'x' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- Test CTAS with VALUES.
 CREATE TEMP TABLE yolo(i, j, k) AS (VALUES (0,0,0), (1, NULL, 0), (2, NULL, 0), (3, NULL, 0)) DISTRIBUTED BY (i);
 --
@@ -146,16 +133,23 @@ ALTER TABLE ctas_src DROP COLUMN col2;
 INSERT INTO ctas_src(col1, col3,col4,col5)
     SELECT g, 'a',True,g from generate_series(1,5) g;
 CREATE TABLE ctas_dst as SELECT col1,col3,col4,col5 FROM ctas_src order by 1;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 -- This will fail to find some of the rows, if they're distributed incorrectly.
 SELECT * FROM ctas_src, ctas_dst WHERE ctas_src.col1 = ctas_dst.col1;
  col1 | col3 | col4 | col5 | col1 | col3 | col4 | col5 
 ------+------+------+------+------+------+------+------
+<<<<<<< Updated upstream
     1 | a    | t    |    1 |    1 | a    | t    |    1
     5 | a    | t    |    5 |    5 | a    | t    |    5
     2 | a    | t    |    2 |    2 | a    | t    |    2
     3 | a    | t    |    3 |    3 | a    | t    |    3
     4 | a    | t    |    4 |    4 | a    | t    |    4
+=======
+    2 | a    | t    |    2 |    2 | a    | t    |    2
+    3 | a    | t    |    3 |    3 | a    | t    |    3
+    4 | a    | t    |    4 |    4 | a    | t    |    4
+    5 | a    | t    |    5 |    5 | a    | t    |    5
+    1 | a    | t    |    1 |    1 | a    | t    |    1
+>>>>>>> Stashed changes
 (5 rows)
 
 -- Github Issue 9365: https://github.com/GreengageDB/greengage/issues/9365
@@ -181,28 +175,19 @@ GROUP BY t2.r
 $BODY$ LANGUAGE SQL IMMUTABLE
 ;
 DROP TABLE IF EXISTS unnest_2d_tbl01;
-NOTICE:  table "unnest_2d_tbl01" does not exist, skipping
 CREATE TABLE unnest_2d_tbl01 (id INT, val DOUBLE PRECISION[][]);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO unnest_2d_tbl01 VALUES
   (1, ARRAY[[1::float8,2],[3::float8,4],[5::float8,6],[7::float8,8]]),
   (2, ARRAY[[101::float8,202],[303::float8,404],[505::float8,606]])
 ;
 DROP TABLE IF EXISTS unnest_2d_tbl01_out;
-NOTICE:  table "unnest_2d_tbl01_out" does not exist, skipping
 -- The following CTAS fails previously, see Github Issue 9365
 CREATE TABLE unnest_2d_tbl01_out AS
   SELECT id, (array_unnest_2d_to_1d(val)).* FROM unnest_2d_tbl01;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- Github issue 9790.
 -- Previously, CTAS with no data won't handle the 'WITH' clause
 CREATE TABLE ctas_base(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE ctas_aocs WITH (appendonly=true, orientation=column) AS SELECT * FROM ctas_base WITH NO DATA;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 SELECT * FROM ctas_aocs;
  a | b 
 ---+---
@@ -212,13 +197,6 @@ DROP TABLE ctas_base;
 DROP TABLE ctas_aocs;
 -- Github Issue 10760
 -- Previously CTAS with Initplan will dispatch oids twice
--- start_ignore
-DROP TABLE IF EXISTS t1_github_issue_10760;
-NOTICE:  table "t1_github_issue_10760" does not exist, skipping
-DROP TABLE IF EXISTS t2_github_issue_10760;
-NOTICE:  table "t2_github_issue_10760" does not exist, skipping
-create table t1_github_issue_10760(a int, b int) distributed randomly;
--- end_ignore
 -- Because there is no Initplan in ORCA of this test case, there is no
 -- 10760 problem in ORCA. So here manually set the optimizer to
 -- ensure that there is Initplan in the execution plan.
@@ -233,11 +211,17 @@ explain select * from t1_github_issue_10760 where b > (select count(*) from t1_g
                  ->  Custom Scan (VectorRegion)  (cost=392.75..392.76 rows=1 width=8)
                        ->  Partial Aggregate  (cost=392.75..392.76 rows=1 width=8)
                              ->  Seq Scan on t1_github_issue_10760 t1_github_issue_10760_1  (cost=0.00..321.00 rows=28700 width=0)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)  (cost=0.00..392.75 rows=9567 width=8)
          ->  Seq Scan on t1_github_issue_10760  (cost=0.00..392.75 rows=9567 width=8)
                Filter: (b > $0)
  Optimizer: Postgres query optimizer
 (11 rows)
+=======
+   ->  Seq Scan on t1_github_issue_10760  (cost=0.00..392.75 rows=9567 width=8)
+         Filter: (b > $0)
+(10 rows)
+>>>>>>> Stashed changes
 
 begin;
         create table t2_github_issue_10760 as select * from t1_github_issue_10760 where b > (select count(*) from t1_github_issue_10760) distributed randomly;
@@ -258,11 +242,7 @@ reset optimizer;
 create or replace function mv_action_select_issue_11999() returns bool language sql as
 'declare c cursor for select 1/0; select true';
 create materialized view sro_mv_issue_11999 as select mv_action_select_issue_11999() with no data;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'mv_action_select_issue_11999' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t_sro_mv_issue_11999 as select mv_action_select_issue_11999() with no data;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'mv_action_select_issue_11999' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select count(*)
 from
 (
@@ -302,15 +282,12 @@ from
 -- then refresh should error out
 refresh materialized view sro_mv_issue_11999;
 ERROR:  division by zero
-CONTEXT:  SQL function "mv_action_select_issue_11999" statement 1
 -- Test CTAS + initplan, and an exception was raised in preprocess_initplans
 CREATE OR REPLACE FUNCTION public.exception_func()
  RETURNS refcursor
  LANGUAGE plpgsql
 AS $function$declare cname refcursor = 'result'; begin open cname for select 1; raise sqlstate '02000'; return cname; exception when sqlstate '02000' then  return cname; end;$function$;
 SELECT exception_func() INTO TEMPORARY test_tmp1;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named '' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT * FROM test_tmp1;
  exception_func 
 ----------------
@@ -318,8 +295,6 @@ SELECT * FROM test_tmp1;
 (1 row)
 
 CREATE TEMPORARY TABLE test_tmp2 AS SELECT exception_func();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named '' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT * FROM test_tmp2;
  exception_func 
 ----------------

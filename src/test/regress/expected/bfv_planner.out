@@ -188,21 +188,29 @@ delete from p where b = 1 or (b=2 and a in (select r.a from r));
 select * from p;
  a | b 
 ---+---
+<<<<<<< Updated upstream
  2 | 2
  2 | 3
  3 | 3
  1 | 2
  1 | 3
+=======
+ 1 | 2
+ 1 | 3
+ 2 | 2
+ 2 | 3
+ 3 | 3
+>>>>>>> Stashed changes
 (5 rows)
 
 delete from p where b = 1 or (b=2 and a in (select b from r));
 select * from p;
  a | b 
 ---+---
- 1 | 2
- 1 | 3
  2 | 3
  3 | 3
+ 1 | 2
+ 1 | 3
 (4 rows)
 
 -- Test planning of IS NOT FALSE. We used treat "(a = b) IS NOT FALSE" as
@@ -214,10 +222,10 @@ insert into booltest values (null);
 select * from booltest a, booltest b where (a.b = b.b) is not false;
  b | b 
 ---+---
-   | 
-   | t
- t | 
  t | t
+ t | 
+   | t
+   | 
 (4 rows)
 
 -- Lossy index qual, used as a partial index predicate, and same column is
@@ -416,6 +424,7 @@ explain (costs off) select * from t_hashdist where a > All (select random() from
                                         QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Nested Loop Left Anti Semi (Not-In) Join
                Join Filter: ((t_hashdist.a)::double precision <= "NotIn_SUBQUERY".random)
@@ -425,6 +434,16 @@ explain (costs off) select * from t_hashdist where a > All (select random() from
                            ->  Subquery Scan on "NotIn_SUBQUERY"
                                  ->  Function Scan on generate_series
 (10 rows)
+=======
+   ->  Nested Loop Left Anti Semi (Not-In) Join
+         Join Filter: ((t_hashdist.a)::double precision <= "NotIn_SUBQUERY".random)
+         ->  Seq Scan on t_hashdist
+         ->  Materialize
+               ->  Broadcast Motion 1:3  (slice2; segments: 1)
+                     ->  Subquery Scan on "NotIn_SUBQUERY"
+                           ->  Function Scan on generate_series
+(9 rows)
+>>>>>>> Stashed changes
 
 explain (costs off) select * from t_hashdist where a in (select random()::int from generate_series(1, 10));
                                QUERY PLAN                               
@@ -498,6 +517,7 @@ explain (costs off) select * from t_hashdist cross join (select random() as k, s
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          ->  Broadcast Motion 1:3  (slice2; segments: 1)
+<<<<<<< Updated upstream
                ->  Custom Scan (VectorRegion)
                      ->  HashAggregate
                            Group Key: random()
@@ -506,6 +526,15 @@ explain (costs off) select * from t_hashdist cross join (select random() as k, s
                ->  Materialize
                      ->  Seq Scan on t_hashdist
 (11 rows)
+=======
+               ->  HashAggregate
+                     Group Key: random()
+                     ->  Function Scan on generate_series a
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on t_hashdist
+(10 rows)
+>>>>>>> Stashed changes
 
 explain (costs off) select * from t_hashdist cross join (select a, count(1) as s from generate_series(1, 10) a group by a having count(1) > random() order by a) x ;
                                     QUERY PLAN                                     
@@ -514,6 +543,7 @@ explain (costs off) select * from t_hashdist cross join (select a, count(1) as s
    ->  Nested Loop
          ->  Broadcast Motion 1:3  (slice2; segments: 1)
                ->  Sort
+<<<<<<< Updated upstream
                      Sort Key: vector_region.a
                      ->  Custom Scan (VectorRegion)
                            ->  HashAggregate
@@ -524,6 +554,17 @@ explain (costs off) select * from t_hashdist cross join (select a, count(1) as s
                ->  Materialize
                      ->  Seq Scan on t_hashdist
 (14 rows)
+=======
+                     Sort Key: a.a
+                     ->  HashAggregate
+                           Group Key: a.a
+                           Filter: ((count(1))::double precision > random())
+                           ->  Function Scan on generate_series a
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on t_hashdist
+(13 rows)
+>>>>>>> Stashed changes
 
 -- limit
 explain (costs off) select * from t_hashdist cross join (select * from generate_series(1, 10) limit random()) x;
@@ -568,12 +609,20 @@ explain (costs off) create table t_rep as select i from generate_series(5, 15) a
                          QUERY PLAN                          
 -------------------------------------------------------------
  Broadcast Motion 1:3  (slice1; segments: 1)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  HashAggregate
                Group Key: i.i
                Filter: (i.i < nextval('test_seq'::regclass))
                ->  Function Scan on generate_series i
 (7 rows)
+=======
+   ->  HashAggregate
+         Group Key: i
+         Filter: (i < nextval('test_seq'::regclass))
+         ->  Function Scan on generate_series i
+(6 rows)
+>>>>>>> Stashed changes
 
 create table t_rep2 as select i from generate_series(5, 15) as i group by i having i < nextval('test_seq') distributed replicated;
 select count(*) from gp_dist_random('t_rep2');
@@ -594,11 +643,18 @@ explain (costs off) create table t_rep as select i > nextval('test_seq') from ge
                            QUERY PLAN                           
 ----------------------------------------------------------------
  Broadcast Motion 1:3  (slice1; segments: 1)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  HashAggregate
                Group Key: (i.i > nextval('test_seq'::regclass))
                ->  Function Scan on generate_series i
 (6 rows)
+=======
+   ->  HashAggregate
+         Group Key: (i > nextval('test_seq'::regclass))
+         ->  Function Scan on generate_series i
+(5 rows)
+>>>>>>> Stashed changes
 
 create table t_rep3 as select i > nextval('test_seq') as a from generate_series(5, 15) as i group by i > nextval('test_seq') distributed replicated;
 select count(*) from gp_dist_random('t_rep3');
@@ -699,6 +755,7 @@ from
                      ->  Subquery Scan on "*SELECT* 1"  (cost=20000000001.29..20000000169.80 rows=5000 width=0)
                            ->  Custom Scan (VectorRegion)  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
                                  ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+<<<<<<< Updated upstream
                                        Hash Cond: (t1_12146.b = vector_region.c1)
                                        ->  Seq Scan on t1_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
                                        ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
@@ -726,6 +783,30 @@ from
                                              ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.03 rows=3 width=4)
                                                    ->  Seq Scan on t4_12146 t4_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
 (34 rows)
+=======
+                                       Hash Cond: (t1_12146.b = t3_12146.b)
+                                       ->  Seq Scan on t1_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
+                                       ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
+                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
+                                                   ->  Seq Scan on t3_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                     ->  Subquery Scan on "*SELECT* 2"  (cost=20000000001.29..20000000169.80 rows=5000 width=0)
+                           ->  Custom Scan (VectorRegion)  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                 ->  Hash Left Join  (cost=20000000001.29..20000000119.80 rows=5000 width=16)
+                                       Hash Cond: (t2_12146.b = t4_12146.b)
+                                       ->  Seq Scan on t2_12146  (cost=10000000000.00..10000000056.00 rows=5000 width=4)
+                                       ->  Hash  (cost=10000000001.17..10000000001.17 rows=10 width=4)
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=10000000000.00..10000000001.17 rows=10 width=4)
+                                                   ->  Seq Scan on t4_12146  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                     ->  Subquery Scan on "*SELECT* 3"  (cost=20000000001.08..20000000002.25 rows=3 width=0)
+                           ->  Hash Join  (cost=20000000001.08..20000000002.22 rows=3 width=16)
+                                 Hash Cond: (t3_12146_1.b = t4_12146_1.a)
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=10000000000.00..10000000001.10 rows=3 width=4)
+                                       Hash Key: t3_12146_1.b
+                                       ->  Seq Scan on t3_12146 t3_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+                                 ->  Hash  (cost=10000000001.03..10000000001.03 rows=3 width=4)
+                                       ->  Seq Scan on t4_12146 t4_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
+(29 rows)
+>>>>>>> Stashed changes
 
 select count(*)
 from
@@ -838,6 +919,7 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                      Hash Key: share0_ref1.a
                      ->  Shared Scan (share slice:id 3:0)
                            Output: share0_ref1.a, share0_ref1.count
+<<<<<<< Updated upstream
                            ->  Custom Scan (VectorRegion)
                                  Output: vector_region_1.a, (count(*))
                                  ->  HashAggregate
@@ -848,6 +930,16 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                                              Output: a.a
                                              Function Call: generate_series(1, 5)
 (39 rows)
+=======
+                           ->  HashAggregate
+                                 Output: a.a, count(*)
+                                 Group Key: a.a
+                                 Filter: ((count(*))::double precision > random())
+                                 ->  Function Scan on pg_catalog.generate_series a
+                                       Output: a.a
+                                       Function Call: generate_series(1, 5)
+(37 rows)
+>>>>>>> Stashed changes
 
 set gp_cte_sharing = off;
 explain (costs off, verbose) with cte as (
@@ -882,6 +974,7 @@ select * from cte join t_hashdist using(a);
                                            QUERY PLAN                                           
 ------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
    ->  Custom Scan (VectorRegion)
          Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
@@ -905,6 +998,27 @@ select * from cte join t_hashdist using(a);
                                              Output: a.a
                                              Function Call: generate_series(1, 5)
 (25 rows)
+=======
+   Output: a.a, (count(*)), t_hashdist.b, t_hashdist.c
+   ->  Hash Join
+         Output: a.a, (count(*)), t_hashdist.b, t_hashdist.c
+         Hash Cond: (t_hashdist.a = a.a)
+         ->  Seq Scan on public.t_hashdist
+               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+         ->  Hash
+               Output: a.a, (count(*))
+               ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                     Output: a.a, (count(*))
+                     Hash Key: a.a
+                     ->  HashAggregate
+                           Output: a.a, count(*)
+                           Group Key: a.a
+                           Filter: ((count(*))::double precision > random())
+                           ->  Function Scan on pg_catalog.generate_series a
+                                 Output: a.a
+                                 Function Call: generate_series(1, 5)
+(21 rows)
+>>>>>>> Stashed changes
 
 reset gp_cte_sharing;
 -- ensure that the volatile function is executed on one segment
@@ -949,6 +1063,7 @@ explain (costs off, verbose) select * from (
     select a, count(*) from generate_series(1, 5) a group by a
 )
 a join t_hashdist on a.a = t_hashdist.a;
+<<<<<<< Updated upstream
                                                      QUERY PLAN                                                      
 ---------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -987,6 +1102,42 @@ a join t_hashdist on a.a = t_hashdist.a;
                                                          Output: a_1.a
                                                          Function Call: generate_series(1, 5)
 (37 rows)
+=======
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: vector_region.a, vector_region.count, vector_region.a_1, vector_region.b, vector_region.c
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.a, vector_region.count, vector_region.a_1, vector_region.b, vector_region.c
+         ->  Hash Join
+               Output: a.a, (count(*)), t_hashdist.a, t_hashdist.b, t_hashdist.c
+               Hash Cond: (t_hashdist.a = a.a)
+               ->  Seq Scan on public.t_hashdist
+                     Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+               ->  Hash
+                     Output: a.a, (count(*))
+                     ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                           Output: a.a, (count(*))
+                           Hash Key: a.a
+                           ->  HashAggregate
+                                 Output: a.a, (count(*))
+                                 Group Key: a.a, (count(*))
+                                 ->  Append
+                                       ->  HashAggregate
+                                             Output: a.a, count(*)
+                                             Group Key: a.a
+                                             Filter: ((count(*))::double precision > random())
+                                             ->  Function Scan on pg_catalog.generate_series a
+                                                   Output: a.a
+                                                   Function Call: generate_series(1, 5)
+                                       ->  HashAggregate
+                                             Output: a_1.a, count(*)
+                                             Group Key: a_1.a
+                                             ->  Function Scan on pg_catalog.generate_series a_1
+                                                   Output: a_1.a
+                                                   Function Call: generate_series(1, 5)
+(33 rows)
+>>>>>>> Stashed changes
 
 -- ensure that the volatile function is executed on one segment
 -- if it is in target list or having qual of subplan of multiset function
@@ -1007,6 +1158,7 @@ explain (costs off, verbose) select * from (
                      Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
                ->  Hash
                      Output: (count(*))
+<<<<<<< Updated upstream
                      ->  Redistribute Motion 1:3  (slice2; segments: 1)
                            Output: (count(*))
                            Hash Key: (count(*))
@@ -1018,6 +1170,17 @@ explain (costs off, verbose) select * from (
                                              Output: (random())::integer
                                              Function Call: generate_series(1, 5)
 (24 rows)
+=======
+                     Hash Key: (count(*))
+                     ->  Aggregate
+                           Output: count(*)
+                           ->  Table Function Scan on pg_catalog.anytable_out
+                                 Output: anytable_out
+                                 ->  Function Scan on pg_catalog.generate_series a
+                                       Output: (random())::integer
+                                       Function Call: generate_series(1, 5)
+(22 rows)
+>>>>>>> Stashed changes
 
 explain (costs off, verbose) select * from (
     SELECT anytable_out::varchar::int as a, count(*) FROM anytable_out( TABLE( SELECT * from generate_series(1, 5) a ) )
@@ -1026,6 +1189,7 @@ explain (costs off, verbose) select * from (
                                                QUERY PLAN                                               
 --------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
    ->  Custom Scan (VectorRegion)
          Output: vector_region_1.a, vector_region_1.count, vector_region_1.b, vector_region_1.c
@@ -1052,6 +1216,30 @@ explain (costs off, verbose) select * from (
                                                    Output: a.a
                                                    Function Call: generate_series(1, 5)
 (28 rows)
+=======
+   Output: (((anytable_out)::character varying)::integer), (count(*)), t_hashdist.b, t_hashdist.c
+   ->  Hash Join
+         Output: (((anytable_out)::character varying)::integer), (count(*)), t_hashdist.b, t_hashdist.c
+         Inner Unique: true
+         Hash Cond: (t_hashdist.a = (((anytable_out)::character varying)::integer))
+         ->  Seq Scan on public.t_hashdist
+               Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
+         ->  Hash
+               Output: (((anytable_out)::character varying)::integer), (count(*))
+               ->  Redistribute Motion 1:3  (slice2; segments: 1)
+                     Output: (((anytable_out)::character varying)::integer), (count(*))
+                     Hash Key: (((anytable_out)::character varying)::integer)
+                     ->  HashAggregate
+                           Output: (((anytable_out)::character varying)::integer), count(*)
+                           Group Key: ((anytable_out)::character varying)::integer
+                           Filter: ((count(*))::double precision > random())
+                           ->  Table Function Scan on pg_catalog.anytable_out
+                                 Output: ((anytable_out)::character varying)::integer
+                                 ->  Function Scan on pg_catalog.generate_series a
+                                       Output: a.a
+                                       Function Call: generate_series(1, 5)
+(24 rows)
+>>>>>>> Stashed changes
 
 -- if there is a volatile function in the target list of a plan with the locus type
 -- General or Segment General, then such a plan should be executed on single

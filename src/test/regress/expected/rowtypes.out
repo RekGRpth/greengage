@@ -229,7 +229,6 @@ select ROW('ABC','DEF') ~~ ROW('DEF','ABC') as fail;
 ERROR:  could not determine interpretation of row comparison operator ~~
 LINE 1: select ROW('ABC','DEF') ~~ ROW('DEF','ABC') as fail;
                                 ^
-HINT:  Row comparison operators must be associated with btree operator families.
 -- Comparisons of ROW() expressions can cope with some type mismatches
 select ROW(1,2) = ROW(1,2::int8);
  ?column? 
@@ -272,7 +271,6 @@ order by thousand, tenthous;
    Merge Key: thousand, tenthous
    ->  Index Only Scan using tenk1_thous_tenthous on tenk1
          Index Cond: (ROW(thousand, tenthous) >= ROW(997, 5000))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select thousand, tenthous from tenk1
@@ -322,7 +320,6 @@ order by thousand, tenthous;
                Filter: (ROW(thousand, tenthous, four) > ROW(998, 5000, 3))
                ->  Bitmap Index Scan on tenk1_thous_tenthous
                      Index Cond: (ROW(thousand, tenthous) >= ROW(998, 5000))
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select thousand, tenthous, four from tenk1
@@ -358,7 +355,6 @@ order by thousand, tenthous;
    Merge Key: thousand, tenthous
    ->  Index Only Scan using tenk1_thous_tenthous on tenk1
          Index Cond: (ROW(thousand, tenthous) > ROW(998, 5000))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select thousand, tenthous from tenk1
@@ -398,7 +394,6 @@ order by thousand, hundred;
                Filter: (ROW(998, 5000) < ROW(thousand, hundred))
                ->  Bitmap Index Scan on tenk1_thous_tenthous
                      Index Cond: (thousand >= 998)
- Optimizer: Postgres query optimizer
 (9 rows)
 
 select thousand, hundred from tenk1
@@ -433,7 +428,6 @@ select a,b from test_table where (a,b) > ('a','a') order by a,b;
    Merge Key: a, b
    ->  Index Only Scan using test_table_a_b_idx on test_table
          Index Cond: (ROW(a, b) > ROW('a'::text, 'a'::text))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select a,b from test_table where (a,b) > ('a','a') order by a,b;
@@ -453,11 +447,17 @@ where i8 in (row(123,456)::int8_tbl, '(4567890123456789,123)');
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    ->  Custom Scan (VectorRegion)
          ->  Seq Scan on int8_tbl i8
                Filter: (i8.* = ANY ('{"(123,456)","(4567890123456789,123)"}'::int8_tbl[]))
  Optimizer: Postgres query optimizer
 (5 rows)
+=======
+   ->  Seq Scan on int8_tbl i8
+         Filter: (i8.* = ANY ('{"(123,456)","(4567890123456789,123)"}'::int8_tbl[]))
+(4 rows)
+>>>>>>> Stashed changes
 
 select * from int8_tbl i8
 where i8 in (row(123,456)::int8_tbl, '(4567890123456789,123)');
@@ -552,7 +552,6 @@ select * from cc order by f1; -- fail, but should complain about cantcompare
 ERROR:  could not identify an ordering operator for type cantcompare
 LINE 1: select * from cc order by f1;
                                   ^
-HINT:  Use an explicit ordering operator or modify the query.
 --
 -- Tests for record_{eq,cmp}
 --
@@ -895,7 +894,6 @@ $$ language sql;
 ERROR:  column "f1" is of type integer but expression is of type compos
 LINE 2: insert into compos values (v);  -- fail
                                    ^
-HINT:  You will need to rewrite or cast the expression.
 create function fcompos1(v compos) returns void as $$
 insert into compos values (v.*);
 $$ language sql;
@@ -926,9 +924,9 @@ select fcompos3(row(3,'three'));
 select * from compos;
  f1 |  f2   
 ----+-------
-  1 | one
   2 | two
   3 | three
+  1 | one
 (3 rows)
 
 --
@@ -950,7 +948,6 @@ select text(fullname) from fullname;  -- error
 ERROR:  function text(fullname) does not exist
 LINE 1: select text(fullname) from fullname;
                ^
-HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
 select fullname.text from fullname;  -- error
 ERROR:  column fullname.text does not exist
 LINE 1: select fullname.text from fullname;
@@ -972,7 +969,6 @@ select text(row('Jim', 'Beam'));  -- error
 ERROR:  function text(record) does not exist
 LINE 1: select text(row('Jim', 'Beam'));
                ^
-HINT:  No function matches the given name and argument types. You might need to add explicit type casts.
 select (row('Jim', 'Beam')).text;  -- error
 ERROR:  could not identify column "text" in record data type
 LINE 1: select (row('Jim', 'Beam')).text;
@@ -1123,7 +1119,6 @@ select row_to_json(q) from
    ->  Subquery Scan on q
          ->  Index Only Scan using tenk1_thous_tenthous on tenk1
                Index Cond: ((thousand = 42) AND (tenthous < 2000))
- Optimizer: Postgres query optimizer
 (5 rows)
 
 select row_to_json(q) from
@@ -1184,7 +1179,10 @@ from (values (1,row(1,2)), (1,row(null,null)), (1,null),
 -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Values Scan on "*VALUES*"
    Output: ROW("*VALUES*".column1, "*VALUES*".column2), (("*VALUES*".column1 IS NULL) AND ("*VALUES*".column2 IS NOT DISTINCT FROM NULL)), (("*VALUES*".column1 IS NOT NULL) AND ("*VALUES*".column2 IS DISTINCT FROM NULL))
+<<<<<<< Updated upstream
  Optimizer: Postgres-based planner
+=======
+>>>>>>> Stashed changes
 (4 rows)
 
 select r, r is null as isnull, r is not null as isnotnull
@@ -1211,7 +1209,6 @@ select r, r is null as isnull, r is not null as isnotnull from r;
    Output: r.*, (r.* IS NULL), (r.* IS NOT NULL)
    ->  Values Scan on "*VALUES*"
          Output: "*VALUES*".column1, "*VALUES*".column2
- Optimizer: Postgres-based planner
 (6 rows)
 
 with r(a,b) as materialized
@@ -1251,7 +1248,10 @@ where (select * from (select c as c1) s
            InitPlan 1 (returns $1)
              ->  Result
                    Output: ((t.c).f1 > 0)
+<<<<<<< Updated upstream
  Optimizer: Postgres-based planner
+=======
+>>>>>>> Stashed changes
 (14 rows)
 
 with cte(c) as materialized (select row(1, 2)),
@@ -1303,7 +1303,10 @@ select (ss.a).x, (ss.a).n from
    ->  ProjectSet
          Output: information_schema._pg_expandarray('{1,2}'::integer[])
          ->  Result
+<<<<<<< Updated upstream
  Optimizer: Postgres-based planner
+=======
+>>>>>>> Stashed changes
 (7 rows)
 
 explain (verbose, costs off)

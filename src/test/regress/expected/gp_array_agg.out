@@ -11,7 +11,6 @@ set optimizer_trace_fallback = on;
 -- Test array_agg(anynonarray)
 create table perct as select a, a / 10 as b from generate_series(1, 100)a distributed by (a);
 drop table if exists t1;
-NOTICE:  table "t1" does not exist, skipping
 create table t1 (a varchar, b character varying) distributed randomly;
 insert into t1 values ('aaaaaaa', 'cccccccccc');
 insert into t1 values ('aaaaaaa', 'ddddd');
@@ -24,8 +23,6 @@ create table mergeappend_test ( a int, b int, x int ) distributed by (a,b);
 insert into mergeappend_test select g/100, g/100, g from generate_series(1, 500) g;
 analyze mergeappend_test;
 create table pagg_test (x int, y int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into pagg_test
 select (case x % 4 when 1 then null else x end), x % 10
 from generate_series(1,5000) x;
@@ -121,11 +118,17 @@ order by 1,2;
                            ->  Seq Scan on mergeappend_test r
          ->  Finalize Aggregate
                ->  Gather Motion 3:1  (slice2; segments: 3)
+<<<<<<< Updated upstream
                      ->  Custom Scan (VectorRegion)
                            ->  Partial Aggregate
                                  ->  Seq Scan on mergeappend_test r_1
  Optimizer: Postgres query optimizer
 (14 rows)
+=======
+                     ->  Partial Aggregate
+                           ->  Seq Scan on mergeappend_test r_1
+(12 rows)
+>>>>>>> Stashed changes
 
 select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r group by a, b
 union all
@@ -146,6 +149,7 @@ explain analyze select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r
 union all
 select null, null, array_dims(gp_array_agg(x)) from mergeappend_test r
 order by 1,2;
+<<<<<<< Updated upstream
                                                                QUERY PLAN                                                                
 -----------------------------------------------------------------------------------------------------------------------------------------
  Sort  (cost=9.02..9.11 rows=37 width=40) (actual time=0.657..0.682 rows=7 loops=1)
@@ -171,6 +175,32 @@ order by 1,2;
  Memory used:  128000kB
  Memory wanted:  872kB
  Execution Time: 1.352 ms
+=======
+                                                                   QUERY PLAN                                                                   
+------------------------------------------------------------------------------------------------------------------------------------------------
+ Sort  (cost=9.02..9.11 rows=37 width=40) (actual time=2.720..2.725 rows=7 loops=1)
+   Sort Key: r.a, r.b
+   Sort Method:  quicksort  Memory: 25kB
+   Executor Memory: 26kB  Segments: 1  Max: 26kB (segment -1)
+   ->  Append  (cost=3.92..8.06 rows=37 width=40) (actual time=0.608..2.714 rows=7 loops=1)
+         ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=3.92..4.70 rows=36 width=40) (actual time=0.607..1.747 rows=6 loops=1)
+               ->  HashAggregate  (cost=3.92..4.10 rows=12 width=40) (actual time=0.252..0.259 rows=4 loops=1)
+                     Group Key: r.a, r.b
+                     Extra Text: (seg0)   hash table(s): 1; chain length 1.0 avg, 1 max; using 4 of 16 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on mergeappend_test r  (cost=0.00..2.67 rows=167 width=12) (actual time=0.017..0.110 rows=301 loops=1)
+         ->  Finalize Aggregate  (cost=3.15..3.17 rows=1 width=40) (actual time=0.962..0.962 rows=1 loops=1)
+               ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=3.09..3.14 rows=3 width=32) (actual time=0.002..0.935 rows=3 loops=1)
+                     ->  Partial Aggregate  (cost=3.09..3.10 rows=1 width=32) (actual time=1.549..1.550 rows=1 loops=1)
+                           ->  Seq Scan on mergeappend_test r_1  (cost=0.00..2.67 rows=167 width=4) (actual time=0.010..1.514 rows=301 loops=1)
+ Planning Time: 0.253 ms
+   (slice0)    Executor memory: 68K bytes.  Work_mem: 26K bytes max.
+ * (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 25K bytes max, 25K bytes wanted.
+   (slice2)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).
+ Memory used:  256000kB
+ Memory wanted:  750kB
+ Execution Time: 3.121 ms
+>>>>>>> Stashed changes
 (23 rows)
 
 set optimizer_trace_fallback = off;
@@ -233,6 +263,7 @@ explain (costs off) select * from v_pagg_test order by y;
                                         QUERY PLAN                                        
 ------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
    Merge Key: vector_region_1.y
    ->  Custom Scan (VectorRegion)
          ->  GroupAggregate
@@ -249,11 +280,24 @@ explain (costs off) select * from v_pagg_test order by y;
                                                    ->  Seq Scan on pagg_test
  Optimizer: Postgres query optimizer
 (16 rows)
+=======
+   Merge Key: pagg_test.y
+   ->  GroupAggregate
+         Group Key: pagg_test.y
+         ->  Sort
+               Sort Key: pagg_test.y
+               ->  Result
+                     ->  ProjectSet
+                           ->  HashAggregate
+                                 Group Key: pagg_test.y
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: pagg_test.y
+                                       ->  Seq Scan on pagg_test
+(14 rows)
+>>>>>>> Stashed changes
 
 -- Test array_agg(anyarray)
 create table int_array_table (a int, arr int[]);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into int_array_table select i, array[i, i] from generate_series(1, 5)i;
 insert into int_array_table select 6, '{6, NULL}'::int[];
 insert into int_array_table select 7, '{6, NULL}'::int[];
@@ -318,6 +362,7 @@ select array_dims(gp_array_agg(distinct arr)) from int_array_table;
 (1 row)
 
 explain (verbose, costs off) select array_dims(gp_array_agg(distinct arr)) from int_array_table;
+<<<<<<< Updated upstream
                                             QUERY PLAN                                            
 --------------------------------------------------------------------------------------------------
  Finalize Aggregate
@@ -343,6 +388,30 @@ explain (verbose, costs off) select array_dims(gp_array_agg(distinct arr)) from 
                                                    Output: int_array_table.a, int_array_table.arr
  Optimizer: Postgres query optimizer
 (23 rows)
+=======
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
+ Finalize Aggregate
+   Output: array_dims(gp_array_agg(vector_region.c1))
+   ->  Gather Motion 3:1  (slice1; segments: 3)
+         Output: (PARTIAL gp_array_agg(vector_region.c1))
+         ->  Partial Aggregate
+               Output: PARTIAL gp_array_agg(vector_region.c1)
+               ->  HashAggregate
+                     Output: vector_region.c1
+                     Group Key: vector_region.c1
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: vector_region.c1
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region.c1
+                                 ->  Streaming HashAggregate
+                                       Output: int_array_table.arr
+                                       Group Key: int_array_table.arr
+                                       ->  Seq Scan on test_gp_array_agg.int_array_table
+                                             Output: int_array_table.a, int_array_table.arr
+(21 rows)
+>>>>>>> Stashed changes
 
 CREATE TABLE arrtest (
     a        int2[],
@@ -379,6 +448,7 @@ EXPLAIN (COSTS OFF, VERBOSE)
  Finalize Aggregate
    Output: array_agg(vector_region.a), array_dims(array_agg(vector_region.b)), array_dims(array_agg(vector_region.c)), array_agg(vector_region.d), array_dims(array_agg(vector_region.e)), array_agg(vector_region.f), array_agg(vector_region.g)
    ->  Gather Motion 3:1  (slice1; segments: 3)
+<<<<<<< Updated upstream
          Output: (PARTIAL array_agg(vector_region.a)), (PARTIAL array_agg(vector_region.b)), (PARTIAL array_agg(vector_region.c)), (PARTIAL array_agg(vector_region.d)), (PARTIAL array_agg(vector_region.e)), (PARTIAL array_agg(vector_region.f)), (PARTIAL array_agg(vector_region.g))
          ->  Custom Scan (VectorRegion)
                Output: (PARTIAL array_agg(vector_region.a)), (PARTIAL array_agg(vector_region.b)), (PARTIAL array_agg(vector_region.c)), (PARTIAL array_agg(vector_region.d)), (PARTIAL array_agg(vector_region.e)), (PARTIAL array_agg(vector_region.f)), (PARTIAL array_agg(vector_region.g))
@@ -388,6 +458,14 @@ EXPLAIN (COSTS OFF, VERBOSE)
                            Output: arrtest.a, arrtest.b, arrtest.c, arrtest.d, arrtest.e, arrtest.f, arrtest.g
  Optimizer: Postgres query optimizer
 (12 rows)
+=======
+         Output: (PARTIAL array_agg(a)), (PARTIAL array_agg(b)), (PARTIAL array_agg(c)), (PARTIAL array_agg(d)), (PARTIAL array_agg(e)), (PARTIAL array_agg(f)), (PARTIAL array_agg(g))
+         ->  Partial Aggregate
+               Output: PARTIAL array_agg(a), PARTIAL array_agg(b), PARTIAL array_agg(c), PARTIAL array_agg(d), PARTIAL array_agg(e), PARTIAL array_agg(f), PARTIAL array_agg(g)
+               ->  Seq Scan on test_gp_array_agg.arrtest
+                     Output: a, b, c, d, e, f, g
+(10 rows)
+>>>>>>> Stashed changes
 
 :qry ;
      agg_a     |        dims_b        |   dims_c   |             agg_d             |   dims_e   |               agg_f               |           agg_g           
