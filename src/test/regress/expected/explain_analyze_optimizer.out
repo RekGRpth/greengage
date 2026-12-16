@@ -31,27 +31,24 @@ EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT a FROM empty_table;
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-         ->  Seq Scan on empty_table (never executed)
-(4 rows)
+   ->  Seq Scan on empty_table (actual rows=0 loops=1)
+(3 rows)
 
 -- explain_processing_on
 -- For a node that is truly never executed, we still expect "never executed" to
 -- be reported
 -- explain_processing_off
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT t1.a FROM empty_table t1 join empty_table t2 on t1.a = t2.a;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-         ->  Hash Join (actual rows=0 loops=1)
-               Hash Cond: (t1.a = vector_region.a)
-               ->  Seq Scan on empty_table t1 (never executed)
-               ->  Hash (actual rows=0 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-                     ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                           ->  Seq Scan on empty_table t2 (never executed)
-(10 rows)
+   ->  Hash Join (actual rows=0 loops=1)
+         Hash Cond: (t1.a = t2.a)
+         ->  Seq Scan on empty_table t1 (never executed)
+         ->  Hash (actual rows=0 loops=1)
+               Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+               ->  Seq Scan on empty_table t2 (actual rows=0 loops=1)
+(8 rows)
 
 -- explain_processing_on
 -- If all QEs hit errors when executing sort, we might not receive stat data for sort.
@@ -104,25 +101,24 @@ explain (analyze, timing off, costs off) select a.i from slice_test a
                                       QUERY PLAN                                      
 --------------------------------------------------------------------------------------
  Result (actual rows=2 loops=1)
-   Filter: (vector_region.j = (SubPlan 1))
+   Filter: (a.j = (SubPlan 1))
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=102 loops=1)
-         ->  Custom Scan (VectorRegion) (actual rows=76 loops=1)
-               ->  Seq Scan on slice_test a (never executed)
-                     Filter: (i = j)
+         ->  Seq Scan on slice_test a (actual rows=39 loops=1)
+               Filter: (i = j)
+               Rows Removed by Filter: 37
    SubPlan 1
      ->  Result (actual rows=1 loops=102)
-           Filter: ((vector_region.i = 0) OR (vector_region_1.i = 0))
+           Filter: ((a.i = 0) OR (b.i = 0))
            ->  Materialize (actual rows=1 loops=103)
                  ->  Gather Motion 3:1  (slice2; segments: 3) (actual rows=1 loops=1)
-                       ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                             ->  Seq Scan on slice_test2 b (never executed)
- Planning Time: 6.780 ms
-   (slice0)    Executor memory: 259K bytes.  Work_mem: 17K bytes max.
-   (slice1)    Executor memory: 117K bytes avg x 3 workers, 117K bytes max (seg0).
-   (slice2)    Executor memory: 59K bytes avg x 3 workers, 64K bytes max (seg1).
- Memory used:  256000kB
- Execution Time: 146.267 ms
-(20 rows)
+                       ->  Seq Scan on slice_test2 b (actual rows=1 loops=1)
+ Planning Time: 16.390 ms
+   (slice0)    Executor memory: 52K bytes.  Work_mem: 17K bytes max.
+   (slice1)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
+   (slice2)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).
+ Memory used:  128000kB
+ Execution Time: 5.508 ms
+(19 rows)
 
 -- checking this didn't break previous behavior
 -- create multiple initplans in slice 0 (should be printed as two slices)
@@ -139,11 +135,11 @@ explain (analyze, timing off, costs off)
    SubPlan 1
      ->  Result (actual rows=1 loops=2)
            One-Time Filter: ((x.x)::integer = 0)
- Planning Time: 10.344 ms
-   (slice0)    Executor memory: 22K bytes.
-   (slice1)    Executor memory: 39K bytes.  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 4.763 ms
+ Planning Time: 2.686 ms
+   (slice0)    Executor memory: 19K bytes.
+   (slice1)    Executor memory: 36K bytes.  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 0.109 ms
 (13 rows)
 
 -- explain_processing_on
@@ -166,12 +162,12 @@ WITH cte AS (
                ->  Redistribute Motion 1:3  (slice2; segments: 1) (actual rows=3 loops=1)
                      Hash Key: i.i
                      ->  Function Scan on generate_series i (actual rows=5 loops=1)
- Planning Time: 2.211 ms
+ Planning Time: 3.759 ms
    (slice0)    Executor memory: 37K bytes.
    (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).  Work_mem: 17K bytes max.
-   (slice2)    Executor memory: 43K bytes (seg2).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 24.351 ms
+   (slice2)    Executor memory: 40K bytes (seg1).  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 7.210 ms
 (13 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -185,11 +181,11 @@ WITH cte AS (
    ->  Shared Scan (share slice:id 1:0) (actual rows=3 loops=1)
          ->  Update on with_dml (actual rows=3 loops=1)
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
- Planning Time: 2.312 ms
+ Planning Time: 2.366 ms
    (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 41K bytes avg x 3 workers, 41K bytes max (seg0).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 4.171 ms
+   (slice1)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 1.582 ms
 (10 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -204,11 +200,11 @@ WITH cte AS (
          ->  Delete on with_dml (actual rows=3 loops=1)
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
                      Filter: (i > 0)
- Planning Time: 2.238 ms
+ Planning Time: 1.671 ms
    (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 42K bytes avg x 3 workers, 42K bytes max (seg0).  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 3.805 ms
+   (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 0.860 ms
 (11 rows)
 
 DROP TABLE with_dml;
@@ -227,11 +223,11 @@ SELECT (SELECT count(*) FROM mat_cte), (SELECT count(*) FROM mat_cte);
    InitPlan 2 (returns $1)
      ->  Aggregate (actual rows=1 loops=1)
            ->  Shared Scan (share slice:id 0:0) (actual rows=10 loops=1)
- Planning Time: 2.839 ms
-   (slice0)    Executor memory: 50K bytes.  Work_mem: 17K bytes max.
-   (slice1)    Executor memory: 52K bytes.
-   (slice2)    Executor memory: 53K bytes.  Work_mem: 17K bytes max.
- Memory used:  256000kB
- Execution Time: 3.096 ms
+ Planning Time: 3.540 ms
+   (slice0)    Executor memory: 52K bytes.  Work_mem: 17K bytes max.
+   (slice1)    Executor memory: 54K bytes.
+   (slice2)    Executor memory: 54K bytes.  Work_mem: 17K bytes max.
+ Memory used:  128000kB
+ Execution Time: 0.219 ms
 (16 rows)
 

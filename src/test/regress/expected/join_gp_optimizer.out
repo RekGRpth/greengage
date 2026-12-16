@@ -19,26 +19,27 @@ create table nhtest (i numeric(10, 2)) distributed by (i);
 insert into nhtest values(100000.22);
 insert into nhtest values(300000.19);
 explain select * from nhtest a join nhtest b using (i);
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=8)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=8)
-         ->  Hash Join  (cost=0.00..862.00 rows=1 width=8)
-               Hash Cond: (a.i = vector_region.i)
-               ->  Seq Scan on nhtest a  (cost=0.00..431.00 rows=1 width=8)
-               ->  Hash  (cost=431.00..431.00 rows=1 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Seq Scan on nhtest b  (cost=0.00..431.00 rows=1 width=8)
-(9 rows)
+   ->  Hash Join  (cost=0.00..862.00 rows=1 width=8)
+         Hash Cond: (a.i = b.i)
+         ->  Seq Scan on nhtest a  (cost=0.00..431.00 rows=1 width=8)
+         ->  Hash  (cost=431.00..431.00 rows=1 width=8)
+               ->  Seq Scan on nhtest b  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from nhtest a join nhtest b using (i);
      i     
 -----------
- 300000.19
  100000.22
+ 300000.19
 (2 rows)
 
 create temp table l(a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into l values (1), (1), (2);
 select * from l l1 join l l2 on l1.a = l2.a left join l l3 on l1.a = l3.a and l1.a = 2 order by 1,2,3;
  a | a | a 
@@ -72,7 +73,9 @@ set enable_hashjoin to off;
 set enable_mergejoin to on;
 set enable_nestloop to off;
 DROP TABLE IF EXISTS alpha;
+NOTICE:  table "alpha" does not exist, skipping
 DROP TABLE IF EXISTS theta;
+NOTICE:  table "theta" does not exist, skipping
 CREATE TABLE alpha (i int, j int) distributed by (i);
 CREATE TABLE theta (i int, j char(10000000)) distributed by (i);
 INSERT INTO alpha values (1, 1), (2, 2);
@@ -92,6 +95,7 @@ reset enable_nestloop;
 -- Predicate propagation over equality conditions
 --
 drop schema if exists pred;
+NOTICE:  schema "pred" does not exist, skipping
 create schema pred;
 set search_path=pred;
 create table t1 (x int, y int, z int) distributed by (y);
@@ -108,17 +112,16 @@ explain select count(*) from t1,t2 where t1.x = 100 and t1.x = t2.x;
 ------------------------------------------------------------------------------------------------
  Aggregate  (cost=0.00..862.00 rows=1 width=8)
    ->  Hash Join  (cost=0.00..862.00 rows=1 width=1)
-         Hash Cond: (vector_region.x = vector_region_1.x)
+         Hash Cond: (t1.x = t2.x)
          ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
-                           Filter: (x = 100)
+               ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
+                     Filter: (x = 100)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=4)
-                                 Filter: (x = 100)
-(13 rows)
+                     ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=4)
+                           Filter: (x = 100)
+ Optimizer: GPORCA
+(11 rows)
 
 select count(*) from t1,t2 where t1.x = 100 and t1.x = t2.x;
  count 
@@ -134,14 +137,13 @@ explain select * from t1,t2 where t1.x = 100 and t2.x >= t1.x;
 ----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324039.56 rows=34 width=24)
    ->  Nested Loop  (cost=0.00..1324039.56 rows=12 width=24)
-         Join Filter: (vector_region_1.x >= vector_region.x)
+         Join Filter: (t2.x >= t1.x)
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: (x = 100)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=12)
-               ->  Seq Scan on t2  (cost=0.00..431.00 rows=34 width=12)
-(10 rows)
+               ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=12)
+                     Filter: (x = 100)
+         ->  Seq Scan on t2  (cost=0.00..431.00 rows=34 width=12)
+ Optimizer: GPORCA
+(8 rows)
 
 select * from t1,t2 where t1.x = 100 and t2.x >= t1.x;
   x  |  y  |  z  |  x  |  y  |  z  
@@ -157,18 +159,17 @@ explain select * from t1,t2 where t1.x = 100 and t1.x = t2.y and t1.x <= t2.x;
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Hash Join  (cost=0.00..862.01 rows=1 width=24)
-   Hash Cond: (vector_region.x = vector_region_1.y)
-   Join Filter: (vector_region.x <= vector_region_1.x)
+   Hash Cond: (t1.x = t2.y)
+   Join Filter: (t1.x <= t2.x)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-               ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: (x = 100)
+         ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=12)
+               Filter: (x = 100)
    ->  Hash  (cost=431.00..431.00 rows=1 width=12)
          ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=12)
-                           Filter: (y = 100)
-(13 rows)
+               ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=12)
+                     Filter: (y = 100)
+ Optimizer: GPORCA
+(11 rows)
 
 reset optimizer_segments;
 select * from t1,t2 where t1.x = 100 and t1.x = t2.y and t1.x <= t2.x;
@@ -211,17 +212,19 @@ select count(*) from hjn_test, (select 3 as bar) foo where hjn_test.i = least (f
 select * from int4_tbl a join int4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
      f1      |     f1      
 -------------+-------------
-      123456 |      123456
-     -123456 |     -123456
  -2147483647 | -2147483647
            0 |           0
   2147483647 |  2147483647
+      123456 |      123456
+     -123456 |     -123456
 (5 rows)
 
 -- Same as the last query, but with a partitioned table (which requires a
 -- Result node to do projection of the hash expression, as Append is not
 -- projection-capable)
 create table part4_tbl (f1 int4) partition by range (f1) (start(-1000000) end (1000000) every (1000000));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into part4_tbl values
        (-123457), (-123456), (-123455),
        (-1), (0), (1),
@@ -229,9 +232,9 @@ insert into part4_tbl values
 select * from part4_tbl a join part4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
    f1    |   f1    
 ---------+---------
+       0 |       0
  -123456 | -123456
   123456 |  123456
-       0 |       0
 (3 rows)
 
 --
@@ -252,18 +255,18 @@ from tjoin1
 left outer join (tjoin2 left outer join tjoin3 on tjoin2.id=tjoin3.id) on tjoin1.id=tjoin3.id;
  id |  t  |  t  
 ----+-----+-----
-  2 |     | 
-  2 |     | 
-  3 |     | 
-  3 |     | 
-  1 | 2-1 | 1-1
-  1 | 2-1 | 1-1
-  1 | 2-1 | 2-1
-  1 | 2-1 | 2-1
   1 | 1-1 | 1-1
   1 | 1-1 | 1-1
   1 | 1-1 | 2-1
   1 | 1-1 | 2-1
+  1 | 2-1 | 1-1
+  1 | 2-1 | 1-1
+  1 | 2-1 | 2-1
+  1 | 2-1 | 2-1
+  2 |     | 
+  2 |     | 
+  3 |     | 
+  3 |     | 
 (12 rows)
 
 set enable_hashjoin to off;
@@ -295,11 +298,11 @@ select count(*) from hjn_test, (select 3 as bar) foo where hjn_test.i = least (f
 select * from int4_tbl a join int4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
      f1      |     f1      
 -------------+-------------
+      123456 |      123456
+     -123456 |     -123456
  -2147483647 | -2147483647
            0 |           0
   2147483647 |  2147483647
-      123456 |      123456
-     -123456 |     -123456
 (5 rows)
 
 reset enable_hashjoin;
@@ -307,7 +310,9 @@ reset optimizer_enable_hashjoin;
 -- In case of Left Anti Semi Join, if the left rel is empty a dummy join
 -- should be created
 drop table if exists foo;
+NOTICE:  table "foo" does not exist, skipping
 drop table if exists bar;
+NOTICE:  table "bar" does not exist, skipping
 create table foo (a int, b int) distributed randomly;
 create table bar (c int, d int) distributed randomly;
 insert into foo select generate_series(1,10);
@@ -317,6 +322,7 @@ explain select a from foo where a<1 and a>1 and not exists (select c from bar wh
 ------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=4)
    One-Time Filter: false
+ Optimizer: GPORCA
 (3 rows)
 
 select a from foo where a<1 and a>1 and not exists (select c from bar where c=a);
@@ -332,14 +338,15 @@ set enable_nestloop to off;
 set enable_hashjoin to off;
 set enable_mergejoin to on;
 select * from foo where a not in (select c from bar where c <= 5);
-
+NOTICE:  One or more columns in the following table(s) do not have statistics: foo, bar
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  a  | b 
 ----+---
+  6 |  
   8 |  
   9 |  
-  6 |  
-  7 |  
  10 |  
+  7 |  
 (5 rows)
 
 set enable_nestloop to off;
@@ -351,6 +358,8 @@ create table dept
 	pid int,
 	name char(40)
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dept values(3, 0, 'root');
 insert into dept values(4, 3, '2<-1');
 insert into dept values(5, 4, '3<-2<-1');
@@ -469,8 +478,8 @@ insert into test_float2 values(3, 10), (4, 20);
 select t1.id, t1.data, t2.id, t2.data from test_float1 t1, test_float2 t2 where t1.data = t2.data;
  id | data | id | data 
 ----+------+----+------
-  1 |   10 |  3 |   10
   2 |   20 |  4 |   20
+  1 |   10 |  3 |   10
 (2 rows)
 
 -- test int type
@@ -489,17 +498,16 @@ select t1.id, t1.data, t2.id, t2.data from test_int1 t1, test_int2 t2 where t1.d
 create table input_table(a varchar(30), b varchar(30)) distributed by (a);
 set enable_hashjoin = off;
 explain (costs off) select X.a from input_table X full join (select a from input_table) Y ON X.a = Y.a;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Full Join
-               Hash Cond: ((x.a)::text = (vector_region.a)::text)
-               ->  Seq Scan on input_table x
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on input_table
-(9 rows)
+   ->  Hash Full Join
+         Hash Cond: ((x.a)::text = (input_table.a)::text)
+         ->  Seq Scan on input_table x
+         ->  Hash
+               ->  Seq Scan on input_table
+ Optimizer: GPORCA
+(7 rows)
 
 -- Cleanup
 reset enable_hashjoin;
@@ -515,22 +523,20 @@ create table t5370_2 as select * from t5370 distributed by (id);
 analyze t5370_2;
 analyze t5370;
 explain select * from t5370 a , t5370_2 b where a.name=b.name;
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.28 rows=1000 width=14)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.23 rows=334 width=14)
-         ->  Hash Join  (cost=0.00..862.23 rows=334 width=14)
-               Hash Cond: (vector_region.name = vector_region_1.name)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.02 rows=334 width=7)
-                     Hash Key: vector_region.name
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=334 width=7)
-                           ->  Seq Scan on t5370 a  (cost=0.00..431.01 rows=334 width=7)
-               ->  Hash  (cost=431.02..431.02 rows=334 width=7)
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.02 rows=334 width=7)
-                           Hash Key: vector_region_1.name
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=334 width=7)
-                                 ->  Seq Scan on t5370_2 b  (cost=0.00..431.01 rows=334 width=7)
-(14 rows)
+   ->  Hash Join  (cost=0.00..862.23 rows=334 width=14)
+         Hash Cond: (a.name = b.name)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.02 rows=334 width=7)
+               Hash Key: a.name
+               ->  Seq Scan on t5370 a  (cost=0.00..431.01 rows=334 width=7)
+         ->  Hash  (cost=431.02..431.02 rows=334 width=7)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.02 rows=334 width=7)
+                     Hash Key: b.name
+                     ->  Seq Scan on t5370_2 b  (cost=0.00..431.01 rows=334 width=7)
+ Optimizer: GPORCA
+(11 rows)
 
 drop table t5370;
 drop table t5370_2;
@@ -560,6 +566,7 @@ explain (costs off) select * from t6215 a full join t6215 b on true;
          ->  Custom Scan (VectorRegion)
                ->  Materialize
                      ->  Seq Scan on t6215 b
+ Optimizer: Postgres-based planner
 (8 rows)
 
 select * from t6215 a full join t6215 b on true;
@@ -589,11 +596,9 @@ select a.f1, b.f1, t.thousand, t.tenthous from
      (select sum(f1)+1 as f1 from int4_tbl i4a) a ON a.f1 = b.f1
       left outer join
         tenk1 t ON b.f1 = t.thousand and (a.f1+b.f1+999) = t.tenthous;
- f1 | f1 | thousand | tenthous 
-----+----+----------+----------
-    |  0 |          |         
-(1 row)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2:   (select sum(f1) as f1 from int4_tbl i4b) b
+                                     ^
 -- tests to ensure that join reordering of LOJs and inner joins produces the
 -- correct join predicates & residual filters
 drop table if exists t1, t2, t3;
@@ -608,25 +613,23 @@ ANALYZE t2;
 ANALYZE t3;
 -- ensure plan has a filter over left outer join
 explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a IS NULL OR (t1.c = t3.c));
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
-         Filter: ((vector_region_2.a_1 IS NULL) OR (vector_region_2.c = vector_region_2.c_2))
-         ->  Custom Scan (VectorRegion)
-               ->  Hash Right Join
-                     Hash Cond: (t2.a = vector_region_1.a)
-                     ->  Seq Scan on t2
-                     ->  Hash
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (t1.b = vector_region.b)
-                                       ->  Seq Scan on t1
-                                       ->  Hash
-                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on t3
-(17 rows)
+         Filter: ((t2.a IS NULL) OR (t1.c = t3.c))
+         ->  Hash Right Join
+               Hash Cond: (t2.a = t1.a)
+               ->  Seq Scan on t2
+               ->  Hash
+                     ->  Hash Join
+                           Hash Cond: (t1.b = t3.b)
+                           ->  Seq Scan on t1
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Seq Scan on t3
+ Optimizer: GPORCA
+(14 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a IS NULL OR (t1.c = t3.c));
  a | b | c | a | b | c | a | b | c 
@@ -636,22 +639,20 @@ select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t
 
 -- ensure plan has two inner joins with the where clause & join predicates ANDed
 explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a = t3.a);
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: ((t1.a = vector_region_1.a) AND (t1.b = vector_region_1.b_1))
-               ->  Seq Scan on t1
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Hash Join
-                                 Hash Cond: (t2.a = vector_region.a)
-                                 ->  Seq Scan on t2
-                                 ->  Hash
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on t3
-(14 rows)
+   ->  Hash Join
+         Hash Cond: ((t1.a = t2.a) AND (t1.b = t3.b))
+         ->  Seq Scan on t1
+         ->  Hash
+               ->  Hash Join
+                     Hash Cond: (t2.a = t3.a)
+                     ->  Seq Scan on t2
+                     ->  Hash
+                           ->  Seq Scan on t3
+ Optimizer: GPORCA
+(11 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a = t3.a);
  a | b | c | a | b | c | a | b | c 
@@ -660,53 +661,49 @@ select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t
 
 -- ensure plan has a filter over left outer join
 explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a is distinct from t3.a);
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
-         Filter: (vector_region_2.a_1 IS DISTINCT FROM vector_region_2.a_2)
-         ->  Custom Scan (VectorRegion)
-               ->  Hash Right Join
-                     Hash Cond: (t2.a = vector_region_1.a)
-                     ->  Seq Scan on t2
-                     ->  Hash
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (t1.b = vector_region.b)
-                                       ->  Seq Scan on t1
-                                       ->  Hash
-                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on t3
-(17 rows)
+         Filter: (t2.a IS DISTINCT FROM t3.a)
+         ->  Hash Right Join
+               Hash Cond: (t2.a = t1.a)
+               ->  Seq Scan on t2
+               ->  Hash
+                     ->  Hash Join
+                           Hash Cond: (t1.b = t3.b)
+                           ->  Seq Scan on t1
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Seq Scan on t3
+ Optimizer: GPORCA
+(14 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a is distinct from t3.a);
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 -- ensure plan has a filter over left outer join
 explain select * from t3 join (select t1.a t1a, t1.b t1b, t1.c t1c, t2.a t2a, t2.b t2b, t2.c t2c from t1 left join t2 on (t1.a = t2.a)) t on (t1a = t3.a) WHERE (t2a IS NULL OR (t1c = t3.a));
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.15 rows=4 width=36)
    ->  Result  (cost=0.00..1293.15 rows=2 width=36)
-         Filter: ((vector_region_2.a_2 IS NULL) OR (vector_region_2.c_1 = vector_region_2.a))
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1293.15 rows=2 width=36)
-               ->  Hash Right Join  (cost=0.00..1293.15 rows=2 width=36)
-                     Hash Cond: (t2.a = vector_region_1.a_1)
-                     ->  Seq Scan on t2  (cost=0.00..431.01 rows=333 width=12)
-                     ->  Hash  (cost=862.08..862.08 rows=1 width=24)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..862.08 rows=1 width=24)
-                                 ->  Hash Join  (cost=0.00..862.08 rows=1 width=24)
-                                       Hash Cond: (t1.a = vector_region.a)
-                                       ->  Seq Scan on t1  (cost=0.00..431.01 rows=334 width=12)
-                                       ->  Hash  (cost=431.00..431.00 rows=1 width=12)
-                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                                                   ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=12)
-(16 rows)
+         Filter: ((t2.a IS NULL) OR (t1.c = t3.a))
+         ->  Hash Right Join  (cost=0.00..1293.15 rows=2 width=36)
+               Hash Cond: (t2.a = t1.a)
+               ->  Seq Scan on t2  (cost=0.00..431.01 rows=333 width=12)
+               ->  Hash  (cost=862.08..862.08 rows=1 width=24)
+                     ->  Hash Join  (cost=0.00..862.08 rows=1 width=24)
+                           Hash Cond: (t1.a = t3.a)
+                           ->  Seq Scan on t1  (cost=0.00..431.01 rows=334 width=12)
+                           ->  Hash  (cost=431.00..431.00 rows=1 width=12)
+                                 ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=12)
+ Optimizer: GPORCA
+(13 rows)
 
 select * from t3 join (select t1.a t1a, t1.b t1b, t1.c t1c, t2.a t2a, t2.b t2b, t2.c t2c from t1 left join t2 on (t1.a = t2.a)) t on (t1a = t3.a) WHERE (t2a IS NULL OR (t1c = t3.a));
  a | b | c | t1a | t1b | t1c | t2a | t2b | t2c 
@@ -719,42 +716,37 @@ explain select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 lef
   join t3 on tt.t1b = t3.b 
   join (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 left join t2 on t1.a = t2.a) tt1 on tt1.t1b = t3.b 
   join t3 t3_1 on tt1.t1b = t3_1.b and (tt1.t2a is NULL OR tt1.t1b = t3.b);
-                                                                  QUERY PLAN                                                                  
-----------------------------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Hash Join  (cost=0.00..2586.30 rows=7 width=56)
-   Hash Cond: (vector_region_2.b = vector_region_5.b)
+   Hash Cond: (t1.b = t3.b)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.15 rows=3 width=28)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1293.15 rows=1 width=28)
-               ->  Hash Right Join  (cost=0.00..1293.15 rows=1 width=28)
-                     Hash Cond: (t2.a = vector_region_1.a)
-                     ->  Seq Scan on t2  (cost=0.00..431.01 rows=333 width=8)
-                     ->  Hash  (cost=862.07..862.07 rows=1 width=20)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..862.07 rows=1 width=20)
-                                 ->  Hash Join  (cost=0.00..862.07 rows=1 width=20)
-                                       Hash Cond: (t1.b = vector_region.b)
-                                       ->  Seq Scan on t1  (cost=0.00..431.01 rows=334 width=8)
-                                       ->  Hash  (cost=431.00..431.00 rows=2 width=12)
-                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=2 width=12)
-                                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                                                         ->  Seq Scan on t3 t3_1  (cost=0.00..431.00 rows=1 width=12)
+         ->  Hash Right Join  (cost=0.00..1293.15 rows=1 width=28)
+               Hash Cond: (t2.a = t1.a)
+               ->  Seq Scan on t2  (cost=0.00..431.01 rows=333 width=8)
+               ->  Hash  (cost=862.07..862.07 rows=1 width=20)
+                     ->  Hash Join  (cost=0.00..862.07 rows=1 width=20)
+                           Hash Cond: (t1.b = t3_1.b)
+                           ->  Seq Scan on t1  (cost=0.00..431.01 rows=334 width=8)
+                           ->  Hash  (cost=431.00..431.00 rows=2 width=12)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=2 width=12)
+                                       ->  Seq Scan on t3 t3_1  (cost=0.00..431.00 rows=1 width=12)
    ->  Hash  (cost=1293.15..1293.15 rows=3 width=28)
          ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..1293.15 rows=3 width=28)
                ->  Result  (cost=0.00..1293.15 rows=1 width=28)
-                     Filter: ((vector_region_5.a_2 IS NULL) OR (vector_region_5.b_1 = vector_region_5.b))
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1293.15 rows=1 width=28)
-                           ->  Hash Right Join  (cost=0.00..1293.15 rows=1 width=28)
-                                 Hash Cond: (t2_1.a = vector_region_4.a_1)
-                                 ->  Seq Scan on t2 t2_1  (cost=0.00..431.01 rows=333 width=8)
-                                 ->  Hash  (cost=862.07..862.07 rows=1 width=20)
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..862.07 rows=1 width=20)
-                                             ->  Hash Join  (cost=0.00..862.07 rows=1 width=20)
-                                                   Hash Cond: (t1_1.b = vector_region_3.b)
-                                                   ->  Seq Scan on t1 t1_1  (cost=0.00..431.01 rows=334 width=8)
-                                                   ->  Hash  (cost=431.00..431.00 rows=2 width=12)
-                                                         ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=2 width=12)
-                                                               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                                                                     ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=12)
-(34 rows)
+                     Filter: ((t2_1.a IS NULL) OR (t1_1.b = t3.b))
+                     ->  Hash Right Join  (cost=0.00..1293.15 rows=1 width=28)
+                           Hash Cond: (t2_1.a = t1_1.a)
+                           ->  Seq Scan on t2 t2_1  (cost=0.00..431.01 rows=333 width=8)
+                           ->  Hash  (cost=862.07..862.07 rows=1 width=20)
+                                 ->  Hash Join  (cost=0.00..862.07 rows=1 width=20)
+                                       Hash Cond: (t1_1.b = t3.b)
+                                       ->  Seq Scan on t1 t1_1  (cost=0.00..431.01 rows=334 width=8)
+                                       ->  Hash  (cost=431.00..431.00 rows=2 width=12)
+                                             ->  Broadcast Motion 3:3  (slice4; segments: 3)  (cost=0.00..431.00 rows=2 width=12)
+                                                   ->  Seq Scan on t3  (cost=0.00..431.00 rows=1 width=12)
+ Optimizer: GPORCA
+(28 rows)
 
 select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 left join t2 on t1.a = t2.a) tt 
   join t3 on tt.t1b = t3.b 
@@ -773,16 +765,16 @@ set optimizer_join_order = query;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
  2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
+ 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
 (2 rows)
 
 set optimizer_join_order = greedy;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
  2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
+ 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
 (2 rows)
 
 set optimizer_join_order = exhaustive;
@@ -797,16 +789,16 @@ set optimizer_join_order = exhaustive2;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 reset optimizer_join_order;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 drop table t1, t2, t3;
@@ -826,26 +818,13 @@ set enable_material = 0;
 set enable_seqscan = 0;
 set enable_bitmapscan = 0;
 explain select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
-                                                       QUERY PLAN                                                        
--------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1885509.85 rows=1 width=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1885509.85 rows=1 width=1)
-         ->  Limit  (cost=0.00..1885509.85 rows=1 width=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1885476.51 rows=33336667 width=4)
-                     ->  Nested Loop Left Join  (cost=0.00..1885476.51 rows=33336667 width=4)
-                           Join Filter: true
-                           ->  Seq Scan on tenk1  (cost=0.00..431.50 rows=3334 width=4)
-                           ->  Materialize  (cost=0.00..431.70 rows=10000 width=1)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.69 rows=10000 width=1)
-                                       ->  Seq Scan on tenk2  (cost=0.00..431.50 rows=3334 width=1)
-(11 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: explain select tenk1.unique2 >= 0 from tenk1 left join tenk2...
+                                               ^
 select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
- ?column? 
-----------
- t
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true...
+                                       ^
 reset enable_nestloop;
 reset enable_material;
 reset enable_seqscan;
@@ -860,6 +839,15 @@ create table trep_join_gp (c1 int, c2 int) distributed replicated;
 create table thash_join_gp (c1 int, c2 int) distributed by (c1);
 -- randomly distributed table's locus is Strewn
 create table trand_join_gp (c1 int, c2 int) distributed randomly;
+-- start_ignore
+create extension if not exists gp_debug_numsegments;
+select gp_debug_set_create_table_default_numsegments(1);
+ gp_debug_set_create_table_default_numsegments 
+-----------------------------------------------
+ 1
+(1 row)
+
+-- end_ignore
 -- the following replicated table's numsegments is 1
 create table trep1_join_gp (c1 int, c2 int) distributed replicated;
 insert into trep_join_gp values (1, 1), (2, 2);
@@ -877,15 +865,14 @@ explain select * from generate_series(1, 5) g left join trep_join_gp on g = trep
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000001.05..10000000002.37 rows=10 width=20)
    ->  Nested Loop  (cost=10000000001.05..10000000002.24 rows=3 width=20)
          ->  Hash Left Join  (cost=1.05..1.16 rows=5 width=12)
-               Hash Cond: (g.g = vector_region.c1)
+               Hash Cond: (g.g = trep_join_gp.c1)
                ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
                ->  Hash  (cost=1.02..1.02 rows=2 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-               ->  Materialize  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
-(12 rows)
+                     ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
+         ->  Materialize  (cost=0.00..1.01 rows=1 width=8)
+               ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 select * from generate_series(1, 5) g left join trep_join_gp on g = trep_join_gp.c1 join thash_join_gp on true;
  g | c1 | c2 | c1 | c2 
@@ -906,108 +893,105 @@ select * from generate_series(1, 5) g left join trep_join_gp on g = trep_join_gp
 -- general-locus relation when the filter condition is suitable. If we can redistributed
 -- general-locus relation, we should not gather them to singleQE.
 explain select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c1;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..1.24 rows=5 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.14..1.17 rows=2 width=12)
-         ->  Hash Right Join  (cost=0.14..1.17 rows=2 width=12)
-               Hash Cond: (thash_join_gp.c1 = g.g)
-               ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
-               ->  Hash  (cost=0.12..0.12 rows=2 width=4)
-                     ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
-                           Hash Key: g.g
-                           ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
-(10 rows)
+   ->  Hash Right Join  (cost=0.14..1.17 rows=2 width=12)
+         Hash Cond: (thash_join_gp.c1 = g.g)
+         ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
+         ->  Hash  (cost=0.12..0.12 rows=2 width=4)
+               ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
+                     Hash Key: g.g
+                     ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 2 |  2 |  2
- 3 |    |   
- 4 |    |   
- 1 |  1 |  1
  5 |    |   
+ 1 |  1 |  1
+ 2 |  2 |  2
+ 4 |    |   
+ 3 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..1.26 rows=5 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.14..1.19 rows=2 width=12)
-         ->  Hash Right Join  (cost=0.14..1.19 rows=2 width=12)
-               Hash Cond: (vector_region.c2 = g.g)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-                     Hash Key: vector_region.c2
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                           ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
-               ->  Hash  (cost=0.12..0.12 rows=2 width=4)
-                     ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
-                           Hash Key: g.g
-                           ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
-(13 rows)
+   ->  Hash Right Join  (cost=0.14..1.19 rows=2 width=12)
+         Hash Cond: (thash_join_gp.c2 = g.g)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
+               Hash Key: thash_join_gp.c2
+               ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
+         ->  Hash  (cost=0.12..0.12 rows=2 width=4)
+               ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
+                     Hash Key: g.g
+                     ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
  g | c1 | c2 
 ---+----+----
- 5 |    |   
- 1 |  1 |  1
  2 |  2 |  2
- 3 |    |   
  4 |    |   
+ 3 |    |   
+ 1 |  1 |  1
+ 5 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g left join trand_join_gp on g = trand_join_gp.c1;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..1.26 rows=5 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.14..1.19 rows=2 width=12)
-         ->  Hash Right Join  (cost=0.14..1.19 rows=2 width=12)
-               Hash Cond: (vector_region.c1 = g.g)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                           ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
-               ->  Hash  (cost=0.12..0.12 rows=2 width=4)
-                     ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
-                           Hash Key: g.g
-                           ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
-(13 rows)
+   ->  Hash Right Join  (cost=0.14..1.19 rows=2 width=12)
+         Hash Cond: (trand_join_gp.c1 = g.g)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
+               Hash Key: trand_join_gp.c1
+               ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
+         ->  Hash  (cost=0.12..0.12 rows=2 width=4)
+               ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
+                     Hash Key: g.g
+                     ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from generate_series(1, 5) g left join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
+ 1 |    |   
  5 |    |   
- 3 |    |   
  4 |    |   
  2 |    |   
- 1 |    |   
+ 3 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_gp.c1;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.14..1.26 rows=5 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.14..1.19 rows=2 width=12)
-         ->  Hash Full Join  (cost=0.14..1.19 rows=2 width=12)
-               Hash Cond: (vector_region.c1 = g.g)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                           ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
-               ->  Hash  (cost=0.12..0.12 rows=2 width=4)
-                     ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
-                           Hash Key: g.g
-                           ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
-(13 rows)
+   ->  Hash Full Join  (cost=0.14..1.19 rows=2 width=12)
+         Hash Cond: (trand_join_gp.c1 = g.g)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
+               Hash Key: trand_join_gp.c1
+               ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
+         ->  Hash  (cost=0.12..0.12 rows=2 width=4)
+               ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
+                     Hash Key: g.g
+                     ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
+ 1 |    |   
  5 |    |   
- 3 |    |   
  4 |    |   
  2 |    |   
- 1 |    |   
+ 3 |    |   
 (5 rows)
 
 -- The following 3 tests are to check that segmentGeneral left join partition
@@ -1015,45 +999,41 @@ select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_
 -- is suitable. If we can redistributed general-locus relation, we should not
 -- gather them to singleQE.
 explain select * from trep_join_gp left join thash_join_gp using (c1);
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..2.13 rows=3 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=1.02..2.09 rows=1 width=12)
-         ->  Hash Left Join  (cost=1.02..2.09 rows=1 width=12)
-               Hash Cond: (vector_region.c1 = vector_region_1.c2)
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
-               ->  Hash  (cost=1.01..1.01 rows=1 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                           ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
-(12 rows)
+   ->  Hash Left Join  (cost=1.02..2.09 rows=1 width=12)
+         Hash Cond: (trep_join_gp.c1 = thash_join_gp.c1)
+         ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
+               Hash Key: trep_join_gp.c1
+               ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
+         ->  Hash  (cost=1.01..1.01 rows=1 width=8)
+               ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select * from trep_join_gp left join thash_join_gp using (c1);
  c1 | c2 | c2 
 ----+----+----
-  1 |  1 |  1
   2 |  2 |  2
+  1 |  1 |  1
 (2 rows)
 
 explain select * from trep_join_gp left join trand_join_gp using (c1);
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..2.15 rows=3 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=1.04..2.11 rows=1 width=12)
-         ->  Hash Left Join  (cost=1.04..2.11 rows=1 width=12)
-               Hash Cond: (vector_region.c1 = vector_region_1.c2)
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
-               ->  Hash  (cost=1.03..1.03 rows=1 width=8)
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-                           Hash Key: vector_region_1.c2
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                                 ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
-(14 rows)
+   ->  Hash Left Join  (cost=1.04..2.11 rows=1 width=12)
+         Hash Cond: (trep_join_gp.c1 = trand_join_gp.c1)
+         ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
+               Hash Key: trep_join_gp.c1
+               ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
+         ->  Hash  (cost=1.03..1.03 rows=1 width=8)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
+                     Hash Key: trand_join_gp.c1
+                     ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from trep_join_gp left join trand_join_gp using (c1);
  c1 | c2 | c2 
@@ -1063,20 +1043,18 @@ select * from trep_join_gp left join trand_join_gp using (c1);
 (2 rows)
 
 explain select * from trep1_join_gp join thash_join_gp using (c1);
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..2.13 rows=3 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=1.02..2.09 rows=1 width=12)
-         ->  Hash Join  (cost=1.02..2.09 rows=1 width=12)
-               Hash Cond: (vector_region.c1 = vector_region_1.c2)
-               ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.02 rows=2 width=8)
-                           ->  Seq Scan on trep1_join_gp  (cost=0.00..1.02 rows=2 width=8)
-               ->  Hash  (cost=1.01..1.01 rows=1 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                           ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
-(12 rows)
+   ->  Hash Join  (cost=1.02..2.09 rows=1 width=12)
+         Hash Cond: (trep1_join_gp.c1 = thash_join_gp.c1)
+         ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
+               Hash Key: trep1_join_gp.c1
+               ->  Seq Scan on trep1_join_gp  (cost=0.00..1.02 rows=2 width=8)
+         ->  Hash  (cost=1.01..1.01 rows=1 width=8)
+               ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select * from trep1_join_gp join thash_join_gp using (c1);
  c1 | c2 | c2 
@@ -1124,22 +1102,21 @@ explain select * from (t_joinsize_1 join t_joinsize_2 on t_joinsize_1.c2 = t_joi
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
  Hash Join  (cost=0.00..1300.60 rows=99503 width=20)
-   Hash Cond: (vector_region.c2 = t_joinsize_1.c2)
+   Hash Cond: (t_joinsize_2.c2 = t_joinsize_1.c2)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.04 rows=1000 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=334 width=8)
-               ->  Seq Scan on t_joinsize_2  (cost=0.00..431.01 rows=334 width=8)
+         ->  Seq Scan on t_joinsize_2  (cost=0.00..431.01 rows=334 width=8)
    ->  Hash  (cost=862.13..862.13 rows=598 width=12)
          ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..862.13 rows=598 width=12)
                ->  Hash Join  (cost=0.00..862.11 rows=200 width=12)
-                     Hash Cond: (t_joinsize_1.c1 = vector_region_1.c)
+                     Hash Cond: (t_joinsize_1.c1 = t_joinsize_3.c)
                      ->  Dynamic Seq Scan on t_joinsize_1  (cost=0.00..431.01 rows=400 width=8)
                            Number of partitions to scan: 6 (out of 6)
                      ->  Hash  (cost=431.00..431.00 rows=34 width=4)
                            ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=34 width=4)
-                                 Hash Key: vector_region_1.c
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4)
-                                       ->  Seq Scan on t_joinsize_3  (cost=0.00..431.00 rows=34 width=4)
-(17 rows)
+                                 Hash Key: t_joinsize_3.c
+                                 ->  Seq Scan on t_joinsize_3  (cost=0.00..431.00 rows=34 width=4)
+ Optimizer: GPORCA
+(15 rows)
 
 drop table t_joinsize_1;
 drop table t_joinsize_2;
@@ -1160,7 +1137,7 @@ join t_randomly_dist_table on t_subquery_general.a = t_randomly_dist_table.c;
 ----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.15 rows=1 width=8)
    ->  Hash Join  (cost=0.00..431.15 rows=1 width=8)
-         Hash Cond: (generate_series.generate_series = vector_region.c)
+         Hash Cond: (generate_series.generate_series = t_randomly_dist_table.c)
          ->  Append  (cost=0.00..0.03 rows=667 width=4)
                ->  Result  (cost=0.00..0.01 rows=334 width=4)
                      ->  Function Scan on generate_series  (cost=0.00..0.00 rows=334 width=4)
@@ -1168,10 +1145,10 @@ join t_randomly_dist_table on t_subquery_general.a = t_randomly_dist_table.c;
                      ->  Function Scan on generate_series generate_series_1  (cost=0.00..0.00 rows=334 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                     Hash Key: vector_region.c
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Seq Scan on t_randomly_dist_table  (cost=0.00..431.00 rows=1 width=4)
-(14 rows)
+                     Hash Key: t_randomly_dist_table.c
+                     ->  Seq Scan on t_randomly_dist_table  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(13 rows)
 
 drop table t_randomly_dist_table;
 -- test lateral join inner plan contains limit
@@ -1208,6 +1185,7 @@ explain select * from t1_lateral_limit as t1 cross join lateral
                                  ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
                                        ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
                                              ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..321.00 rows=28700 width=4)
+ Optimizer: Postgres-based planner
 (14 rows)
 
 select * from t1_lateral_limit as t1 cross join lateral
@@ -1244,6 +1222,7 @@ explain (costs off) select * from t1_lateral_limit as t1 cross join lateral
                                              ->  Custom Scan (VectorRegion)
                                                    ->  Seq Scan on t2_lateral_limit t2
                ->  Result
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select * from t1_lateral_limit as t1 cross join lateral
@@ -1274,6 +1253,7 @@ explain select * from t1_lateral_limit t1 cross join lateral
                            ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=8)
                                  ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
                                        ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..321.00 rows=28700 width=8)
+ Optimizer: Postgres-based planner
 (13 rows)
 
 select * from t1_lateral_limit t1 cross join lateral
@@ -1313,6 +1293,7 @@ on true;
                                  ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
                                        ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
                                              ->  Seq Scan on t_mylog_issue_8860  (cost=0.00..293.67 rows=25967 width=12)
+ Optimizer: Postgres-based planner
 (15 rows)
 
 select ml1.myid, log_date as first_date, ml2.next_date from t_mylog_issue_8860 ml1
@@ -1322,8 +1303,8 @@ inner join lateral
 on true;
  myid |          first_date          |          next_date           
 ------+------------------------------+------------------------------
-    2 | Sun Jan 02 01:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
     1 | Sun Jan 02 02:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
+    2 | Sun Jan 02 01:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
 (2 rows)
 
 -- Github Issue: https://github.com/GreengageDB/greengage/issues/9733
@@ -1358,21 +1339,21 @@ select p from
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl_github9733 where p <@ bb order by p <-> bb[0] limit 2) ss;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Nested Loop
    ->  Values Scan on "*VALUES*"
    ->  Materialize
          ->  Limit
                ->  Sort
-                     Sort Key: ((vector_region.c1 <-> ("*VALUES*".column1)[0]))
+                     Sort Key: ((gist_tbl_github9733.p <-> ("*VALUES*".column1)[0]))
                      ->  Result
-                           Filter: (vector_region.c1 <@ "*VALUES*".column1)
+                           Filter: (gist_tbl_github9733.p <@ "*VALUES*".column1)
                            ->  Materialize
                                  ->  Gather Motion 3:1  (slice1; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on gist_tbl_github9733
-(13 rows)
+                                       ->  Seq Scan on gist_tbl_github9733
+ Optimizer: Postgres-based planner
+(12 rows)
 
 select p from
   (values (box(point(0,0), point(0.5,0.5))),
@@ -1405,63 +1386,61 @@ analyze bar;
 set enable_hashagg to on;
 explain (costs off)
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
-                     QUERY PLAN                     
-----------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Semi Join
-               Hash Cond: (foo.a = vector_region.b)
-               ->  Seq Scan on foo
-                     Filter: (NOT (a IS NULL))
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on bar
-(10 rows)
+   ->  Hash Semi Join
+         Hash Cond: (foo.a = bar.b)
+         ->  Seq Scan on foo
+               Filter: (NOT (a IS NULL))
+         ->  Hash
+               ->  Seq Scan on bar
+ Optimizer: GPORCA
+(8 rows)
 
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
+  5
+  6
+  9
+ 10
+  1
   2
   3
   4
   7
   8
-  1
-  5
-  6
-  9
- 10
 (10 rows)
 
 set enable_hashagg to off;
 explain (costs off)
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
-                     QUERY PLAN                     
-----------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Semi Join
-               Hash Cond: (foo.a = vector_region.b)
-               ->  Seq Scan on foo
-                     Filter: (NOT (a IS NULL))
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on bar
-(10 rows)
+   ->  Hash Semi Join
+         Hash Cond: (foo.a = bar.b)
+         ->  Seq Scan on foo
+               Filter: (NOT (a IS NULL))
+         ->  Hash
+               ->  Seq Scan on bar
+ Optimizer: GPORCA
+(8 rows)
 
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
+  5
+  6
+  9
+ 10
+  1
   2
   3
   4
   7
   8
-  1
-  5
-  6
-  9
- 10
 (10 rows)
 
 reset enable_hashagg;
@@ -1482,25 +1461,24 @@ select * from fix_param_a left join fix_param_b on
 	fix_param_a.i = fix_param_b.i and fix_param_b.j in
 		(select j from fix_param_c where fix_param_b.i = fix_param_c.i)
 	order by 1;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.i
+   Merge Key: fix_param_a.i
    ->  Sort
-         Sort Key: vector_region_1.i
+         Sort Key: fix_param_a.i
          ->  Hash Right Join
-               Hash Cond: (fix_param_b.i = vector_region_1.i)
+               Hash Cond: (fix_param_b.i = fix_param_a.i)
                ->  Hash Semi Join
-                     Hash Cond: ((fix_param_b.i = vector_region.i) AND (fix_param_b.j = vector_region.j))
+                     Hash Cond: ((fix_param_b.i = fix_param_c.i) AND (fix_param_b.j = fix_param_c.j))
                      ->  Index Scan using fix_param_b_i_key on fix_param_b
                            Index Cond: (i IS NOT NULL)
                      ->  Hash
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on fix_param_c
+                           ->  Seq Scan on fix_param_c
                ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on fix_param_a
-(17 rows)
+                     ->  Seq Scan on fix_param_a
+ Optimizer: GPORCA
+(15 rows)
 
 select * from fix_param_a left join fix_param_b on
 	fix_param_a.i = fix_param_b.i and fix_param_b.j in
@@ -1552,7 +1530,6 @@ full join ( select r.id1, r.id2 from t_issue_10315 r group by r.id1, r.id2 ) tq_
 on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
  id1 | id2 | id1 | id2 | id1 | id2 
 -----+-----+-----+-----+-----+-----
-     |     |   1 |     |     |    
    2 |   2 |   2 |   2 |   2 |   2
    2 |     |     |     |     |    
      |   1 |     |     |     |    
@@ -1560,9 +1537,10 @@ on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
      |     |   2 |     |     |    
      |     |     |   1 |     |    
      |     |     |   2 |     |    
-     |     |     |     |     |   2
+     |     |   1 |     |     |    
      |     |     |     |     |   1
      |     |     |     |   2 |    
+     |     |     |     |     |   2
    1 |   1 |   1 |   1 |   1 |   1
    1 |     |     |     |     |    
      |     |     |     |   1 |    
@@ -1580,35 +1558,34 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
-               Filter: (b > 300)
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+         Filter: (b > 300)
+ Optimizer: GPORCA
+(4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b>300;
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
-               Filter: (b > 300)
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+         Filter: (b > 300)
+ Optimizer: GPORCA
+(4 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains subquery--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b>300 and fooJoinPruning.c in (select barJoinPruning.q from barJoinPruning );
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=12)
-         ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=12)
-               Hash Cond: (foojoinpruning.c = vector_region.q)
-               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: (b > 300)
-               ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                 ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
-(11 rows)
+   ->  Hash Semi Join  (cost=0.00..862.00 rows=1 width=12)
+         Hash Cond: (foojoinpruning.c = barjoinpruning.q)
+         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+               Filter: (b > 300)
+         ->  Hash  (cost=431.00..431.00 rows=1 width=4)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(9 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p where fooJoinPruning.b>300 and fooJoinPruning.c > ANY (select barJoinPruning.q from barJoinPruning );
                                              QUERY PLAN                                              
@@ -1619,26 +1596,26 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          SubPlan 1
            ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                             ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
-(9 rows)
+                       ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(8 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing outer relation column--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select fooJoinPruning.a from barJoinPruning);
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.19 rows=1 width=12)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.19 rows=1 width=12)
-         ->  Nested Loop Semi Join  (cost=0.00..1324032.19 rows=1 width=12)
-               Join Filter: true
-               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: (b = a)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-                     ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
-                           ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
-                                       ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=1)
-(12 rows)
+   ->  Nested Loop Semi Join  (cost=0.00..1324032.19 rows=1 width=12)
+         Join Filter: true
+         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+               Filter: (b = a)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
+               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
+                     ->  Limit  (cost=0.00..431.00 rows=1 width=1)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=1)
+ Optimizer: GPORCA
+(11 rows)
 
 drop table fooJoinPruning;
 drop table barJoinPruning;
@@ -1652,38 +1629,38 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=28)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-               Filter: ((e > 300) AND (f <> 10))
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         Filter: ((e > 300) AND (f <> 10))
+ Optimizer: GPORCA
+(4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.e >300 and fooJoinPruning.f<>10;
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=28)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-               Filter: ((e > 300) AND (f <> 10))
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         Filter: ((e > 300) AND (f <> 10))
+ Optimizer: GPORCA
+(4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and barJoinPruning.q=100 where fooJoinPruning.e >300 and fooJoinPruning.f<>10;
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=28)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-               Filter: ((e > 300) AND (f <> 10))
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         Filter: ((e > 300) AND (f <> 10))
+ Optimizer: GPORCA
+(4 rows)
 
 -- Unique key set of inner relation ie 'p,r,s' is present in the join condition and is equal to a column from outer relation or is a constant --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and barJoinPruning.r=100 and fooJoinPruning.b=barJoinPruning.s where fooJoinPruning.f<>10;
                                   QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=28)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-               Filter: (f <> 10)
-(5 rows)
+   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         Filter: (f <> 10)
+ Optimizer: GPORCA
+(4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.b=barJoinPruning.r and fooJoinPruning.c=barJoinPruning.s and barJoinPruning.s=barJoinPruning.t where fooJoinPruning.b>300;
                                     QUERY PLAN                                    
@@ -1691,63 +1668,62 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..6.00 rows=1 width=28)
    ->  Index Scan using idx1 on foojoinpruning  (cost=0.00..6.00 rows=1 width=28)
          Index Cond: (b > 300)
+ Optimizer: GPORCA
 (4 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains subquery --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.c in (select barJoinPruning.t from barJoinPruning );
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
+                                                    QUERY PLAN                                                    
+------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..437.00 rows=1 width=28)
    ->  Nested Loop  (cost=0.00..437.00 rows=1 width=28)
          Join Filter: true
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
-                           Group Key: vector_region.t
-                           ->  Sort  (cost=0.00..431.00 rows=1 width=4)
-                                 Sort Key: vector_region.t
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                                       Hash Key: vector_region.t
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                             ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
+               ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
+                     Group Key: barjoinpruning.t
+                     ->  Sort  (cost=0.00..431.00 rows=1 width=4)
+                           Sort Key: barjoinpruning.t
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                                 Hash Key: barjoinpruning.t
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
          ->  Index Scan using idx2 on foojoinpruning  (cost=0.00..6.00 rows=1 width=28)
-               Index Cond: (c = vector_region_1.t)
-(16 rows)
+               Index Cond: (c = barjoinpruning.t)
+ Optimizer: GPORCA
+(14 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.c > ANY (select barJoinPruning.t from barJoinPruning );
-                                                                      QUERY PLAN                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                   QUERY PLAN                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..437.00 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..437.00 rows=1 width=28)
-         ->  GroupAggregate  (cost=0.00..437.00 rows=1 width=28)
-               Group Key: foojoinpruning.a, foojoinpruning.b, foojoinpruning.c, foojoinpruning.d, foojoinpruning.e, foojoinpruning.f, foojoinpruning.g
-               ->  Sort  (cost=0.00..437.00 rows=1 width=28)
-                     Sort Key: foojoinpruning.a, foojoinpruning.b
-                     ->  Nested Loop  (cost=0.00..437.00 rows=1 width=28)
-                           Join Filter: true
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                       ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
-                           ->  Index Scan using idx2 on foojoinpruning  (cost=0.00..6.00 rows=1 width=28)
-                                 Index Cond: (c > vector_region.t)
-(14 rows)
+   ->  GroupAggregate  (cost=0.00..437.00 rows=1 width=28)
+         Group Key: foojoinpruning.a, foojoinpruning.b, foojoinpruning.c, foojoinpruning.d, foojoinpruning.e, foojoinpruning.f, foojoinpruning.g
+         ->  Sort  (cost=0.00..437.00 rows=1 width=28)
+               Sort Key: foojoinpruning.a, foojoinpruning.b
+               ->  Nested Loop  (cost=0.00..437.00 rows=1 width=28)
+                     Join Filter: true
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                           ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=4)
+                     ->  Index Scan using idx2 on foojoinpruning  (cost=0.00..6.00 rows=1 width=28)
+                           Index Cond: (c > barjoinpruning.t)
+ Optimizer: GPORCA
+(12 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing outer relation column --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.e in (select fooJoinPruning.f from barJoinPruning);
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.16 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.16 rows=1 width=28)
-         ->  Nested Loop Semi Join  (cost=0.00..1324032.16 rows=1 width=28)
-               Join Filter: true
-               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-                     Filter: (e = f)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-                     ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
-                           ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
-                                       ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=1)
-(12 rows)
+   ->  Nested Loop Semi Join  (cost=0.00..1324032.16 rows=1 width=28)
+         Join Filter: true
+         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+               Filter: (e = f)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
+               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
+                     ->  Limit  (cost=0.00..431.00 rows=1 width=1)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=1)
+ Optimizer: GPORCA
+(11 rows)
 
 -- Prunable Left join present in subquery --
 explain select t1JoinPruning.n from t1JoinPruning where t1JoinPruning.m in (select fooJoinPruning.a from fooJoinPruning left join barJoinPruning on barJoinPruning.p=100 and barJoinPruning.q=200);
@@ -1756,15 +1732,15 @@ explain select t1JoinPruning.n from t1JoinPruning where t1JoinPruning.m in (sele
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..437.00 rows=1 width=4)
    ->  Nested Loop  (cost=0.00..437.00 rows=1 width=4)
          Join Filter: true
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-               ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
-                     Group Key: foojoinpruning.a
-                     ->  Sort  (cost=0.00..431.00 rows=1 width=4)
-                           Sort Key: foojoinpruning.a
-                           ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
+               Group Key: foojoinpruning.a
+               ->  Sort  (cost=0.00..431.00 rows=1 width=4)
+                     Sort Key: foojoinpruning.a
+                     ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
          ->  Index Scan using t1joinpruning_pkey on t1joinpruning  (cost=0.00..6.00 rows=1 width=4)
-               Index Cond: (m = vector_region.a)
-(12 rows)
+               Index Cond: (m = foojoinpruning.a)
+ Optimizer: GPORCA
+(11 rows)
 
 drop table fooJoinPruning;
 drop table barJoinPruning;
@@ -1778,18 +1754,18 @@ EXPLAIN select t1.a from t1 left join (t2 join t3 on true) on t2.a=t1.a and t3.a
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-         ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
-(4 rows)
+   ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(3 rows)
 
 -- inner table has new left join
 EXPLAIN select t1.* from t1 left join (t2 left join t3 on t3.a=t2.b) on t2.a=t1.a;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-         ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
-(4 rows)
+   ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(3 rows)
 
 -- inner table is a derived table
 EXPLAIN
@@ -1803,9 +1779,9 @@ select t1.* from t1 left join
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-         ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
-(4 rows)
+   ->  Seq Scan on t1  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(3 rows)
 
 drop table t1;
 drop table t2;
@@ -1824,13 +1800,13 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
    ->  Nested Loop  (cost=0.00..437.00 rows=1 width=12)
          Join Filter: true
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-               Hash Key: vector_region.b
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+               Hash Key: foojoinpruning.b
+               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
          ->  Index Scan using idx2 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
-               Index Cond: (p = vector_region.b)
+               Index Cond: (p = foojoinpruning.b)
                Filter: (q <> 10)
-(11 rows)
+ Optimizer: GPORCA
+(10 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation but output columns are from inner relation --
 explain select barJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p=fooJoinPruning.b  where fooJoinPruning.b>1000;
@@ -1840,85 +1816,82 @@ explain select barJoinPruning.* from fooJoinPruning left join barJoinPruning on 
    ->  Nested Loop Left Join  (cost=0.00..437.00 rows=1 width=12)
          Join Filter: true
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-               Hash Key: vector_region.b
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
-                           Filter: (b > 1000)
+               Hash Key: foojoinpruning.b
+               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
+                     Filter: (b > 1000)
          ->  Index Scan using idx2 on barjoinpruning  (cost=0.00..6.00 rows=1 width=12)
-               Index Cond: ((p = vector_region.b) AND (p > 1000))
-(11 rows)
+               Index Cond: ((p = foojoinpruning.b) AND (p > 1000))
+ Optimizer: GPORCA
+(10 rows)
 
 -- Subquery present in join condition
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p in (select fooJoinPruning.b from fooJoinPruning  ) where fooJoinPruning.c>100;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1330176.25 rows=1 width=12)
    ->  Nested Loop Left Join  (cost=0.00..1330176.25 rows=1 width=12)
          Join Filter: true
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-               ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=12)
-                     Filter: (c > 100)
+         ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=12)
+               Filter: (c > 100)
          ->  Materialize  (cost=0.00..437.00 rows=1 width=1)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..437.00 rows=1 width=1)
                      ->  Nested Loop  (cost=0.00..437.00 rows=1 width=1)
                            Join Filter: true
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                 ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
-                                       Group Key: vector_region_1.b
-                                       ->  Sort  (cost=0.00..431.00 rows=1 width=4)
-                                             Sort Key: vector_region_1.b
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                                                   Hash Key: vector_region_1.b
-                                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                                                         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
+                           ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=4)
+                                 Group Key: foojoinpruning.b
+                                 ->  Sort  (cost=0.00..431.00 rows=1 width=4)
+                                       Sort Key: foojoinpruning.b
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                                             Hash Key: foojoinpruning.b
+                                             ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=4)
                            ->  Index Scan using idx2 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
-                                 Index Cond: (p = vector_region_2.b)
-(22 rows)
+                                 Index Cond: (p = foojoinpruning.b)
+ Optimizer: GPORCA
+(19 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing inner relation column--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select barJoinPruning.q from fooJoinPruning);
-                                                          QUERY PLAN                                                          
-------------------------------------------------------------------------------------------------------------------------------
+                                                       QUERY PLAN                                                       
+------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324038.10 rows=1 width=12)
    ->  Nested Loop  (cost=0.00..1324038.10 rows=1 width=12)
          Join Filter: true
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1324032.10 rows=1 width=12)
-               Hash Key: vector_region.c
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.10 rows=1 width=12)
-                     ->  Nested Loop Semi Join  (cost=0.00..1324032.10 rows=1 width=12)
-                           Join Filter: true
-                           ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=12)
-                           ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-                                 ->  Broadcast Motion 1:3  (slice3)  (cost=0.00..431.00 rows=1 width=1)
-                                       ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                                             ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
-                                                   ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=1)
+               Hash Key: foojoinpruning_1.c
+               ->  Nested Loop Semi Join  (cost=0.00..1324032.10 rows=1 width=12)
+                     Join Filter: true
+                     ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=12)
+                     ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
+                           ->  Broadcast Motion 1:3  (slice3)  (cost=0.00..431.00 rows=1 width=1)
+                                 ->  Limit  (cost=0.00..431.00 rows=1 width=1)
+                                       ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
+                                             ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=1)
          ->  Index Scan using idx2 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
-               Index Cond: (p = vector_region.c)
-               Filter: (vector_region.b = q)
-(18 rows)
+               Index Cond: (p = foojoinpruning_1.c)
+               Filter: (foojoinpruning_1.b = q)
+ Optimizer: GPORCA
+(17 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select barJoinPruning.q from fooJoinPruning where fooJoinPruning.a=barJoinPruning.r);
                                                  QUERY PLAN                                                  
 -------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..868.00 rows=1 width=12)
    ->  Hash Join  (cost=0.00..868.00 rows=1 width=12)
-         Hash Cond: (barjoinpruning.r = vector_region_1.a)
+         Hash Cond: (barjoinpruning.r = foojoinpruning_1.a)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..437.00 rows=1 width=16)
                Hash Key: barjoinpruning.r
                ->  Nested Loop  (cost=0.00..437.00 rows=1 width=16)
                      Join Filter: true
                      ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-                           Hash Key: vector_region.c
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                                 ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
+                           Hash Key: foojoinpruning.c
+                           ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=12)
                      ->  Index Scan using idx2 on barjoinpruning  (cost=0.00..6.00 rows=1 width=4)
-                           Index Cond: (p = vector_region.c)
-                           Filter: ((vector_region.b = q) AND (NOT (r IS NULL)))
+                           Index Cond: (p = foojoinpruning.c)
+                           Filter: ((foojoinpruning.b = q) AND (NOT (r IS NULL)))
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
-                     ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=4)
-(18 rows)
+               ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..431.00 rows=1 width=4)
+ Optimizer: GPORCA
+(16 rows)
 
 drop table fooJoinPruning;
 drop table barJoinPruning;
@@ -1938,36 +1911,36 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..6.00 rows=1 width=1)
                      ->  Index Scan using idx3 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
                            Index Cond: ((p > 100) AND (q > 200))
+ Optimizer: GPORCA
 (10 rows)
 
 -- OR operator is present in join condition --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.c=barJoinPruning.r or fooJoinPruning.d=barJoinPruning.s;
-                                                                      QUERY PLAN                                                                      
-------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                    QUERY PLAN                                                                     
+---------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324033.62 rows=1 width=28)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324033.62 rows=1 width=28)
-         ->  Nested Loop Left Join  (cost=0.00..1324033.62 rows=1 width=28)
-               Join Filter: (((foojoinpruning.a = vector_region.p) AND (foojoinpruning.c = vector_region.r)) OR (foojoinpruning.d = vector_region.s))
-               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=12)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=12)
-                                 ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=12)
-(10 rows)
+   ->  Nested Loop Left Join  (cost=0.00..1324033.62 rows=1 width=28)
+         Join Filter: (((foojoinpruning.a = barjoinpruning.p) AND (foojoinpruning.c = barjoinpruning.r)) OR (foojoinpruning.d = barjoinpruning.s))
+         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=12)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
+                     ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=12)
+ Optimizer: GPORCA
+(8 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p or fooJoinPruning.b=barJoinPruning.q  where fooJoinPruning.b>300;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..888833.66 rows=1 width=28)
    ->  Nested Loop Left Join  (cost=0.00..888833.66 rows=1 width=28)
-         Join Filter: ((foojoinpruning.a = vector_region.p) OR (foojoinpruning.b = vector_region.q))
+         Join Filter: ((foojoinpruning.a = barjoinpruning.p) OR (foojoinpruning.b = barjoinpruning.q))
          ->  Index Scan using idx1 on foojoinpruning  (cost=0.00..6.00 rows=1 width=28)
                Index Cond: (b > 300)
          ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=8)
-(10 rows)
+                     ->  Seq Scan on barjoinpruning  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(9 rows)
 
 -- Not all unique keys of inner relation are equal to a constant or column from outer relation
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and barJoinPruning.r=barJoinPruning.s;
@@ -1976,12 +1949,12 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..437.00 rows=1 width=28)
    ->  Nested Loop Left Join  (cost=0.00..437.00 rows=1 width=28)
          Join Filter: true
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=28)
-               ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
+         ->  Seq Scan on foojoinpruning  (cost=0.00..431.00 rows=1 width=28)
          ->  Index Scan using idx4 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
-               Index Cond: (p = vector_region.a)
+               Index Cond: (p = foojoinpruning.a)
                Filter: (r = s)
-(9 rows)
+ Optimizer: GPORCA
+(8 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.b=barJoinPruning.r and barJoinPruning.s=barJoinPruning.t where fooJoinPruning.b>300;
                                          QUERY PLAN                                          
@@ -1994,6 +1967,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Index Scan using idx4 on barjoinpruning  (cost=0.00..6.00 rows=1 width=1)
                Index Cond: ((p = foojoinpruning.a) AND (r = foojoinpruning.b) AND (r > 300))
                Filter: (s = t)
+ Optimizer: GPORCA
 (9 rows)
 
 drop table fooJoinPruning;
@@ -2008,32 +1982,30 @@ insert into bar values (1,1,10),(2,2,20),(3,NULL,NULL),(4,3,NULL),(5,1,10);
 analyze foo,bar;
 explain (costs off) select foo.a, bar.b from foo left join bar on foo.a = bar.a
 union select foo.a, bar.b from foo join bar on foo.a = bar.a;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.a, bar.b
-               ->  Sort
-                     Sort Key: vector_region.a, bar.b
-                     ->  Append
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.a, bar.b
-                                 ->  Nested Loop Left Join
-                                       Join Filter: true
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on foo
-                                       ->  Index Scan using bar_pkey on bar
-                                             Index Cond: (a = vector_region.a)
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: foo_1.a, vector_region_1.b
-                                 ->  Nested Loop
-                                       Join Filter: true
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on bar bar_1
-                                       ->  Index Scan using foo_pkey on foo foo_1
-                                             Index Cond: (a = vector_region_1.a)
-(24 rows)
+   ->  GroupAggregate
+         Group Key: foo.a, bar.b
+         ->  Sort
+               Sort Key: foo.a, bar.b
+               ->  Append
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.a, bar.b
+                           ->  Nested Loop Left Join
+                                 Join Filter: true
+                                 ->  Seq Scan on foo
+                                 ->  Index Scan using bar_pkey on bar
+                                       Index Cond: (a = foo.a)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: foo_1.a, bar_1.b
+                           ->  Nested Loop
+                                 Join Filter: true
+                                 ->  Seq Scan on bar bar_1
+                                 ->  Index Scan using foo_pkey on foo foo_1
+                                       Index Cond: (a = bar_1.a)
+ Optimizer: GPORCA
+(21 rows)
 
 -------------------------------------
 -- CASES WHERE JOIN WILL BE PRUNED --
@@ -2045,24 +2017,22 @@ union select foo.a, bar.b from foo join bar on foo.a = bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.b, vector_region.c
-               ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
-                     ->  Append
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.b, vector_region.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on foo
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, vector_region_1.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on bar
-(16 rows)
+   ->  GroupAggregate
+         Group Key: foo.b, foo.c
+         ->  Sort
+               Sort Key: foo.b, foo.c
+               ->  Append
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: bar.b, bar.c
+                           ->  Seq Scan on bar
+ Optimizer: GPORCA
+(13 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
@@ -2086,19 +2056,16 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Append
-               ->  Seq Scan on foo
-               ->  Seq Scan on bar
-(6 rows)
+   ->  Append
+         ->  Seq Scan on foo
+         ->  Seq Scan on bar
+ Optimizer: GPORCA
+(5 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a union all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
- 2 | 30
-   |   
- 1 | 10
  1 | 10
  2 | 20
  2 | 30
@@ -2107,6 +2074,9 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
    |   
  3 |   
  1 | 10
+ 1 | 10
+ 2 | 30
+   |   
  1 | 10
 (12 rows)
 
@@ -2117,40 +2087,36 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
-                                                                        QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: ((NOT (vector_region_1.b IS DISTINCT FROM vector_region_3.b)) AND (NOT (vector_region_1.c IS DISTINCT FROM vector_region_3.c)))
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region.b, vector_region.c
-                           ->  Sort
-                                 Sort Key: vector_region.b, vector_region.c
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.b, vector_region.c
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on foo
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  GroupAggregate
-                                 Group Key: vector_region_2.b, vector_region_2.c
-                                 ->  Sort
-                                       Sort Key: vector_region_2.b, vector_region_2.c
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: vector_region_2.b, vector_region_2.c
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on bar
-(24 rows)
+   ->  Hash Join
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM bar.c)))
+         ->  GroupAggregate
+               Group Key: foo.b, foo.c
+               ->  Sort
+                     Sort Key: foo.b, foo.c
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
+         ->  Hash
+               ->  GroupAggregate
+                     Group Key: bar.b, bar.c
+                     ->  Sort
+                           Sort Key: bar.b, bar.c
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: bar.b, bar.c
+                                 ->  Seq Scan on bar
+ Optimizer: GPORCA
+(19 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+   |   
  1 | 10
  2 | 20
-   |   
 (3 rows)
 
 --------------------------------------------------------------------------------
@@ -2160,38 +2126,37 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
-                                                                                                         QUERY PLAN                                                                                                          
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                   QUERY PLAN                                                                                    
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
-         Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM vector_region_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM bar.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
          ->  WindowAgg
-               Partition By: vector_region.b, vector_region.c
+               Partition By: foo.b, foo.c
                ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
+                     Sort Key: foo.b, foo.c
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.b, vector_region.c
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on foo
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
          ->  Hash
                ->  WindowAgg
-                     Partition By: vector_region_1.b, vector_region_1.c
+                     Partition By: bar.b, bar.c
                      ->  Sort
-                           Sort Key: vector_region_1.b, vector_region_1.c
+                           Sort Key: bar.b, bar.c
                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, vector_region_1.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on bar
-(21 rows)
+                                 Hash Key: bar.b, bar.c
+                                 ->  Seq Scan on bar
+ Optimizer: GPORCA
+(19 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
-   |   
  1 | 10
  1 | 10
  2 | 20
+   |   
 (4 rows)
 
 --------------------------------------------------------------------------------
@@ -2201,26 +2166,24 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
-                                                                            QUERY PLAN                                                                            
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.b, vector_region.c
-               ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
-                     ->  Hash Anti Join
-                           Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM vector_region_1.c)))
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.b, vector_region.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on foo
-                           ->  Hash
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: vector_region_1.b, vector_region_1.c
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on bar
-(18 rows)
+   ->  GroupAggregate
+         Group Key: foo.b, foo.c
+         ->  Sort
+               Sort Key: foo.b, foo.c
+               ->  Hash Anti Join
+                     Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM bar.c)))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: bar.b, bar.c
+                                 ->  Seq Scan on bar
+ Optimizer: GPORCA
+(15 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
@@ -2237,29 +2200,28 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a except all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
-                                                                                                         QUERY PLAN                                                                                                          
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                   QUERY PLAN                                                                                    
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Anti Join
-         Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM vector_region_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM bar.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
          ->  WindowAgg
-               Partition By: vector_region.b, vector_region.c
+               Partition By: foo.b, foo.c
                ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
+                     Sort Key: foo.b, foo.c
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.b, vector_region.c
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on foo
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
          ->  Hash
                ->  WindowAgg
-                     Partition By: vector_region_1.b, vector_region_1.c
+                     Partition By: bar.b, bar.c
                      ->  Sort
-                           Sort Key: vector_region_1.b, vector_region_1.c
+                           Sort Key: bar.b, bar.c
                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, vector_region_1.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on bar
-(21 rows)
+                                 Hash Key: bar.b, bar.c
+                                 ->  Seq Scan on bar
+ Optimizer: GPORCA
+(19 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a except all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
@@ -2282,42 +2244,40 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.b, vector_region.c
-               ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
-                     ->  Append
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.b, vector_region.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on foo
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, foo_1.c
-                                 ->  Nested Loop Left Join
-                                       Join Filter: true
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on bar
-                                       ->  Index Scan using foo_pkey on foo foo_1
-                                             Index Cond: (a = vector_region_1.a)
-(20 rows)
+   ->  GroupAggregate
+         Group Key: foo.b, foo.c
+         ->  Sort
+               Sort Key: foo.b, foo.c
+               ->  Append
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: bar.b, foo_1.c
+                           ->  Nested Loop Left Join
+                                 Join Filter: true
+                                 ->  Seq Scan on bar
+                                 ->  Index Scan using foo_pkey on foo foo_1
+                                       Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(17 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 2 | 30
+ 3 | 30
+   |  3
+   |   
  1 | 10
  1 | 30
  2 | 20
    | 20
  2 | 10
- 2 | 30
- 3 | 30
-   |  3
-   |   
 (9 rows)
 
 --------------------------------------------------------------------------------
@@ -2333,20 +2293,21 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on foo
+         ->  Seq Scan on foo
          ->  Nested Loop Left Join
                Join Filter: true
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on bar
+               ->  Seq Scan on bar
                ->  Index Scan using foo_pkey on foo foo_1
-                     Index Cond: (a = vector_region_1.a)
-(11 rows)
+                     Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(9 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a union all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 1 | 10
+ 1 | 10
  2 | 30
    |   
  1 | 30
@@ -2357,8 +2318,6 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  2 | 10
    | 20
  3 | 30
- 1 | 10
- 1 | 10
 (12 rows)
 
 --------------------------------------------------------------------------------
@@ -2370,35 +2329,32 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
-                                                                     QUERY PLAN                                                                     
-----------------------------------------------------------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                              
+------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: ((NOT (vector_region_1.b IS DISTINCT FROM vector_region_3.b)) AND (NOT (vector_region_1.c IS DISTINCT FROM vector_region_3.c)))
-         ->  Custom Scan (VectorRegion)
-               ->  GroupAggregate
-                     Group Key: vector_region.b, vector_region.c
-                     ->  Sort
-                           Sort Key: vector_region.b, vector_region.c
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.b, vector_region.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on foo
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM foo_1.c)))
+         ->  GroupAggregate
+               Group Key: foo.b, foo.c
+               ->  Sort
+                     Sort Key: foo.b, foo.c
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
          ->  Hash
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region_2.b, foo_1.c
-                           ->  Sort
-                                 Sort Key: vector_region_2.b, foo_1.c
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: vector_region_2.b, foo_1.c
-                                       ->  Nested Loop Left Join
-                                             Join Filter: true
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on bar
-                                             ->  Index Scan using foo_pkey on foo foo_1
-                                                   Index Cond: (a = vector_region_2.a)
-(27 rows)
+               ->  GroupAggregate
+                     Group Key: bar.b, foo_1.c
+                     ->  Sort
+                           Sort Key: bar.b, foo_1.c
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: bar.b, foo_1.c
+                                 ->  Nested Loop Left Join
+                                       Join Filter: true
+                                       ->  Seq Scan on bar
+                                       ->  Index Scan using foo_pkey on foo foo_1
+                                             Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(23 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
@@ -2416,33 +2372,32 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
-                                                                                                    QUERY PLAN                                                                                                     
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
-         Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM foo_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM foo_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
          ->  WindowAgg
-               Partition By: vector_region.b, vector_region.c
+               Partition By: foo.b, foo.c
                ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
+                     Sort Key: foo.b, foo.c
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.b, vector_region.c
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on foo
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
          ->  Hash
                ->  WindowAgg
-                     Partition By: vector_region_1.b, foo_1.c
+                     Partition By: bar.b, foo_1.c
                      ->  Sort
-                           Sort Key: vector_region_1.b, foo_1.c
+                           Sort Key: bar.b, foo_1.c
                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, foo_1.c
+                                 Hash Key: bar.b, foo_1.c
                                  ->  Nested Loop Left Join
                                        Join Filter: true
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on bar
+                                       ->  Seq Scan on bar
                                        ->  Index Scan using foo_pkey on foo foo_1
-                                             Index Cond: (a = vector_region_1.a)
-(25 rows)
+                                             Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(23 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
@@ -2460,30 +2415,28 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
-                                                                       QUERY PLAN                                                                       
---------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                    QUERY PLAN                                                    
+------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.b, vector_region.c
-               ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
-                     ->  Hash Anti Join
-                           Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM foo_1.c)))
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.b, vector_region.c
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on foo
-                           ->  Hash
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: vector_region_1.b, foo_1.c
-                                       ->  Nested Loop Left Join
-                                             Join Filter: true
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on bar
-                                             ->  Index Scan using foo_pkey on foo foo_1
-                                                   Index Cond: (a = vector_region_1.a)
-(22 rows)
+   ->  GroupAggregate
+         Group Key: foo.b, foo.c
+         ->  Sort
+               Sort Key: foo.b, foo.c
+               ->  Hash Anti Join
+                     Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM foo_1.c)))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: bar.b, foo_1.c
+                                 ->  Nested Loop Left Join
+                                       Join Filter: true
+                                       ->  Seq Scan on bar
+                                       ->  Index Scan using foo_pkey on foo foo_1
+                                             Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(19 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
@@ -2504,44 +2457,43 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 --------------------------------------------------------------------------------
 explain (costs off) select foo.b,foo.c from foo left join bar on foo.a=bar.a except all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
-                                                                                                    QUERY PLAN                                                                                                     
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                    QUERY PLAN                                                                                     
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Anti Join
-         Hash Cond: ((NOT (vector_region.b IS DISTINCT FROM vector_region_1.b)) AND (NOT (vector_region.c IS DISTINCT FROM foo_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
+         Hash Cond: ((NOT (foo.b IS DISTINCT FROM bar.b)) AND (NOT (foo.c IS DISTINCT FROM foo_1.c)) AND (NOT ((row_number() OVER (?)) IS DISTINCT FROM (row_number() OVER (?)))))
          ->  WindowAgg
-               Partition By: vector_region.b, vector_region.c
+               Partition By: foo.b, foo.c
                ->  Sort
-                     Sort Key: vector_region.b, vector_region.c
+                     Sort Key: foo.b, foo.c
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.b, vector_region.c
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on foo
+                           Hash Key: foo.b, foo.c
+                           ->  Seq Scan on foo
          ->  Hash
                ->  WindowAgg
-                     Partition By: vector_region_1.b, foo_1.c
+                     Partition By: bar.b, foo_1.c
                      ->  Sort
-                           Sort Key: vector_region_1.b, foo_1.c
+                           Sort Key: bar.b, foo_1.c
                            ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_1.b, foo_1.c
+                                 Hash Key: bar.b, foo_1.c
                                  ->  Nested Loop Left Join
                                        Join Filter: true
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on bar
+                                       ->  Seq Scan on bar
                                        ->  Index Scan using foo_pkey on foo foo_1
-                                             Index Cond: (a = vector_region_1.a)
-(25 rows)
+                                             Index Cond: (a = bar.a)
+ Optimizer: GPORCA
+(23 rows)
 
 select foo.b,foo.c from foo left join bar on foo.a=bar.a except all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
- 1 | 10
- 2 | 20
  2 | 30
  2 | 30
    |  3
    |   
+ 1 | 10
+ 2 | 20
 (6 rows)
 
 drop table foo;
@@ -2600,14 +2552,14 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Right Join
-         Hash Cond: (bar_pt1.a1_pc = vector_region.a)
+         Hash Cond: (bar_pt1.a1_pc = foo.a)
          ->  Dynamic Seq Scan on bar_pt1
                Number of partitions to scan: 6 (out of 6)
          ->  Hash
                ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(10 rows)
+                     ->  Seq Scan on foo
+ Optimizer: GPORCA
+(9 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
@@ -2621,20 +2573,19 @@ select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a;
 
 -- Outer table: Partitioned table, Join Condition on Partition key: No, Result: DPE - No
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.b1 =foo.a;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Right Join
-               Hash Cond: (bar_pt1.b1 = vector_region.a)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: bar_pt1.b1
-                     ->  Dynamic Seq Scan on bar_pt1
-                           Number of partitions to scan: 6 (out of 6)
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(12 rows)
+   ->  Hash Right Join
+         Hash Cond: (bar_pt1.b1 = foo.a)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: bar_pt1.b1
+               ->  Dynamic Seq Scan on bar_pt1
+                     Number of partitions to scan: 6 (out of 6)
+         ->  Hash
+               ->  Seq Scan on foo
+ Optimizer: GPORCA
+(10 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.b1 =foo.a;
  a1_pc | b1 | a | b 
@@ -2642,8 +2593,8 @@ select * from bar_PT1 right join foo on bar_PT1.b1 =foo.a;
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     5 |  5 | 5 | 5
      1 |  1 | 1 | 1
+     5 |  5 | 5 | 5
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - Yes
@@ -2659,16 +2610,17 @@ explain (costs off) select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =b
                ->  Partition Selector (selector id: $0)
                      ->  Dynamic Seq Scan on bar_pt3
                            Number of partitions to scan: 3 (out of 3)
+ Optimizer: GPORCA
 (10 rows)
 
 select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =bar_PT3.a3_PC;
  a1_pc | b1 | a3_pc | b3 
 -------+----+-------+----
+     5 |  5 |     5 |  5
      2 |  2 |     2 |  2
      3 |  3 |     3 |  3
      4 |  4 |     4 |  4
      1 |  1 |     1 |  1
-     5 |  5 |     5 |  5
 (5 rows)
 
 -- Outer table: Not a Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
@@ -2677,23 +2629,23 @@ explain (costs off) select * from foo right join bar_PT1 on foo.a=bar_PT1.a1_PC;
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Left Join
-         Hash Cond: (bar_pt1.a1_pc = vector_region.a)
+         Hash Cond: (bar_pt1.a1_pc = foo.a)
          ->  Dynamic Seq Scan on bar_pt1
                Number of partitions to scan: 6 (out of 6)
          ->  Hash
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on foo
-(9 rows)
+               ->  Seq Scan on foo
+ Optimizer: GPORCA
+(8 rows)
 
 select * from foo right join bar_PT1 on foo.a=bar_PT1.a1_PC;
  a | b | a1_pc | b1 
 ---+---+-------+----
- 1 | 1 |     1 |  1
  2 | 2 |     2 |  2
  3 | 3 |     3 |  3
  4 | 4 |     4 |  4
    |   |     7 |  7
    |   |     8 |  8
+ 1 | 1 |     1 |  1
  5 | 5 |     5 |  5
    |   |     6 |  6
    |   |     9 |  9
@@ -2708,16 +2660,16 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Right Join
-         Hash Cond: (bar_pt1.a1_pc = vector_region.a)
+         Hash Cond: (bar_pt1.a1_pc = foo.a)
          ->  Dynamic Seq Scan on bar_pt1
                Number of partitions to scan: 6 (out of 6)
                Filter: (a1_pc > 2)
          ->  Hash
                ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-                                 Filter: (a > 2)
-(12 rows)
+                     ->  Seq Scan on foo
+                           Filter: (a > 2)
+ Optimizer: GPORCA
+(11 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a where foo.a>2;
  a1_pc | b1 | a | b 
@@ -2729,27 +2681,27 @@ select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a where foo.a>2;
 
 --Conjunction in join condition, Result: DPE - Yes
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and bar_PT1.b1 =foo.b;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Right Join
-         Hash Cond: ((bar_pt1.a1_pc = vector_region.a) AND (bar_pt1.b1 = vector_region.b))
+         Hash Cond: ((bar_pt1.a1_pc = foo.a) AND (bar_pt1.b1 = foo.b))
          ->  Dynamic Seq Scan on bar_pt1
                Number of partitions to scan: 6 (out of 6)
          ->  Hash
                ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(10 rows)
+                     ->  Seq Scan on foo
+ Optimizer: GPORCA
+(9 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and bar_PT1.b1 =foo.b;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     5 |  5 | 5 | 5
+     1 |  1 | 1 | 1
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     1 |  1 | 1 | 1
+     5 |  5 | 5 | 5
 (5 rows)
 
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
@@ -2757,65 +2709,64 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Right Join
-         Hash Cond: (bar_pt1.a1_pc = vector_region.a)
-         Join Filter: (vector_region.b > 2)
+         Hash Cond: (bar_pt1.a1_pc = foo.a)
+         Join Filter: (foo.b > 2)
          ->  Dynamic Seq Scan on bar_pt1
                Number of partitions to scan: 6 (out of 6)
          ->  Hash
                ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(11 rows)
+                     ->  Seq Scan on foo
+ Optimizer: GPORCA
+(10 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
  a1_pc | b1 | a | b 
 -------+----+---+---
+       |    | 1 | 1
      5 |  5 | 5 | 5
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
        |    | 2 | 2
-       |    | 1 | 1
 (5 rows)
 
 -- Multiple Right Joins, DPE- Yes
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a right join bar_PT2 on bar_PT1.a1_PC =bar_PT2.b2_PC;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Left Join
-               Hash Cond: (bar_pt2.b2_pc = bar_pt1.a1_pc)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: bar_pt2.b2_pc
-                     ->  Dynamic Seq Scan on bar_pt2
-                           Number of partitions to scan: 6 (out of 6)
-               ->  Hash
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: bar_pt1.a1_pc
-                           ->  Hash Right Join
-                                 Hash Cond: (bar_pt1.a1_pc = vector_region.a)
-                                 ->  Dynamic Seq Scan on bar_pt1
-                                       Number of partitions to scan: 6 (out of 6)
-                                 ->  Hash
-                                       ->  Partition Selector (selector id: $0)
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on foo
-(20 rows)
+   ->  Hash Left Join
+         Hash Cond: (bar_pt2.b2_pc = bar_pt1.a1_pc)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: bar_pt2.b2_pc
+               ->  Dynamic Seq Scan on bar_pt2
+                     Number of partitions to scan: 6 (out of 6)
+         ->  Hash
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: bar_pt1.a1_pc
+                     ->  Hash Right Join
+                           Hash Cond: (bar_pt1.a1_pc = foo.a)
+                           ->  Dynamic Seq Scan on bar_pt1
+                                 Number of partitions to scan: 6 (out of 6)
+                           ->  Hash
+                                 ->  Partition Selector (selector id: $0)
+                                       ->  Seq Scan on foo
+ Optimizer: GPORCA
+(18 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a right join bar_PT2 on bar_PT1.a1_PC =bar_PT2.b2_PC;
  a1_pc | b1 | a | b | a2 | b2_pc 
 -------+----+---+---+----+-------
      1 |  1 | 1 | 1 |  1 |     1
-     2 |  2 | 2 | 2 |  2 |     2
-     3 |  3 | 3 | 3 |  3 |     3
-     4 |  4 | 4 | 4 |  4 |     4
-       |    |   |   |  7 |     7
-       |    |   |   |  8 |     8
      5 |  5 | 5 | 5 |  5 |     5
        |    |   |   |  6 |     6
        |    |   |   |  9 |     9
        |    |   |   | 10 |    10
        |    |   |   | 11 |    11
+     2 |  2 | 2 | 2 |  2 |     2
+     3 |  3 | 3 | 3 |  3 |     3
+     4 |  4 | 4 | 4 |  4 |     4
+       |    |   |   |  7 |     7
+       |    |   |   |  8 |     8
 (11 rows)
 
 -- FOR LIST PARTITIONED TABLE
@@ -2825,14 +2776,14 @@ explain (costs off) select * from bar_List_PT1 right join foo on bar_List_PT1.a1
 ------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Right Join
-         Hash Cond: (bar_list_pt1.a1_pc = vector_region.a)
+         Hash Cond: (bar_list_pt1.a1_pc = foo.a)
          ->  Dynamic Seq Scan on bar_list_pt1
                Number of partitions to scan: 13 (out of 13)
          ->  Hash
                ->  Partition Selector (selector id: $0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(10 rows)
+                     ->  Seq Scan on foo
+ Optimizer: GPORCA
+(9 rows)
 
 select * from bar_List_PT1 right join foo on bar_List_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
@@ -2857,18 +2808,19 @@ explain (costs off) select * from bar_List_PT1 right join bar_List_PT2 on bar_Li
                ->  Partition Selector (selector id: $0)
                      ->  Dynamic Seq Scan on bar_list_pt2
                            Number of partitions to scan: 7 (out of 7)
+ Optimizer: GPORCA
 (10 rows)
 
 select * from bar_List_PT1 right join bar_List_PT2 on bar_List_PT1.a1_PC =bar_List_PT2.a2_PC;
  a1_pc | b1 | a2_pc | b2 
 -------+----+-------+----
+     1 |  1 |     1 |  1
+    12 | 12 |    12 | 12
      2 |  2 |     2 |  2
      3 |  3 |     3 |  3
      4 |  4 |     4 |  4
      7 |  7 |     7 |  7
      8 |  8 |     8 |  8
-     1 |  1 |     1 |  1
-    12 | 12 |    12 | 12
      5 |  5 |     5 |  5
      6 |  6 |     6 |  6
      9 |  9 |     9 |  9
@@ -2879,64 +2831,63 @@ select * from bar_List_PT1 right join bar_List_PT2 on bar_List_PT1.a1_PC =bar_Li
 -- Case-2 : Distribution colm <> Partition Key.
 -- Outer table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
 explain (costs off) select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Right Join
-               Hash Cond: (bar_pt2.b2_pc = vector_region.a)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: bar_pt2.b2_pc
-                     ->  Dynamic Seq Scan on bar_pt2
-                           Number of partitions to scan: 6 (out of 6)
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on foo
-(12 rows)
+   ->  Hash Right Join
+         Hash Cond: (bar_pt2.b2_pc = foo.a)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: bar_pt2.b2_pc
+               ->  Dynamic Seq Scan on bar_pt2
+                     Number of partitions to scan: 6 (out of 6)
+         ->  Hash
+               ->  Seq Scan on foo
+ Optimizer: GPORCA
+(10 rows)
 
 select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a;
  a2 | b2_pc | a | b 
 ----+-------+---+---
-  5 |     5 | 5 | 5
   2 |     2 | 2 | 2
   3 |     3 | 3 | 3
   4 |     4 | 4 | 4
   1 |     1 | 1 | 1
+  5 |     5 | 5 | 5
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
 explain (costs off) select * from bar_PT2 right join bar_PT1 on bar_PT2.b2_PC =bar_PT1.b1;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Left Join
-               Hash Cond: (bar_pt1.b1 = bar_pt2.b2_pc)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: bar_pt1.b1
-                     ->  Dynamic Seq Scan on bar_pt1
+   ->  Hash Left Join
+         Hash Cond: (bar_pt1.b1 = bar_pt2.b2_pc)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Hash Key: bar_pt1.b1
+               ->  Dynamic Seq Scan on bar_pt1
+                     Number of partitions to scan: 6 (out of 6)
+         ->  Hash
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: bar_pt2.b2_pc
+                     ->  Dynamic Seq Scan on bar_pt2
                            Number of partitions to scan: 6 (out of 6)
-               ->  Hash
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: bar_pt2.b2_pc
-                           ->  Dynamic Seq Scan on bar_pt2
-                                 Number of partitions to scan: 6 (out of 6)
-(14 rows)
+ Optimizer: GPORCA
+(13 rows)
 
 select * from bar_PT2 right join bar_PT1 on bar_PT2.b2_PC =bar_PT1.b1;
  a2 | b2_pc | a1_pc | b1 
 ----+-------+-------+----
-  5 |     5 |     5 |  5
-  6 |     6 |     6 |  6
-  9 |     9 |     9 |  9
- 10 |    10 |    10 | 10
- 11 |    11 |    11 | 11
   2 |     2 |     2 |  2
   3 |     3 |     3 |  3
   4 |     4 |     4 |  4
   7 |     7 |     7 |  7
   8 |     8 |     8 |  8
   1 |     1 |     1 |  1
+  5 |     5 |     5 |  5
+  6 |     6 |     6 |  6
+  9 |     9 |     9 |  9
+ 10 |    10 |    10 | 10
+ 11 |    11 |    11 | 11
 (11 rows)
 
 drop table if exists foo;
@@ -2960,18 +2911,17 @@ set enable_nestloop to on;
 -- when the join condition columns belong to different opfamily and both are
 -- distribution keys
 explain select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.80 rows=1 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.80 rows=1 width=16)
-         ->  Nested Loop Left Join  (cost=0.00..1324032.80 rows=1 width=16)
-               Join Filter: ((foo_varchar.a)::bpchar = vector_region.p)
-               ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                                 ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
-(10 rows)
+   ->  Nested Loop Left Join  (cost=0.00..1324032.80 rows=1 width=16)
+         Join Filter: ((foo_varchar.a)::bpchar = bar_char.p)
+         ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+                     ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(8 rows)
 
 select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
@@ -2985,18 +2935,17 @@ select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p;
 -- matching distribution is returned when there is opfamily mismatch between join
 -- columns.
 explain select * from foo_varchar left join random_dis_char on foo_varchar.a=random_dis_char.y;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.48 rows=1 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.48 rows=1 width=16)
-         ->  Nested Loop Left Join  (cost=0.00..1324032.48 rows=1 width=16)
-               Join Filter: ((foo_varchar.a)::bpchar = vector_region.y)
-               ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                                 ->  Seq Scan on random_dis_char  (cost=0.00..431.00 rows=1 width=8)
-(10 rows)
+   ->  Nested Loop Left Join  (cost=0.00..1324032.48 rows=1 width=16)
+         Join Filter: ((foo_varchar.a)::bpchar = random_dis_char.y)
+         ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+                     ->  Seq Scan on random_dis_char  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(8 rows)
 
 select * from foo_varchar left join random_dis_char on foo_varchar.a=random_dis_char.y;
   a   |   y   
@@ -3007,18 +2956,17 @@ select * from foo_varchar left join random_dis_char on foo_varchar.a=random_dis_
 (3 rows)
 
 explain select * from bar_char left join random_dis_varchar on bar_char.p=random_dis_varchar.x;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.48 rows=1 width=16)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.48 rows=1 width=16)
-         ->  Nested Loop Left Join  (cost=0.00..1324032.48 rows=1 width=16)
-               Join Filter: (bar_char.p = (vector_region.x)::bpchar)
-               ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
-               ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                                 ->  Seq Scan on random_dis_varchar  (cost=0.00..431.00 rows=1 width=8)
-(10 rows)
+   ->  Nested Loop Left Join  (cost=0.00..1324032.48 rows=1 width=16)
+         Join Filter: (bar_char.p = (random_dis_varchar.x)::bpchar)
+         ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
+         ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+                     ->  Seq Scan on random_dis_varchar  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(8 rows)
 
 select * from bar_char left join random_dis_varchar on bar_char.p=random_dis_varchar.x;
    p   |  x   
@@ -3036,20 +2984,19 @@ explain select * from foo_varchar inner join bar_char on foo_varchar.a=bar_char.
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.79 rows=1 width=16)
    ->  Nested Loop  (cost=0.00..1324032.79 rows=1 width=16)
-         Join Filter: ((vector_region.a)::bpchar = vector_region_1.p)
+         Join Filter: ((foo_varchar.a)::bpchar = bar_char.p)
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
-(9 rows)
+               ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from foo_varchar inner join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
 ------+-------
+ 1    | 1    
  3    | 3    
  2    | 2    
- 1    | 1    
 (3 rows)
 
 -- There is a plan change (from redistribution to broadcast) because a NULL
@@ -3060,20 +3007,19 @@ explain select * from foo_varchar inner join random_dis_char on foo_varchar.a=ra
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.47 rows=1 width=16)
    ->  Nested Loop  (cost=0.00..1324032.47 rows=1 width=16)
-         Join Filter: ((vector_region_1.a)::bpchar = vector_region.y)
+         Join Filter: ((foo_varchar.a)::bpchar = random_dis_char.y)
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Seq Scan on random_dis_char  (cost=0.00..431.00 rows=1 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
-(9 rows)
+               ->  Seq Scan on random_dis_char  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on foo_varchar  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from foo_varchar inner join random_dis_char on foo_varchar.a=random_dis_char.y;
   a   |   y   
 ------+-------
+ 2    | 2    
  1    | 1    
  3    | 3    
- 2    | 2    
 (3 rows)
 
 explain select * from bar_char inner join random_dis_varchar on bar_char.p=random_dis_varchar.x;
@@ -3081,20 +3027,19 @@ explain select * from bar_char inner join random_dis_varchar on bar_char.p=rando
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.47 rows=1 width=16)
    ->  Nested Loop  (cost=0.00..1324032.47 rows=1 width=16)
-         Join Filter: (vector_region_1.p = (vector_region.x)::bpchar)
+         Join Filter: (bar_char.p = (random_dis_varchar.x)::bpchar)
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                     ->  Seq Scan on random_dis_varchar  (cost=0.00..431.00 rows=1 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-               ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
-(9 rows)
+               ->  Seq Scan on random_dis_varchar  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on bar_char  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from bar_char inner join random_dis_varchar on bar_char.p=random_dis_varchar.x;
    p   |  x   
 -------+------
- 3     | 3   
- 2     | 2  
  1     | 1 
+ 2     | 2  
+ 3     | 3   
 (3 rows)
 
 drop table foo_varchar;
@@ -3125,16 +3070,15 @@ explain (costs off) select * from repli_t1 where exists ( select 1 from dist_t1 
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on repli_t1
+         ->  Seq Scan on repli_t1
    SubPlan 1
      ->  Result
-           Filter: (vector_region.a >= vector_region_1.b)
+           Filter: (repli_t1.a >= dist_t1.b)
            ->  Materialize
                  ->  Gather Motion 3:1  (slice2; segments: 3)
-                       ->  Custom Scan (VectorRegion)
-                             ->  Seq Scan on dist_t1
-(13 rows)
+                       ->  Seq Scan on dist_t1
+ Optimizer: GPORCA
+(11 rows)
 
 select * from repli_t1 where exists ( select 1 from dist_t1 where repli_t1.a >= dist_t1.b);
  a 
@@ -3147,24 +3091,22 @@ where exists (select 1 from dist_t1 as t4 where t3.aVal1 >= t4.b);
                              QUERY PLAN                             
 --------------------------------------------------------------------
  Hash Join
-   Hash Cond: (vector_region.a = vector_region_1.a)
+   Hash Cond: (t1.a = t2.a)
    ->  Result
          Filter: (SubPlan 1)
          ->  Gather Motion 1:1  (slice1; segments: 1)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on repli_t1 t1
+               ->  Seq Scan on repli_t1 t1
          SubPlan 1
            ->  Result
-                 Filter: (vector_region.a >= vector_region_2.b)
+                 Filter: (t1.a >= t4.b)
                  ->  Materialize
                        ->  Gather Motion 3:1  (slice2; segments: 3)
-                             ->  Custom Scan (VectorRegion)
-                                   ->  Seq Scan on dist_t1 t4
+                             ->  Seq Scan on dist_t1 t4
    ->  Hash
          ->  Gather Motion 1:1  (slice3; segments: 1)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on repli_t1 t2
-(19 rows)
+               ->  Seq Scan on repli_t1 t2
+ Optimizer: GPORCA
+(16 rows)
 
 select * from (select t1.a as aVal1, t2.a as aVal2 from repli_t1 as t1 , repli_t1 as t2 where t1.a = t2.a) as t3
 where exists (select 1 from dist_t1 as t4 where t3.aVal1 >= t4.b);
@@ -3181,16 +3123,15 @@ explain (costs off) select * from repli_t1 where exists ( select 1 from dist_t1 
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on repli_t1
+         ->  Seq Scan on repli_t1
    SubPlan 1
      ->  Result
-           Filter: (vector_region.a >= vector_region_1.b)
+           Filter: (repli_t1.a >= dist_t1.b)
            ->  Materialize
                  ->  Gather Motion 3:1  (slice2; segments: 3)
-                       ->  Custom Scan (VectorRegion)
-                             ->  Seq Scan on dist_t1
-(13 rows)
+                       ->  Seq Scan on dist_t1
+ Optimizer: GPORCA
+(11 rows)
 
 select * from repli_t1 where exists ( select 1 from dist_t1 where repli_t1.a >= dist_t1.b);
  a 
@@ -3201,41 +3142,39 @@ select * from repli_t1 where exists ( select 1 from dist_t1 where repli_t1.a >= 
 drop index idx_repl_t1_a;
 -- Outer - distributed, Inner - replicated table
 explain (costs off) select * from dist_t1 where exists ( select 1 from repli_t1  where repli_t1.a >= dist_t1.b);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on dist_t1
-               Filter: (SubPlan 1)
-               SubPlan 1
-                 ->  Custom Scan (VectorRegion)
-                       ->  Seq Scan on repli_t1
-                             Filter: (a >= dist_t1.b)
-(9 rows)
+   ->  Seq Scan on dist_t1
+         Filter: (SubPlan 1)
+         SubPlan 1
+           ->  Seq Scan on repli_t1
+                 Filter: (a >= dist_t1.b)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from dist_t1 where exists ( select 1 from repli_t1  where repli_t1.a >= dist_t1.b);
  a | b 
 ---+---
+ 1 | 1
  2 | 1
  3 | 1
  4 | 1
  5 | 1
- 1 | 1
 (5 rows)
 
 -- Both replicated table
 explain (costs off) select * from repli_t1 as t1  where exists ( select 1 from repli_t1 as t2  where t1.a >= t2.a);
-                    QUERY PLAN                     
----------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on repli_t1 t1
-               Filter: (SubPlan 1)
-               SubPlan 1
-                 ->  Custom Scan (VectorRegion)
-                       ->  Seq Scan on repli_t1 t2
-                             Filter: (t1.a >= a)
-(9 rows)
+   ->  Seq Scan on repli_t1 t1
+         Filter: (SubPlan 1)
+         SubPlan 1
+           ->  Seq Scan on repli_t1 t2
+                 Filter: (t1.a >= a)
+ Optimizer: GPORCA
+(7 rows)
 
 select * from repli_t1 as t1  where exists ( select 1 from repli_t1 as t2  where t1.a >= t2.a);
  a 
@@ -3245,19 +3184,19 @@ select * from repli_t1 as t1  where exists ( select 1 from repli_t1 as t2  where
 
 -- Outer - Universal, Inner - distributed table
 explain (costs off) select * from generate_series(1, 5) univ_t where exists ( select 1 from dist_t1 where univ_t >= dist_t1.b);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Function Scan on generate_series
    SubPlan 1
      ->  Result
-           Filter: (generate_series.generate_series >= vector_region.b)
+           Filter: (generate_series.generate_series >= dist_t1.b)
            ->  Materialize
                  ->  Gather Motion 3:1  (slice1; segments: 3)
-                       ->  Custom Scan (VectorRegion)
-                             ->  Seq Scan on dist_t1
-(11 rows)
+                       ->  Seq Scan on dist_t1
+ Optimizer: GPORCA
+(10 rows)
 
 select * from generate_series(1, 5) univ_t where exists ( select 1 from dist_t1 where univ_t >= dist_t1.b);
  univ_t 
@@ -3271,40 +3210,40 @@ select * from generate_series(1, 5) univ_t where exists ( select 1 from dist_t1 
 
 -- Outer - distributed, Inner - universal table
 explain (costs off) select * from dist_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= dist_t1.b);
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Nested Loop Semi Join
-               Join Filter: (generate_series.generate_series >= dist_t1.b)
-               ->  Seq Scan on dist_t1
-               ->  Materialize
-                     ->  Function Scan on generate_series
-(8 rows)
+   ->  Nested Loop Semi Join
+         Join Filter: (generate_series.generate_series >= dist_t1.b)
+         ->  Seq Scan on dist_t1
+         ->  Materialize
+               ->  Function Scan on generate_series
+ Optimizer: GPORCA
+(7 rows)
 
 select * from dist_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= dist_t1.b);
  a | b 
 ---+---
+ 5 | 1
  2 | 1
  3 | 1
  4 | 1
  1 | 1
- 5 | 1
 (5 rows)
 
 -- Outer - replicated, Inner - universal table
 explain (costs off)select * from repli_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= repli_t1.a);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on repli_t1
-               Filter: (SubPlan 1)
-               SubPlan 1
-                 ->  Result
-                       Filter: (generate_series.generate_series >= repli_t1.a)
-                       ->  Function Scan on generate_series
-(9 rows)
+   ->  Seq Scan on repli_t1
+         Filter: (SubPlan 1)
+         SubPlan 1
+           ->  Result
+                 Filter: (generate_series.generate_series >= repli_t1.a)
+                 ->  Function Scan on generate_series
+ Optimizer: GPORCA
+(8 rows)
 
 select * from repli_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= repli_t1.a);
  a 
@@ -3314,19 +3253,19 @@ select * from repli_t1 where exists ( select 1 from generate_series(1, 5) univ_t
 
 -- Outer - universal, Inner - replicated table
 explain (costs off) select * from generate_series(1, 5) univ_t where exists ( select 1 from repli_t1  where univ_t >= repli_t1.a);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                            QUERY PLAN                             
+-------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Function Scan on generate_series
    SubPlan 1
      ->  Result
-           Filter: (generate_series.generate_series >= vector_region.a)
+           Filter: (generate_series.generate_series >= repli_t1.a)
            ->  Materialize
                  ->  Gather Motion 1:1  (slice1; segments: 1)
-                       ->  Custom Scan (VectorRegion)
-                             ->  Seq Scan on repli_t1
-(11 rows)
+                       ->  Seq Scan on repli_t1
+ Optimizer: GPORCA
+(10 rows)
 
 select * from generate_series(1, 5) univ_t where exists ( select 1 from repli_t1  where univ_t >= repli_t1.a);
  univ_t 
@@ -3358,22 +3297,21 @@ create table repli_t4_pk (a int,b int, c int, d int,  CONSTRAINT key1_t4 PRIMARY
 insert into repli_t4_pk values(1,2,3,4);
 analyze repli_t4_pk;
 explain (costs off) select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk.a >= dist_t1.b);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: repli_t1_pk.a
-               ->  Sort
-                     Sort Key: repli_t1_pk.a
-                     ->  Nested Loop
-                           Join Filter: true
-                           ->  Broadcast Motion 3:1  (slice2; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dist_t1
-                           ->  Index Scan using repli_t1_pk_pkey on repli_t1_pk
-                                 Index Cond: (a >= vector_region.b)
-(14 rows)
+   ->  GroupAggregate
+         Group Key: repli_t1_pk.a
+         ->  Sort
+               Sort Key: repli_t1_pk.a
+               ->  Nested Loop
+                     Join Filter: true
+                     ->  Broadcast Motion 3:1  (slice2; segments: 3)
+                           ->  Seq Scan on dist_t1
+                     ->  Index Scan using repli_t1_pk_pkey on repli_t1_pk
+                           Index Cond: (a >= dist_t1.b)
+ Optimizer: GPORCA
+(12 rows)
 
 select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk.a >= dist_t1.b);
  a 
@@ -3384,22 +3322,21 @@ select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk
 create index idx_repli_t1_pk_a ON repli_t1_pk using btree(a);
 analyze repli_t1_pk;
 explain (costs off) select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk.a >= dist_t1.b);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: repli_t1_pk.a
-               ->  Sort
-                     Sort Key: repli_t1_pk.a
-                     ->  Nested Loop
-                           Join Filter: true
-                           ->  Broadcast Motion 3:1  (slice2; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dist_t1
-                           ->  Index Scan using repli_t1_pk_pkey on repli_t1_pk
-                                 Index Cond: (a >= vector_region.b)
-(14 rows)
+   ->  GroupAggregate
+         Group Key: repli_t1_pk.a
+         ->  Sort
+               Sort Key: repli_t1_pk.a
+               ->  Nested Loop
+                     Join Filter: true
+                     ->  Broadcast Motion 3:1  (slice2; segments: 3)
+                           ->  Seq Scan on dist_t1
+                     ->  Index Scan using repli_t1_pk_pkey on repli_t1_pk
+                           Index Cond: (a >= dist_t1.b)
+ Optimizer: GPORCA
+(12 rows)
 
 select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk.a >= dist_t1.b);
  a 
@@ -3409,22 +3346,21 @@ select * from repli_t1_pk where exists ( select 1 from dist_t1 where repli_t1_pk
 
 drop index idx_repli_t1_pk_a;
 explain (costs off) select * from repli_t2_pk where exists ( select 1 from dist_t1 where repli_t2_pk.a >= dist_t1.b);
-                                QUERY PLAN                                 
----------------------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: repli_t2_pk.a
-               ->  Sort
-                     Sort Key: repli_t2_pk.a
-                     ->  Nested Loop
-                           Join Filter: true
-                           ->  Broadcast Motion 3:1  (slice2; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dist_t1
-                           ->  Index Scan using key1_t2 on repli_t2_pk
-                                 Index Cond: (a >= vector_region.b)
-(14 rows)
+   ->  GroupAggregate
+         Group Key: repli_t2_pk.a
+         ->  Sort
+               Sort Key: repli_t2_pk.a
+               ->  Nested Loop
+                     Join Filter: true
+                     ->  Broadcast Motion 3:1  (slice2; segments: 3)
+                           ->  Seq Scan on dist_t1
+                     ->  Index Scan using key1_t2 on repli_t2_pk
+                           Index Cond: (a >= dist_t1.b)
+ Optimizer: GPORCA
+(12 rows)
 
 select * from repli_t2_pk where exists ( select 1 from dist_t1 where repli_t2_pk.a >= dist_t1.b);
  a 
@@ -3433,24 +3369,22 @@ select * from repli_t2_pk where exists ( select 1 from dist_t1 where repli_t2_pk
 (1 row)
 
 explain (costs off) select * from repli_t3_pk where exists ( select 1 from dist_t1 where repli_t3_pk.a >= dist_t1.b);
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region_1.a, vector_region_1.b, vector_region_1.c, vector_region_1.d
-               ->  Sort
-                     Sort Key: vector_region_1.c, vector_region_1.d
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c, vector_region_1.d
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Nested Loop
-                                       Join Filter: (repli_t3_pk.a >= vector_region.b)
-                                       ->  Seq Scan on repli_t3_pk
-                                       ->  Materialize
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on dist_t1
-(16 rows)
+   ->  GroupAggregate
+         Group Key: repli_t3_pk.a, repli_t3_pk.b, repli_t3_pk.c, repli_t3_pk.d
+         ->  Sort
+               Sort Key: repli_t3_pk.c, repli_t3_pk.d
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: repli_t3_pk.c, repli_t3_pk.d
+                     ->  Nested Loop
+                           Join Filter: (repli_t3_pk.a >= dist_t1.b)
+                           ->  Seq Scan on repli_t3_pk
+                           ->  Materialize
+                                 ->  Seq Scan on dist_t1
+ Optimizer: GPORCA
+(13 rows)
 
 select * from repli_t3_pk where exists ( select 1 from dist_t1 where repli_t3_pk.a >= dist_t1.b);
  a | b | c | d 
@@ -3459,22 +3393,21 @@ select * from repli_t3_pk where exists ( select 1 from dist_t1 where repli_t3_pk
 (1 row)
 
 explain (costs off) select * from repli_t4_pk where exists ( select 1 from dist_t1 where repli_t4_pk.a >= dist_t1.b);
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: repli_t4_pk.a, repli_t4_pk.b, repli_t4_pk.c, repli_t4_pk.d
-               ->  Sort
-                     Sort Key: repli_t4_pk.a
-                     ->  Nested Loop
-                           Join Filter: true
-                           ->  Broadcast Motion 3:1  (slice2; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dist_t1
-                           ->  Index Scan using key1_t4 on repli_t4_pk
-                                 Index Cond: (a >= vector_region.b)
-(14 rows)
+   ->  GroupAggregate
+         Group Key: repli_t4_pk.a, repli_t4_pk.b, repli_t4_pk.c, repli_t4_pk.d
+         ->  Sort
+               Sort Key: repli_t4_pk.a
+               ->  Nested Loop
+                     Join Filter: true
+                     ->  Broadcast Motion 3:1  (slice2; segments: 3)
+                           ->  Seq Scan on dist_t1
+                     ->  Index Scan using key1_t4 on repli_t4_pk
+                           Index Cond: (a >= dist_t1.b)
+ Optimizer: GPORCA
+(12 rows)
 
 select * from repli_t4_pk where exists ( select 1 from dist_t1 where repli_t4_pk.a >= dist_t1.b);
  a | b | c | d 
@@ -3492,26 +3425,25 @@ drop table if exists repli_t4_pk;
 CREATE TABLE inverse (cidr inet);
 INSERT INTO inverse values ('192.168.100.199');
 explain SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
-                                                                                                                 QUERY PLAN                                                                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                QUERY PLAN                                                                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Result  (cost=0.00..1324032.93 rows=1 width=4)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324032.93 rows=1 width=1)
          ->  Result  (cost=0.00..1324032.93 rows=1 width=1)
-               Filter: (NOT CASE WHEN ((count(vector_region_1."ColRef_0017")) > '0'::bigint) THEN CASE WHEN ((sum(vector_region_1."ColRef_0019")) = (count(vector_region_1."ColRef_0017"))) THEN NULL::boolean ELSE true END ELSE false END)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1324032.93 rows=1 width=16)
-                     ->  GroupAggregate  (cost=0.00..1324032.93 rows=1 width=16)
-                           Group Key: inverse_1.cidr, inverse_1.ctid, inverse_1.gp_segment_id
-                           ->  Sort  (cost=0.00..1324032.93 rows=1 width=23)
-                                 Sort Key: inverse_1.cidr, inverse_1.ctid, inverse_1.gp_segment_id
-                                 ->  Nested Loop Left Join  (cost=0.00..1324032.93 rows=1 width=27)
-                                       Join Filter: ((inverse_1.cidr <<= vector_region.cidr) IS NOT FALSE)
-                                       ->  Seq Scan on inverse inverse_1  (cost=0.00..431.00 rows=1 width=18)
-                                       ->  Materialize  (cost=0.00..431.00 rows=1 width=9)
-                                             ->  Result  (cost=0.00..431.00 rows=1 width=9)
-                                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                                                         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                                                               ->  Seq Scan on inverse  (cost=0.00..431.00 rows=1 width=8)
-(18 rows)
+               Filter: (NOT CASE WHEN ((count((true))) > '0'::bigint) THEN CASE WHEN ((sum((CASE WHEN ((inverse_1.cidr <<= inverse.cidr) IS NULL) THEN 1 ELSE 0 END))) = (count((true)))) THEN NULL::boolean ELSE true END ELSE false END)
+               ->  GroupAggregate  (cost=0.00..1324032.93 rows=1 width=16)
+                     Group Key: inverse_1.cidr, inverse_1.ctid, inverse_1.gp_segment_id
+                     ->  Sort  (cost=0.00..1324032.93 rows=1 width=23)
+                           Sort Key: inverse_1.cidr, inverse_1.ctid, inverse_1.gp_segment_id
+                           ->  Nested Loop Left Join  (cost=0.00..1324032.93 rows=1 width=27)
+                                 Join Filter: ((inverse_1.cidr <<= inverse.cidr) IS NOT FALSE)
+                                 ->  Seq Scan on inverse inverse_1  (cost=0.00..431.00 rows=1 width=18)
+                                 ->  Materialize  (cost=0.00..431.00 rows=1 width=9)
+                                       ->  Result  (cost=0.00..431.00 rows=1 width=9)
+                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+                                                   ->  Seq Scan on inverse  (cost=0.00..431.00 rows=1 width=8)
+ Optimizer: GPORCA
+(16 rows)
 
 SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
  ?column? 
@@ -3519,27 +3451,35 @@ SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
 (0 rows)
 
 -- Check that USING with different types is properly planned by ORCA
+-- start_ignore
+drop table if exists tbl2;
+drop table if exists tbl1;
+-- end_ignore
 create table tbl1 (b varchar(15)) distributed by(b);
 create table tbl2 (b varchar(255)) distributed by(b);
 explain (costs off)
 select * from tbl1 join tbl2 using (b);
-                             QUERY PLAN                              
----------------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: ((tbl1.b)::text = (vector_region.b)::text)
-               ->  Seq Scan on tbl1
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on tbl2
-(9 rows)
+   ->  Hash Join
+         Hash Cond: ((tbl1.b)::text = (tbl2.b)::text)
+         ->  Seq Scan on tbl1
+         ->  Hash
+               ->  Seq Scan on tbl2
+ Optimizer: GPORCA
+(7 rows)
 
 drop table tbl1;
 drop table tbl2;
 -- We need to explicitly handle outer references inside JOINs
 -- as it is currently impossible for them to be passed across motions
 -- So, check if we do it correctly
+-- start_ignore
+drop table if exists tbl1;
+drop table if exists tbl2;
+drop table if exists outer_tbl;
+-- end_ignore
 create table tbl1 (a text) DISTRIBUTED BY (a);
 create table tbl2 (a text) DISTRIBUTED BY (a);
 create table outer_tbl (a text) DISTRIBUTED BY (a);
@@ -3548,38 +3488,33 @@ insert into tbl2 select i::text || i::text from generate_series(1, 10) i;
 insert into outer_tbl select i from generate_series(1, 10) i;
 explain (verbose, costs off)
 select outer_tbl.a from outer_tbl where outer_tbl.a = (select tbl1.a from tbl1 inner join tbl2 on (tbl2.a = tbl1.a||outer_tbl.a));
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Result
-   Output: vector_region.a
-   Filter: (vector_region.a = (SubPlan 1))
+   Output: outer_tbl.a
+   Filter: (outer_tbl.a = (SubPlan 1))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: vector_region.a
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.a
-               ->  Seq Scan on public.outer_tbl
-                     Output: outer_tbl.a
+         Output: outer_tbl.a
+         ->  Seq Scan on public.outer_tbl
+               Output: outer_tbl.a
    SubPlan 1
      ->  Nested Loop
-           Output: vector_region_1.a
-           Join Filter: (vector_region_2.a = (vector_region_1.a || vector_region.a))
+           Output: tbl1.a
+           Join Filter: (tbl2.a = (tbl1.a || outer_tbl.a))
            ->  Materialize
-                 Output: vector_region_1.a
+                 Output: tbl1.a
                  ->  Gather Motion 3:1  (slice3; segments: 3)
-                       Output: vector_region_1.a
-                       ->  Custom Scan (VectorRegion)
-                             Output: vector_region_1.a
-                             ->  Seq Scan on public.tbl1
-                                   Output: tbl1.a
+                       Output: tbl1.a
+                       ->  Seq Scan on public.tbl1
+                             Output: tbl1.a
            ->  Materialize
-                 Output: vector_region_2.a
+                 Output: tbl2.a
                  ->  Gather Motion 3:1  (slice2; segments: 3)
-                       Output: vector_region_2.a
-                       ->  Custom Scan (VectorRegion)
-                             Output: vector_region_2.a
-                             ->  Seq Scan on public.tbl2
-                                   Output: tbl2.a
-(31 rows)
+                       Output: tbl2.a
+                       ->  Seq Scan on public.tbl2
+                             Output: tbl2.a
+ Optimizer: GPORCA
+(24 rows)
 
 select outer_tbl.a from outer_tbl where outer_tbl.a = (select tbl1.a from tbl1 inner join tbl2 on (tbl2.a = tbl1.a||outer_tbl.a));
  a  

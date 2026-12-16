@@ -71,7 +71,6 @@ explain (costs off ) select * from foo_rls where leak_data(a);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on foo_rls
          Filter: ((((a * 10) = b) AND (c > 300)) AND leak_data(a))
- Optimizer: GPORCA
 (4 rows)
 
 select * from foo_rls where leak_data(a);
@@ -98,14 +97,13 @@ explain (costs off )select * from foo_rls where leak_data(c);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on foo_rls
          Filter: (((LEAST(a, b) >= 2) OR ((a * 10) >= 30)) AND leak_data(c))
- Optimizer: GPORCA
 (4 rows)
 
 select * from foo_rls where leak_data(c);
 NOTICE:  Value of column is: 200
+NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: 300
 NOTICE:  Value of column is: 400
-NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: <NULL>
 NOTICE:  Value of column is: <NULL>
@@ -136,7 +134,6 @@ explain (costs off ) select * from foo_rls where leak_data(a);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on foo_rls
          Filter: (false AND leak_data(a))
- Optimizer: GPORCA
 (4 rows)
 
 reset session authorization ;
@@ -150,7 +147,6 @@ explain (costs off ) select * from foo_rls where leak_data(a);
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on foo_rls
          Filter: ((a > 3) AND (b > 35) AND ((c % 100) = 0) AND leak_data(a))
- Optimizer: GPORCA
 (4 rows)
 
 select * from foo_rls where leak_data(a);
@@ -178,53 +174,46 @@ t1.a=bar_rls.p and bar_rls.q is null and leak_data(c);
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (foo_rls.a = vector_region.p)
+         Hash Cond: (foo_rls.a = bar_rls.p)
          ->  Seq Scan on foo_rls
                Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND leak_data(c))
          ->  Hash
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on bar_rls
-                           Filter: (q IS NULL)
- Optimizer: GPORCA
-(10 rows)
+               ->  Seq Scan on bar_rls
+                     Filter: (q IS NULL)
+(9 rows)
 
 -- The RTE of the relation containing security quals is present inside a
 -- SUBLINK node
 explain (costs off ) select * from bar_rls where bar_rls.p in (select a
 from foo_rls where abs(a) >= 10 and leak_data(c)) and bar_rls.q is not null;
-                                                      QUERY PLAN                                                       
------------------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Semi Join
-               Hash Cond: (bar_rls.p = foo_rls.a)
-               ->  Seq Scan on bar_rls
-                     Filter: (NOT (q IS NULL))
-               ->  Hash
-                     ->  Seq Scan on foo_rls
-                           Filter: ((("" IS DISTINCT FROM c) OR (("" + 1) = 4)) AND ((abs(a) >= 10) AND leak_data(c)))
- Optimizer: GPORCA
-(10 rows)
+   ->  Hash Semi Join
+         Hash Cond: (bar_rls.p = foo_rls.a)
+         ->  Seq Scan on bar_rls
+               Filter: (NOT (q IS NULL))
+         ->  Hash
+               ->  Seq Scan on foo_rls
+                     Filter: ((("" IS DISTINCT FROM c) OR (("" + 1) = 4)) AND ((abs(a) >= 10) AND leak_data(c)))
+(9 rows)
 
 -- The RTE of the relation containing security quals is present inside a CTE
 explain (costs off ) with cte as (select * from foo_rls where
 a > LEAST(a,b)) select * from cte left join bar_rls on
 cte.a=bar_rls.p and q = 10 and leak_data(cte.a);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Left Join
-               Hash Cond: (foo_rls.a = vector_region.p)
-               Join Filter: leak_data(foo_rls.a)
-               ->  Seq Scan on foo_rls
-                     Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND (a > LEAST(a, b)))
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on bar_rls
-                                 Filter: (q = 10)
- Optimizer: GPORCA
-(12 rows)
+   ->  Hash Left Join
+         Hash Cond: (foo_rls.a = bar_rls.p)
+         Join Filter: leak_data(foo_rls.a)
+         ->  Seq Scan on foo_rls
+               Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND (a > LEAST(a, b)))
+         ->  Hash
+               ->  Seq Scan on bar_rls
+                     Filter: (q = 10)
+(10 rows)
 
 reset session authorization;
 drop policy p1 on foo_rls;
@@ -245,7 +234,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
            ->  Broadcast Motion 3:3  (slice2; segments: 3)
                  ->  Custom Scan (VectorRegion)
                        ->  Seq Scan on bar_rls
- Optimizer: Postgres-based planner
 (8 rows)
 
 reset session authorization;
@@ -263,20 +251,17 @@ explain (costs off) select * from foo_rls where a is null and b = 10;
    ->  Index Scan using btindex on foo_rls
          Index Cond: (a IS NULL)
          Filter: (b = 10)
- Optimizer: GPORCA
 (5 rows)
 
 -- Index Scan is not generated by ORCA when RLS enabled by ORCA
 set session authorization new_user;
 explain (costs off) select * from foo_rls where a is null;
-                    QUERY PLAN                    
---------------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on foo_rls
-               Filter: ((b = 10) AND (a IS NULL))
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on foo_rls
+         Filter: ((b = 10) AND (a IS NULL))
+(4 rows)
 
 reset session authorization;
 -- Index Only Scan is generated by ORCA when the owner of the table runs the query
@@ -287,20 +272,17 @@ explain (costs off) select a from foo_rls where a is null;
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Index Only Scan using btindex on foo_rls
          Index Cond: (a IS NULL)
- Optimizer: GPORCA
 (4 rows)
 
 -- Index Only Scan is not generated by ORCA when RLS enabled
 set session authorization new_user;
 explain (costs off) select a from foo_rls where a is null;
-                    QUERY PLAN                     
----------------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on foo_rls
-               Filter: (("" = 10) AND (a IS NULL))
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on foo_rls
+         Filter: (("" = 10) AND (a IS NULL))
+(4 rows)
 
 reset session authorization;
 set optimizer_enable_indexscan to on;
@@ -337,7 +319,6 @@ explain (costs off ) select * from foo_part_rls where leak_data(a);
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 6 (out of 6)
          Filter: ((((a * 10) = b) AND (c > 300)) AND leak_data(a))
- Optimizer: GPORCA
 (5 rows)
 
 select * from foo_part_rls where leak_data(a);
@@ -345,8 +326,8 @@ NOTICE:  Value of column is: 4
 NOTICE:  Value of column is: 5
  a | b  |  c  
 ---+----+-----
- 4 | 40 | 400
  5 | 50 | 500
+ 4 | 40 | 400
 (2 rows)
 
 reset session authorization;
@@ -365,13 +346,12 @@ explain (costs off )select * from foo_part_rls where leak_data(c);
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 6 (out of 6)
          Filter: (((LEAST(a, b) >= 2) OR ((a * 10) >= 30)) AND leak_data(c))
- Optimizer: GPORCA
 (5 rows)
 
 select * from foo_part_rls where leak_data(c);
+NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: 200
 NOTICE:  Value of column is: 300
-NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: 400
 NOTICE:  Value of column is: 500
 NOTICE:  Value of column is: <NULL>
@@ -404,7 +384,6 @@ explain (costs off ) select * from foo_part_rls where leak_data(a);
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 6 (out of 6)
          Filter: (false AND leak_data(a))
- Optimizer: GPORCA
 (5 rows)
 
 reset session authorization ;
@@ -419,16 +398,15 @@ explain (costs off ) select * from foo_part_rls where leak_data(a);
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 6 (out of 6)
          Filter: ((a > 3) AND (b > 35) AND ((c % 100) = 0) AND leak_data(a))
- Optimizer: GPORCA
 (5 rows)
 
 select * from foo_part_rls where leak_data(a);
-NOTICE:  Value of column is: 5
 NOTICE:  Value of column is: 4
+NOTICE:  Value of column is: 5
  a | b  |  c  
 ---+----+-----
- 5 | 50 | 500
  4 | 40 | 400
+ 5 | 50 | 500
 (2 rows)
 
 reset session authorization;
@@ -455,7 +433,6 @@ where t1.a=bar_part_rls.p and bar_part_rls.q is not null and leak_data(c);
                ->  Dynamic Seq Scan on bar_part_rls
                      Number of partitions to scan: 5 (out of 5)
                      Filter: (NOT (q IS NULL))
- Optimizer: GPORCA
 (11 rows)
 
 -- The RTE of the relation containing security quals is present inside a
@@ -475,7 +452,6 @@ bar_part_rls.q is not null;
                ->  Dynamic Seq Scan on foo_part_rls
                      Number of partitions to scan: 6 (out of 6)
                      Filter: (((b IS DISTINCT FROM c) OR ((b + 1) = 4)) AND ((abs(a) >= 10) AND leak_data(c)))
- Optimizer: GPORCA
 (11 rows)
 
 -- The RTE of the relation containing security quals is present inside a CTE
@@ -495,7 +471,6 @@ cte.a=bar_part_rls.p and q = 10 and leak_data(cte.a);
                ->  Dynamic Seq Scan on bar_part_rls
                      Number of partitions to scan: 1 (out of 5)
                      Filter: (q = 10)
- Optimizer: GPORCA
 (12 rows)
 
 reset session authorization;
@@ -534,7 +509,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                    ->  Seq Scan on bar_part_rls_1_prt_3 bar_part_rls_1_prt_3_1
                                    ->  Seq Scan on bar_part_rls_1_prt_4 bar_part_rls_1_prt_4_1
                                    ->  Seq Scan on bar_part_rls_1_prt_5 bar_part_rls_1_prt_5_1
- Optimizer: Postgres-based planner
 (25 rows)
 
 reset session authorization;
@@ -553,7 +527,6 @@ explain (costs off) select * from foo_part_rls where a is null;
    ->  Dynamic Index Scan on btindex on foo_part_rls
          Index Cond: (a IS NULL)
          Number of partitions to scan: 6 (out of 6)
- Optimizer: GPORCA
 (5 rows)
 
 -- Dynamic Index Scan is not generated by ORCA when RLS is enabled
@@ -565,7 +538,6 @@ explain (costs off) select * from foo_part_rls where a is null;
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 6 (out of 6)
          Filter: ((b = 10) AND (a IS NULL))
- Optimizer: GPORCA
 (5 rows)
 
 reset session authorization;
@@ -591,7 +563,6 @@ explain (costs off) select * from rootpart;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on rootpart
          Number of partitions to scan: 2 (out of 2)
- Optimizer: GPORCA
 (4 rows)
 
 -- Issue #16961
@@ -601,11 +572,9 @@ explain (costs off) select * from rootpart_1_prt_2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on rootpart_1_prt_2
-               Filter: (a >= 7)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on rootpart_1_prt_2
+         Filter: (a >= 7)
+(4 rows)
 
 reset session authorization;
 drop policy p1 on rootpart_1_prt_2;
@@ -632,11 +601,9 @@ explain (costs off) select * from rootpart_1_prt_2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on rootpart_1_prt_2
-               Filter: (a >= 7)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on rootpart_1_prt_2
+         Filter: (a >= 7)
+(4 rows)
 
 reset session authorization;
 drop policy p1 on rootpart_1_prt_2;
@@ -670,7 +637,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Append
                ->  Seq Scan on roottableaf1
                ->  Seq Scan on roottableaf2
- Optimizer: Postgres-based planner
 (6 rows)
 
 explain (costs off) select * from roottabmid1;
@@ -679,27 +645,22 @@ explain (costs off) select * from roottabmid1;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on roottabmid1
          Number of partitions to scan: 2 (out of 2)
- Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select * from roottableaf1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on roottableaf1
- Optimizer: GPORCA
-(4 rows)
+   ->  Seq Scan on roottableaf1
+(3 rows)
 
 explain (costs off) select * from roottableaf2;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on roottableaf2
-               Filter: (a >= 7)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on roottableaf2
+         Filter: (a >= 7)
+(4 rows)
 
 reset session authorization;
 drop policy p1 on roottableaf2;
@@ -709,9 +670,7 @@ drop table roottab;
 --------------------------------------------------------------------------------
 create table parent (a int, b int) distributed by (a);
 create table child1 (c int) inherits (parent);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table child2 (d int) inherits (parent);
-NOTICE:  table has parent, setting distribution columns to match parent table
 -- SELECT permission on parent
 grant select on parent to new_user;
 alter table parent enable row level security;
@@ -733,7 +692,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      Filter: (a >= 7)
                ->  Seq Scan on child2
                      Filter: (a >= 7)
- Optimizer: Postgres-based planner
 (10 rows)
 
 -- Below queries will error out as no SELECT permission for user on child
@@ -750,10 +708,8 @@ explain (costs off) select * from child1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on child1
- Optimizer: GPORCA
-(4 rows)
+   ->  Seq Scan on child1
+(3 rows)
 
 reset session authorization;
 drop policy p1 on parent;
@@ -779,7 +735,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -----------------------------------
  Insert on foo_rls
    ->  Result
- Optimizer: Postgres-based planner
 (3 rows)
 
 reset session authorization;
@@ -804,7 +759,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -----------------------------------
  Insert on foo_part_rls
    ->  Result
- Optimizer: Postgres-based planner
 (3 rows)
 
 reset session authorization;
@@ -831,7 +785,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Split
                ->  Seq Scan on foo_rls
                      Filter: ((c >= 3) AND (c = 4))
- Optimizer: Postgres-based planner
 (6 rows)
 
 reset session authorization;
@@ -880,7 +833,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  Split
                ->  Seq Scan on foo_part_rls_1_prt_5
                      Filter: ((c >= 500) AND (c = 800))
- Optimizer: Postgres-based planner
 (27 rows)
 
 reset session authorization;
@@ -902,7 +854,6 @@ explain (costs off) delete from foo_rls where foo_rls.b=30;
  Delete on foo_rls
    ->  Seq Scan on foo_rls
          Filter: ((c >= 300) AND (b = 30))
- Optimizer: GPORCA
 (4 rows)
 
 reset session authorization;
@@ -926,7 +877,6 @@ explain (costs off) delete from foo_part_rls where foo_part_rls.b=30;
    ->  Dynamic Seq Scan on foo_part_rls
          Number of partitions to scan: 1 (out of 5)
          Filter: ((c >= 300) AND (b = 30))
- Optimizer: GPORCA
 (5 rows)
 
 reset session authorization;

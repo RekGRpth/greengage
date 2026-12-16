@@ -22,44 +22,38 @@ ANALYZE pagg_tab;
 -- When GROUP BY clause matches; full aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT c, sum(a), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY c HAVING avg(d) < 15 ORDER BY 1, 2, 3;
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3
+   Merge Key: pagg_tab_p1.c, (sum(pagg_tab_p1.a)), (avg(pagg_tab_p1.b))
    ->  Sort
-         Sort Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3
+         Sort Key: pagg_tab_p1.c, (sum(pagg_tab_p1.a)), (avg(pagg_tab_p1.b))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  Finalize HashAggregate
-                           Group Key: vector_region.c1
-                           Filter: (avg(vector_region.d) < '15'::numeric)
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_p1.c
-                                             ->  Seq Scan on pagg_tab_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  Finalize HashAggregate
-                           Group Key: vector_region_2.c1
-                           Filter: (avg(vector_region_2.d) < '15'::numeric)
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_2.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_p2.c
-                                             ->  Seq Scan on pagg_tab_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  Finalize HashAggregate
-                           Group Key: vector_region_4.c1
-                           Filter: (avg(vector_region_4.d) < '15'::numeric)
-                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                 Hash Key: vector_region_4.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_p3.c
-                                             ->  Seq Scan on pagg_tab_p3
-(36 rows)
+               ->  Finalize HashAggregate
+                     Group Key: pagg_tab_p1.c
+                     Filter: (avg(pagg_tab_p1.d) < '15'::numeric)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: pagg_tab_p1.c
+                           ->  Partial HashAggregate
+                                 Group Key: pagg_tab_p1.c
+                                 ->  Seq Scan on pagg_tab_p1
+               ->  Finalize HashAggregate
+                     Group Key: pagg_tab_p2.c
+                     Filter: (avg(pagg_tab_p2.d) < '15'::numeric)
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: pagg_tab_p2.c
+                           ->  Partial HashAggregate
+                                 Group Key: pagg_tab_p2.c
+                                 ->  Seq Scan on pagg_tab_p2
+               ->  Finalize HashAggregate
+                     Group Key: pagg_tab_p3.c
+                     Filter: (avg(pagg_tab_p3.d) < '15'::numeric)
+                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                           Hash Key: pagg_tab_p3.c
+                           ->  Partial HashAggregate
+                                 Group Key: pagg_tab_p3.c
+                                 ->  Seq Scan on pagg_tab_p3
+(30 rows)
 
 SELECT c, sum(a), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY c HAVING avg(d) < 15 ORDER BY 1, 2, 3;
   c   | sum  |         avg         | count | min | max 
@@ -75,29 +69,26 @@ SELECT c, sum(a), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY c HAVI
 -- When GROUP BY clause does not match; partial aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY a HAVING avg(d) < 15 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (avg(vector_region.b_1))
+   Merge Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b)), (avg(pagg_tab_p1.b))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (avg(vector_region.b_1))
+         Sort Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b)), (avg(pagg_tab_p1.b))
          ->  Finalize HashAggregate
-               Group Key: vector_region.c1
-               Filter: (avg(vector_region.d) < '15'::numeric)
+               Group Key: pagg_tab_p1.a
+               Filter: (avg(pagg_tab_p1.d) < '15'::numeric)
                ->  Append
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_p1.a
-                                 ->  Seq Scan on pagg_tab_p1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_p2.a
-                                 ->  Seq Scan on pagg_tab_p2
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_p3.a
-                                 ->  Seq Scan on pagg_tab_p3
-(21 rows)
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_p1.a
+                           ->  Seq Scan on pagg_tab_p1
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_p2.a
+                           ->  Seq Scan on pagg_tab_p2
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_p3.a
+                           ->  Seq Scan on pagg_tab_p3
+(18 rows)
 
 SELECT a, sum(b), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY a HAVING avg(d) < 15 ORDER BY 1, 2, 3;
  a  | sum  |         avg         | count | min | max 
@@ -117,65 +108,56 @@ SELECT a, sum(b), avg(b), count(*), min(a), max(b) FROM pagg_tab GROUP BY a HAVI
 -- Check with multiple columns in GROUP BY
 EXPLAIN (COSTS OFF)
 SELECT a, c, count(*) FROM pagg_tab GROUP BY a, c;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p1.a, pagg_tab_p1.c
-                     ->  Seq Scan on pagg_tab_p1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p2.a, pagg_tab_p2.c
-                     ->  Seq Scan on pagg_tab_p2
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p3.a, pagg_tab_p3.c
-                     ->  Seq Scan on pagg_tab_p3
-(15 rows)
+         ->  HashAggregate
+               Group Key: pagg_tab_p1.a, pagg_tab_p1.c
+               ->  Seq Scan on pagg_tab_p1
+         ->  HashAggregate
+               Group Key: pagg_tab_p2.a, pagg_tab_p2.c
+               ->  Seq Scan on pagg_tab_p2
+         ->  HashAggregate
+               Group Key: pagg_tab_p3.a, pagg_tab_p3.c
+               ->  Seq Scan on pagg_tab_p3
+(12 rows)
 
 -- Check with multiple columns in GROUP BY, order in GROUP BY is reversed
 EXPLAIN (COSTS OFF)
 SELECT a, c, count(*) FROM pagg_tab GROUP BY c, a;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p1.c, pagg_tab_p1.a
-                     ->  Seq Scan on pagg_tab_p1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p2.c, pagg_tab_p2.a
-                     ->  Seq Scan on pagg_tab_p2
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p3.c, pagg_tab_p3.a
-                     ->  Seq Scan on pagg_tab_p3
-(15 rows)
+         ->  HashAggregate
+               Group Key: pagg_tab_p1.c, pagg_tab_p1.a
+               ->  Seq Scan on pagg_tab_p1
+         ->  HashAggregate
+               Group Key: pagg_tab_p2.c, pagg_tab_p2.a
+               ->  Seq Scan on pagg_tab_p2
+         ->  HashAggregate
+               Group Key: pagg_tab_p3.c, pagg_tab_p3.a
+               ->  Seq Scan on pagg_tab_p3
+(12 rows)
 
 -- Check with multiple columns in GROUP BY, order in target-list is reversed
 EXPLAIN (COSTS OFF)
 SELECT c, a, count(*) FROM pagg_tab GROUP BY a, c;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Append
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p1.a, pagg_tab_p1.c
-                     ->  Seq Scan on pagg_tab_p1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p2.a, pagg_tab_p2.c
-                     ->  Seq Scan on pagg_tab_p2
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: pagg_tab_p3.a, pagg_tab_p3.c
-                     ->  Seq Scan on pagg_tab_p3
-(15 rows)
+         ->  HashAggregate
+               Group Key: pagg_tab_p1.a, pagg_tab_p1.c
+               ->  Seq Scan on pagg_tab_p1
+         ->  HashAggregate
+               Group Key: pagg_tab_p2.a, pagg_tab_p2.c
+               ->  Seq Scan on pagg_tab_p2
+         ->  HashAggregate
+               Group Key: pagg_tab_p3.a, pagg_tab_p3.c
+               ->  Seq Scan on pagg_tab_p3
+(12 rows)
 
 -- Test when input relation for grouping is dummy
 EXPLAIN (COSTS OFF)
@@ -213,45 +195,42 @@ SET enable_hashagg TO false;
 -- When GROUP BY clause matches full aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT c, sum(a), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 ORDER BY 1, 2, 3;
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Sort
-   Sort Key: vector_region.c1, (sum(vector_region.in2)), (avg(vector_region.in3))
+   Sort Key: pagg_tab_p1.c, (sum(pagg_tab_p1.a)), (avg(pagg_tab_p1.b))
    ->  Append
          ->  Finalize GroupAggregate
-               Group Key: vector_region.c1
-               Filter: (avg(vector_region.in4) < '15'::numeric)
+               Group Key: pagg_tab_p1.c
+               Filter: (avg(pagg_tab_p1.d) < '15'::numeric)
                ->  Gather Motion 3:1  (slice1; segments: 3)
-                     Merge Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p1.c
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p1.c
-                                       ->  Seq Scan on pagg_tab_p1
+                     Merge Key: pagg_tab_p1.c
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p1.c
+                           ->  Sort
+                                 Sort Key: pagg_tab_p1.c
+                                 ->  Seq Scan on pagg_tab_p1
          ->  Finalize GroupAggregate
-               Group Key: vector_region_1.c1
-               Filter: (avg(vector_region_1.in4) < '15'::numeric)
+               Group Key: pagg_tab_p2.c
+               Filter: (avg(pagg_tab_p2.d) < '15'::numeric)
                ->  Gather Motion 3:1  (slice2; segments: 3)
-                     Merge Key: vector_region_1.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p2.c
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p2.c
-                                       ->  Seq Scan on pagg_tab_p2
+                     Merge Key: pagg_tab_p2.c
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p2.c
+                           ->  Sort
+                                 Sort Key: pagg_tab_p2.c
+                                 ->  Seq Scan on pagg_tab_p2
          ->  Finalize GroupAggregate
-               Group Key: vector_region_2.c1
-               Filter: (avg(vector_region_2.in4) < '15'::numeric)
+               Group Key: pagg_tab_p3.c
+               Filter: (avg(pagg_tab_p3.d) < '15'::numeric)
                ->  Gather Motion 3:1  (slice3; segments: 3)
-                     Merge Key: vector_region_2.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p3.c
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p3.c
-                                       ->  Seq Scan on pagg_tab_p3
-(37 rows)
+                     Merge Key: pagg_tab_p3.c
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p3.c
+                           ->  Sort
+                                 Sort Key: pagg_tab_p3.c
+                                 ->  Seq Scan on pagg_tab_p3
+(34 rows)
 
 SELECT c, sum(a), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 ORDER BY 1, 2, 3;
   c   | sum  |         avg         | count 
@@ -267,36 +246,33 @@ SELECT c, sum(a), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 O
 -- When GROUP BY clause does not match; partial aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 ORDER BY 1, 2, 3;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.in2)), (avg(vector_region.in2_1))
+   Merge Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b)), (avg(pagg_tab_p1.b))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.in2)), (avg(vector_region.in2_1))
+         Sort Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b)), (avg(pagg_tab_p1.b))
          ->  Finalize GroupAggregate
-               Group Key: vector_region.c1
-               Filter: (avg(vector_region.in3) < '15'::numeric)
+               Group Key: pagg_tab_p1.a
+               Filter: (avg(pagg_tab_p1.d) < '15'::numeric)
                ->  Merge Append
-                     Sort Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p1.a
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p1.a
-                                       ->  Seq Scan on pagg_tab_p1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p2.a
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p2.a
-                                       ->  Seq Scan on pagg_tab_p2
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial GroupAggregate
-                                 Group Key: pagg_tab_p3.a
-                                 ->  Sort
-                                       Sort Key: pagg_tab_p3.a
-                                       ->  Seq Scan on pagg_tab_p3
-(28 rows)
+                     Sort Key: pagg_tab_p1.a
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p1.a
+                           ->  Sort
+                                 Sort Key: pagg_tab_p1.a
+                                 ->  Seq Scan on pagg_tab_p1
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p2.a
+                           ->  Sort
+                                 Sort Key: pagg_tab_p2.a
+                                 ->  Seq Scan on pagg_tab_p2
+                     ->  Partial GroupAggregate
+                           Group Key: pagg_tab_p3.a
+                           ->  Sort
+                                 Sort Key: pagg_tab_p3.a
+                                 ->  Seq Scan on pagg_tab_p3
+(25 rows)
 
 SELECT a, sum(b), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 ORDER BY 1, 2, 3;
  a  | sum  |         avg         | count 
@@ -316,41 +292,38 @@ SELECT a, sum(b), avg(b), count(*) FROM pagg_tab GROUP BY 1 HAVING avg(d) < 15 O
 -- Test partitionwise grouping without any aggregates
 EXPLAIN (COSTS OFF)
 SELECT c FROM pagg_tab GROUP BY c ORDER BY 1;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Merge Append
-   Sort Key: vector_region.c1
+   Sort Key: pagg_tab_p1.c
    ->  GroupAggregate
-         Group Key: vector_region.c1
+         Group Key: pagg_tab_p1.c
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: vector_region.c1
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: pagg_tab_p1.c
-                           ->  Sort
-                                 Sort Key: pagg_tab_p1.c
-                                 ->  Seq Scan on pagg_tab_p1
+               Merge Key: pagg_tab_p1.c
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p1.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p1.c
+                           ->  Seq Scan on pagg_tab_p1
    ->  GroupAggregate
-         Group Key: vector_region_1.c1
+         Group Key: pagg_tab_p2.c
          ->  Gather Motion 3:1  (slice2; segments: 3)
-               Merge Key: vector_region_1.c1
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: pagg_tab_p2.c
-                           ->  Sort
-                                 Sort Key: pagg_tab_p2.c
-                                 ->  Seq Scan on pagg_tab_p2
+               Merge Key: pagg_tab_p2.c
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p2.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p2.c
+                           ->  Seq Scan on pagg_tab_p2
    ->  GroupAggregate
-         Group Key: vector_region_2.c1
+         Group Key: pagg_tab_p3.c
          ->  Gather Motion 3:1  (slice3; segments: 3)
-               Merge Key: vector_region_2.c1
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: pagg_tab_p3.c
-                           ->  Sort
-                                 Sort Key: pagg_tab_p3.c
-                                 ->  Seq Scan on pagg_tab_p3
-(33 rows)
+               Merge Key: pagg_tab_p3.c
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p3.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p3.c
+                           ->  Seq Scan on pagg_tab_p3
+(30 rows)
 
 SELECT c FROM pagg_tab GROUP BY c ORDER BY 1;
   c   
@@ -371,36 +344,33 @@ SELECT c FROM pagg_tab GROUP BY c ORDER BY 1;
 
 EXPLAIN (COSTS OFF)
 SELECT a FROM pagg_tab WHERE a < 3 GROUP BY a ORDER BY 1;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1
+   Merge Key: pagg_tab_p1.a
    ->  Finalize GroupAggregate
-         Group Key: vector_region.c1
+         Group Key: pagg_tab_p1.a
          ->  Merge Append
-               Sort Key: vector_region.c1
-               ->  Custom Scan (VectorRegion)
-                     ->  Partial GroupAggregate
-                           Group Key: pagg_tab_p1.a
-                           ->  Sort
-                                 Sort Key: pagg_tab_p1.a
-                                 ->  Seq Scan on pagg_tab_p1
-                                       Filter: (a < 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Partial GroupAggregate
-                           Group Key: pagg_tab_p2.a
-                           ->  Sort
-                                 Sort Key: pagg_tab_p2.a
-                                 ->  Seq Scan on pagg_tab_p2
-                                       Filter: (a < 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Partial GroupAggregate
-                           Group Key: pagg_tab_p3.a
-                           ->  Sort
-                                 Sort Key: pagg_tab_p3.a
-                                 ->  Seq Scan on pagg_tab_p3
-                                       Filter: (a < 3)
-(28 rows)
+               Sort Key: pagg_tab_p1.a
+               ->  Partial GroupAggregate
+                     Group Key: pagg_tab_p1.a
+                     ->  Sort
+                           Sort Key: pagg_tab_p1.a
+                           ->  Seq Scan on pagg_tab_p1
+                                 Filter: (a < 3)
+               ->  Partial GroupAggregate
+                     Group Key: pagg_tab_p2.a
+                     ->  Sort
+                           Sort Key: pagg_tab_p2.a
+                           ->  Seq Scan on pagg_tab_p2
+                                 Filter: (a < 3)
+               ->  Partial GroupAggregate
+                     Group Key: pagg_tab_p3.a
+                     ->  Sort
+                           Sort Key: pagg_tab_p3.a
+                           ->  Seq Scan on pagg_tab_p3
+                                 Filter: (a < 3)
+(25 rows)
 
 SELECT a FROM pagg_tab WHERE a < 3 GROUP BY a ORDER BY 1;
  a 
@@ -414,27 +384,24 @@ RESET enable_hashagg;
 -- ROLLUP, partitionwise aggregation does not apply
 EXPLAIN (COSTS OFF)
 SELECT c, sum(a) FROM pagg_tab GROUP BY rollup(c) ORDER BY 1, 2;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1, vector_region_2.c2
+   Merge Key: pagg_tab_p1.c, (sum(pagg_tab_p1.a))
    ->  Sort
-         Sort Key: vector_region_2.c1, vector_region_2.c2
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_1.c1, vector_region_1.c2_1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c1, vector_region_1.c2_1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Partial MixedAggregate
-                                       Hash Key: vector_region.c1
-                                       Group Key: ()
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Append
-                                                   ->  Seq Scan on pagg_tab_p1
-                                                   ->  Seq Scan on pagg_tab_p2
-                                                   ->  Seq Scan on pagg_tab_p3
-(19 rows)
+         Sort Key: pagg_tab_p1.c, (sum(pagg_tab_p1.a))
+         ->  Finalize HashAggregate
+               Group Key: pagg_tab_p1.c, (GROUPINGSET_ID())
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: pagg_tab_p1.c, (GROUPINGSET_ID())
+                     ->  Partial MixedAggregate
+                           Hash Key: pagg_tab_p1.c
+                           Group Key: ()
+                           ->  Append
+                                 ->  Seq Scan on pagg_tab_p1
+                                 ->  Seq Scan on pagg_tab_p2
+                                 ->  Seq Scan on pagg_tab_p3
+(16 rows)
 
 -- ORDERED SET within the aggregate.
 -- Full aggregation; since all the rows that belong to the same group come
@@ -442,64 +409,56 @@ SELECT c, sum(a) FROM pagg_tab GROUP BY rollup(c) ORDER BY 1, 2;
 -- make any difference.
 EXPLAIN (COSTS OFF)
 SELECT c, sum(b order by a) FROM pagg_tab GROUP BY c ORDER BY 1, 2;
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1, (sum(vector_region_1.in2 ORDER BY vector_region_1.in3))
+   Merge Key: pagg_tab_p1.c, (sum(pagg_tab_p1.b ORDER BY pagg_tab_p1.a))
    ->  Sort
-         Sort Key: vector_region_1.c1, (sum(vector_region_1.in2 ORDER BY vector_region_1.in3))
+         Sort Key: pagg_tab_p1.c, (sum(pagg_tab_p1.b ORDER BY pagg_tab_p1.a))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region.c1
-                           ->  Sort
-                                 Sort Key: vector_region.c1
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region_2.c1
-                           ->  Sort
-                                 Sort Key: vector_region_2.c1
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: vector_region_2.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region_4.c1
-                           ->  Sort
-                                 Sort Key: vector_region_4.c1
-                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                       Hash Key: vector_region_4.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab_p3
-(33 rows)
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p1.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p1.c
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: pagg_tab_p1.c
+                                 ->  Seq Scan on pagg_tab_p1
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p2.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p2.c
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Hash Key: pagg_tab_p2.c
+                                 ->  Seq Scan on pagg_tab_p2
+               ->  GroupAggregate
+                     Group Key: pagg_tab_p3.c
+                     ->  Sort
+                           Sort Key: pagg_tab_p3.c
+                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                 Hash Key: pagg_tab_p3.c
+                                 ->  Seq Scan on pagg_tab_p3
+(27 rows)
 
 -- Since GROUP BY clause does not match with PARTITION KEY; we need to do
 -- partial aggregation. However, ORDERED SET are not partial safe and thus
 -- partitionwise aggregation plan is not generated.
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b order by a) FROM pagg_tab GROUP BY a ORDER BY 1, 2;
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.a, (sum(vector_region_1.in2 ORDER BY vector_region_1.in1))
+   Merge Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b ORDER BY pagg_tab_p1.a))
    ->  Sort
-         Sort Key: vector_region_1.a, (sum(vector_region_1.in2 ORDER BY vector_region_1.in1))
-         ->  Custom Scan (VectorRegion)
-               ->  GroupAggregate
-                     Group Key: vector_region.c1
-                     ->  Sort
-                           Sort Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       ->  Seq Scan on pagg_tab_p1
-                                       ->  Seq Scan on pagg_tab_p2
-                                       ->  Seq Scan on pagg_tab_p3
-(15 rows)
+         Sort Key: pagg_tab_p1.a, (sum(pagg_tab_p1.b ORDER BY pagg_tab_p1.a))
+         ->  GroupAggregate
+               Group Key: pagg_tab_p1.a
+               ->  Sort
+                     Sort Key: pagg_tab_p1.a
+                     ->  Append
+                           ->  Seq Scan on pagg_tab_p1
+                           ->  Seq Scan on pagg_tab_p2
+                           ->  Seq Scan on pagg_tab_p3
+(13 rows)
 
 -- JOIN query
 CREATE TABLE pagg_tab1(x int, y int) PARTITION BY RANGE(x);
@@ -517,48 +476,41 @@ ANALYZE pagg_tab2;
 -- When GROUP BY clause matches; full aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT t1.x, sum(t1.y), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.x ORDER BY 1, 2, 3;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1, (sum(vector_region_2.in2)), (count(*))
+   Merge Key: t1.x, (sum(t1.y)), (count(*))
    ->  Sort
-         Sort Key: vector_region_2.c1, (sum(vector_region_2.in2)), (count(*))
+         Sort Key: t1.x, (sum(t1.y)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_1.c1
-                           ->  Hash Join
-                                 Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab2_p1 t2
-                                 ->  Hash
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p1 t1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: t1_1.x
-                           ->  Hash Join
-                                 Hash Cond: (t1_1.x = vector_region_3.c1)
-                                 ->  Seq Scan on pagg_tab1_p2 t1_1
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: vector_region_3.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p2 t2_1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: t1_2.x
-                           ->  Hash Join
-                                 Hash Cond: (t1_2.x = vector_region_5.c1)
-                                 ->  Seq Scan on pagg_tab1_p3 t1_2
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                             Hash Key: vector_region_5.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p3 t2_2
-(40 rows)
+               ->  HashAggregate
+                     Group Key: t1.x
+                     ->  Hash Join
+                           Hash Cond: (t2.y = t1.x)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: t2.y
+                                 ->  Seq Scan on pagg_tab2_p1 t2
+                           ->  Hash
+                                 ->  Seq Scan on pagg_tab1_p1 t1
+               ->  HashAggregate
+                     Group Key: t1_1.x
+                     ->  Hash Join
+                           Hash Cond: (t1_1.x = t2_1.y)
+                           ->  Seq Scan on pagg_tab1_p2 t1_1
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: t2_1.y
+                                       ->  Seq Scan on pagg_tab2_p2 t2_1
+               ->  HashAggregate
+                     Group Key: t1_2.x
+                     ->  Hash Join
+                           Hash Cond: (t1_2.x = t2_2.y)
+                           ->  Seq Scan on pagg_tab1_p3 t1_2
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                       Hash Key: t2_2.y
+                                       ->  Seq Scan on pagg_tab2_p3 t2_2
+(33 rows)
 
 SELECT t1.x, sum(t1.y), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.x ORDER BY 1, 2, 3;
  x  | sum  | count 
@@ -573,33 +525,28 @@ SELECT t1.x, sum(t1.y), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2
 -- Check with whole-row reference; partitionwise aggregation does not apply
 EXPLAIN (COSTS OFF)
 SELECT t1.x, sum(t1.y), count(t1) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.x ORDER BY 1, 2, 3;
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_4.x, (sum(vector_region_4.in2)), (count(vector_region_4.in3))
+   Merge Key: t1.x, (sum(t1.y)), (count(((t1.*)::pagg_tab1)))
    ->  Sort
-         Sort Key: vector_region_4.x, (sum(vector_region_4.in2)), (count(vector_region_4.in3))
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region_1.c1
-                     ->  Hash Join
-                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Append
-                                             ->  Seq Scan on pagg_tab2_p1 t2
-                                             ->  Seq Scan on pagg_tab2_p2 t2_1
-                                             ->  Seq Scan on pagg_tab2_p3 t2_2
-                           ->  Hash
-                                 ->  Append
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p1 t1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p2 t1_1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p3 t1_2
-(25 rows)
+         Sort Key: t1.x, (sum(t1.y)), (count(((t1.*)::pagg_tab1)))
+         ->  HashAggregate
+               Group Key: t1.x
+               ->  Hash Join
+                     Hash Cond: (t2.y = t1.x)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: t2.y
+                           ->  Append
+                                 ->  Seq Scan on pagg_tab2_p1 t2
+                                 ->  Seq Scan on pagg_tab2_p2 t2_1
+                                 ->  Seq Scan on pagg_tab2_p3 t2_2
+                     ->  Hash
+                           ->  Append
+                                 ->  Seq Scan on pagg_tab1_p1 t1
+                                 ->  Seq Scan on pagg_tab1_p2 t1_1
+                                 ->  Seq Scan on pagg_tab1_p3 t1_2
+(20 rows)
 
 SELECT t1.x, sum(t1.y), count(t1) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.x ORDER BY 1, 2, 3;
  x  | sum  | count 
@@ -614,108 +561,95 @@ SELECT t1.x, sum(t1.y), count(t1) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t
 -- GROUP BY having other matching key
 EXPLAIN (COSTS OFF)
 SELECT t2.y, sum(t1.y), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t2.y ORDER BY 1, 2, 3;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1, (sum(vector_region_2.in2)), (count(*))
+   Merge Key: t2.y, (sum(t1.y)), (count(*))
    ->  Sort
-         Sort Key: vector_region_2.c1, (sum(vector_region_2.in2)), (count(*))
+         Sort Key: t2.y, (sum(t1.y)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region.c1
-                           ->  Hash Join
-                                 Hash Cond: (vector_region.c1 = vector_region_1.c2)
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab2_p1 t2
-                                 ->  Hash
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p1 t1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_3.c1
-                           ->  Hash Join
-                                 Hash Cond: (t1_1.x = vector_region_3.c1)
-                                 ->  Seq Scan on pagg_tab1_p2 t1_1
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: vector_region_3.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p2 t2_1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_5.c1
-                           ->  Hash Join
-                                 Hash Cond: (t1_2.x = vector_region_5.c1)
-                                 ->  Seq Scan on pagg_tab1_p3 t1_2
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                             Hash Key: vector_region_5.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p3 t2_2
-(40 rows)
+               ->  HashAggregate
+                     Group Key: t2.y
+                     ->  Hash Join
+                           Hash Cond: (t2.y = t1.x)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: t2.y
+                                 ->  Seq Scan on pagg_tab2_p1 t2
+                           ->  Hash
+                                 ->  Seq Scan on pagg_tab1_p1 t1
+               ->  HashAggregate
+                     Group Key: t2_1.y
+                     ->  Hash Join
+                           Hash Cond: (t1_1.x = t2_1.y)
+                           ->  Seq Scan on pagg_tab1_p2 t1_1
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: t2_1.y
+                                       ->  Seq Scan on pagg_tab2_p2 t2_1
+               ->  HashAggregate
+                     Group Key: t2_2.y
+                     ->  Hash Join
+                           Hash Cond: (t1_2.x = t2_2.y)
+                           ->  Seq Scan on pagg_tab1_p3 t1_2
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                       Hash Key: t2_2.y
+                                       ->  Seq Scan on pagg_tab2_p3 t2_2
+(33 rows)
 
 -- When GROUP BY clause does not match; partial aggregation is performed for each partition.
 -- Also test GroupAggregate paths by disabling hash aggregates.
 SET enable_hashagg TO false;
 EXPLAIN (COSTS OFF)
 SELECT t1.y, sum(t1.x), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.y HAVING avg(t1.x) > 10 ORDER BY 1, 2, 3;
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1, (sum(vector_region_1.in2)), (count(*))
+   Merge Key: t1.y, (sum(t1.x)), (count(*))
    ->  Sort
-         Sort Key: vector_region_1.c1, (sum(vector_region_1.in2)), (count(*))
+         Sort Key: t1.y, (sum(t1.x)), (count(*))
          ->  Finalize GroupAggregate
-               Group Key: vector_region_1.c1
-               Filter: (avg(vector_region_1.in2_1) > '10'::numeric)
+               Group Key: t1.y
+               Filter: (avg(t1.x) > '10'::numeric)
                ->  Sort
-                     Sort Key: vector_region_1.c1
+                     Sort Key: t1.y
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c1
+                           Hash Key: t1.y
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial GroupAggregate
-                                             Group Key: t1.y
-                                             ->  Sort
-                                                   Sort Key: t1.y
-                                                   ->  Hash Join
-                                                         Hash Cond: (vector_region.c1 = t1.x)
-                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                               Hash Key: vector_region.c1
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on pagg_tab2_p1 t2
-                                                         ->  Hash
-                                                               ->  Seq Scan on pagg_tab1_p1 t1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial GroupAggregate
-                                             Group Key: t1_1.y
-                                             ->  Sort
-                                                   Sort Key: t1_1.y
-                                                   ->  Hash Join
-                                                         Hash Cond: (t1_1.x = vector_region_2.c1)
-                                                         ->  Seq Scan on pagg_tab1_p2 t1_1
-                                                         ->  Hash
-                                                               ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                     Hash Key: vector_region_2.c1
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on pagg_tab2_p2 t2_1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial GroupAggregate
-                                             Group Key: t1_2.y
-                                             ->  Sort
-                                                   Sort Key: t1_2.y
-                                                   ->  Hash Join
-                                                         Hash Cond: (t1_2.x = vector_region_4.c1)
-                                                         ->  Seq Scan on pagg_tab1_p3 t1_2
-                                                         ->  Hash
-                                                               ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                                     Hash Key: vector_region_4.c1
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on pagg_tab2_p3 t2_2
-(52 rows)
+                                 ->  Partial GroupAggregate
+                                       Group Key: t1.y
+                                       ->  Sort
+                                             Sort Key: t1.y
+                                             ->  Hash Join
+                                                   Hash Cond: (t2.y = t1.x)
+                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                         Hash Key: t2.y
+                                                         ->  Seq Scan on pagg_tab2_p1 t2
+                                                   ->  Hash
+                                                         ->  Seq Scan on pagg_tab1_p1 t1
+                                 ->  Partial GroupAggregate
+                                       Group Key: t1_1.y
+                                       ->  Sort
+                                             Sort Key: t1_1.y
+                                             ->  Hash Join
+                                                   Hash Cond: (t1_1.x = t2_1.y)
+                                                   ->  Seq Scan on pagg_tab1_p2 t1_1
+                                                   ->  Hash
+                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                               Hash Key: t2_1.y
+                                                               ->  Seq Scan on pagg_tab2_p2 t2_1
+                                 ->  Partial GroupAggregate
+                                       Group Key: t1_2.y
+                                       ->  Sort
+                                             Sort Key: t1_2.y
+                                             ->  Hash Join
+                                                   Hash Cond: (t1_2.x = t2_2.y)
+                                                   ->  Seq Scan on pagg_tab1_p3 t1_2
+                                                   ->  Hash
+                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                               Hash Key: t2_2.y
+                                                               ->  Seq Scan on pagg_tab2_p3 t2_2
+(46 rows)
 
 SELECT t1.y, sum(t1.x), count(*) FROM pagg_tab1 t1, pagg_tab2 t2 WHERE t1.x = t2.y GROUP BY t1.y HAVING avg(t1.x) > 10 ORDER BY 1, 2, 3;
  y  | sum  | count 
@@ -735,53 +669,45 @@ RESET enable_hashagg;
 -- GROUP BY is on nullable column
 EXPLAIN (COSTS OFF)
 SELECT b.y, sum(a.y) FROM pagg_tab1 a LEFT JOIN pagg_tab2 b ON a.x = b.y GROUP BY b.y ORDER BY 1 NULLS LAST;
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_7.y
+   Merge Key: b.y
    ->  Sort
-         Sort Key: vector_region_7.y
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_2.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_2.c1
-                           ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: vector_region.c1
-                                             ->  Hash Right Join
-                                                   Hash Cond: (vector_region.c1 = vector_region_1.c2)
-                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                         Hash Key: vector_region.c1
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on pagg_tab2_p1 b
-                                                   ->  Hash
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on pagg_tab1_p1 a
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: vector_region_3.c1
-                                             ->  Hash Left Join
-                                                   Hash Cond: (a_1.x = vector_region_3.c1)
-                                                   ->  Seq Scan on pagg_tab1_p2 a_1
-                                                   ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                               Hash Key: vector_region_3.c1
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on pagg_tab2_p2 b_1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: vector_region_5.c1
-                                             ->  Hash Left Join
-                                                   Hash Cond: (a_2.x = vector_region_5.c1)
-                                                   ->  Seq Scan on pagg_tab1_p3 a_2
-                                                   ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                               Hash Key: vector_region_5.c1
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on pagg_tab2_p3 b_2
-(45 rows)
+         Sort Key: b.y
+         ->  Finalize HashAggregate
+               Group Key: b.y
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: b.y
+                     ->  Append
+                           ->  Partial HashAggregate
+                                 Group Key: b.y
+                                 ->  Hash Right Join
+                                       Hash Cond: (b.y = a.x)
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: b.y
+                                             ->  Seq Scan on pagg_tab2_p1 b
+                                       ->  Hash
+                                             ->  Seq Scan on pagg_tab1_p1 a
+                           ->  Partial HashAggregate
+                                 Group Key: b_1.y
+                                 ->  Hash Left Join
+                                       Hash Cond: (a_1.x = b_1.y)
+                                       ->  Seq Scan on pagg_tab1_p2 a_1
+                                       ->  Hash
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: b_1.y
+                                                   ->  Seq Scan on pagg_tab2_p2 b_1
+                           ->  Partial HashAggregate
+                                 Group Key: b_2.y
+                                 ->  Hash Left Join
+                                       Hash Cond: (a_2.x = b_2.y)
+                                       ->  Seq Scan on pagg_tab1_p3 a_2
+                                       ->  Hash
+                                             ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                   Hash Key: b_2.y
+                                                   ->  Seq Scan on pagg_tab2_p3 b_2
+(37 rows)
 
 SELECT b.y, sum(a.y) FROM pagg_tab1 a LEFT JOIN pagg_tab2 b ON a.x = b.y GROUP BY b.y ORDER BY 1 NULLS LAST;
  y  | sum  
@@ -798,48 +724,41 @@ SELECT b.y, sum(a.y) FROM pagg_tab1 a LEFT JOIN pagg_tab2 b ON a.x = b.y GROUP B
 -- GROUP BY is on non-nullable column
 EXPLAIN (COSTS OFF)
 SELECT b.y, sum(a.y) FROM pagg_tab1 a RIGHT JOIN pagg_tab2 b ON a.x = b.y GROUP BY b.y ORDER BY 1 NULLS LAST;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1
+   Merge Key: b.y
    ->  Sort
-         Sort Key: vector_region_2.c1
+         Sort Key: b.y
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region.c1
-                           ->  Hash Left Join
-                                 Hash Cond: (vector_region.c1 = vector_region_1.c2)
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab2_p1 b
-                                 ->  Hash
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on pagg_tab1_p1 a
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_3.c1
-                           ->  Hash Right Join
-                                 Hash Cond: (a_1.x = vector_region_3.c1)
-                                 ->  Seq Scan on pagg_tab1_p2 a_1
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: vector_region_3.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p2 b_1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_5.c1
-                           ->  Hash Right Join
-                                 Hash Cond: (a_2.x = vector_region_5.c1)
-                                 ->  Seq Scan on pagg_tab1_p3 a_2
-                                 ->  Hash
-                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                             Hash Key: vector_region_5.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on pagg_tab2_p3 b_2
-(40 rows)
+               ->  HashAggregate
+                     Group Key: b.y
+                     ->  Hash Left Join
+                           Hash Cond: (b.y = a.x)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: b.y
+                                 ->  Seq Scan on pagg_tab2_p1 b
+                           ->  Hash
+                                 ->  Seq Scan on pagg_tab1_p1 a
+               ->  HashAggregate
+                     Group Key: b_1.y
+                     ->  Hash Right Join
+                           Hash Cond: (a_1.x = b_1.y)
+                           ->  Seq Scan on pagg_tab1_p2 a_1
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: b_1.y
+                                       ->  Seq Scan on pagg_tab2_p2 b_1
+               ->  HashAggregate
+                     Group Key: b_2.y
+                     ->  Hash Right Join
+                           Hash Cond: (a_2.x = b_2.y)
+                           ->  Seq Scan on pagg_tab1_p3 a_2
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                       Hash Key: b_2.y
+                                       ->  Seq Scan on pagg_tab2_p3 b_2
+(33 rows)
 
 SELECT b.y, sum(a.y) FROM pagg_tab1 a RIGHT JOIN pagg_tab2 b ON a.x = b.y GROUP BY b.y ORDER BY 1 NULLS LAST;
  y  | sum  
@@ -860,53 +779,45 @@ SELECT b.y, sum(a.y) FROM pagg_tab1 a RIGHT JOIN pagg_tab2 b ON a.x = b.y GROUP 
 -- GROUP BY is on nullable column
 EXPLAIN (COSTS OFF)
 SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x ORDER BY 1 NULLS LAST;
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_7.x
+   Merge Key: a.x
    ->  Sort
-         Sort Key: vector_region_7.x
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_2.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_2.c1
-                           ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: vector_region_1.c1
-                                             ->  Hash Full Join
-                                                   Hash Cond: (vector_region.c2 = vector_region_1.c1)
-                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                         Hash Key: vector_region.c2
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on pagg_tab2_p1 b
-                                                   ->  Hash
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on pagg_tab1_p1 a
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: a_1.x
-                                             ->  Hash Full Join
-                                                   Hash Cond: (a_1.x = vector_region_3.c2)
-                                                   ->  Seq Scan on pagg_tab1_p2 a_1
-                                                   ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                               Hash Key: vector_region_3.c2
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on pagg_tab2_p2 b_1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: a_2.x
-                                             ->  Hash Full Join
-                                                   Hash Cond: (a_2.x = vector_region_5.c2)
-                                                   ->  Seq Scan on pagg_tab1_p3 a_2
-                                                   ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                               Hash Key: vector_region_5.c2
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on pagg_tab2_p3 b_2
-(45 rows)
+         Sort Key: a.x
+         ->  Finalize HashAggregate
+               Group Key: a.x
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: a.x
+                     ->  Append
+                           ->  Partial HashAggregate
+                                 Group Key: a.x
+                                 ->  Hash Full Join
+                                       Hash Cond: (b.y = a.x)
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: b.y
+                                             ->  Seq Scan on pagg_tab2_p1 b
+                                       ->  Hash
+                                             ->  Seq Scan on pagg_tab1_p1 a
+                           ->  Partial HashAggregate
+                                 Group Key: a_1.x
+                                 ->  Hash Full Join
+                                       Hash Cond: (a_1.x = b_1.y)
+                                       ->  Seq Scan on pagg_tab1_p2 a_1
+                                       ->  Hash
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: b_1.y
+                                                   ->  Seq Scan on pagg_tab2_p2 b_1
+                           ->  Partial HashAggregate
+                                 Group Key: a_2.x
+                                 ->  Hash Full Join
+                                       Hash Cond: (a_2.x = b_2.y)
+                                       ->  Seq Scan on pagg_tab1_p3 a_2
+                                       ->  Hash
+                                             ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                   Hash Key: b_2.y
+                                                   ->  Seq Scan on pagg_tab2_p3 b_2
+(37 rows)
 
 SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x ORDER BY 1 NULLS LAST;
  x  | sum  
@@ -935,34 +846,31 @@ SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y G
 -- But right now we are unable to do partitionwise join in this case.
 EXPLAIN (COSTS OFF)
 SELECT a.x, b.y, count(*) FROM (SELECT * FROM pagg_tab1 WHERE x < 20) a LEFT JOIN (SELECT * FROM pagg_tab2 WHERE y > 10) b ON a.x = b.y WHERE a.x > 5 or b.y < 20  GROUP BY a.x, b.y ORDER BY 1, 2;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1, vector_region_2.c2
+   Merge Key: pagg_tab1_p1.x, pagg_tab2_p2.y
    ->  Sort
-         Sort Key: vector_region_2.c1, vector_region_2.c2
+         Sort Key: pagg_tab1_p1.x, pagg_tab2_p2.y
          ->  HashAggregate
-               Group Key: vector_region_2.c1, vector_region_2.c2
-               ->  Custom Scan (VectorRegion)
-                     ->  Hash Left Join
-                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                           Filter: ((vector_region.c1 > 5) OR (vector_region_1.c1 < 20))
-                           ->  Custom Scan (VectorRegion)
+               Group Key: pagg_tab1_p1.x, pagg_tab2_p2.y
+               ->  Hash Left Join
+                     Hash Cond: (pagg_tab1_p1.x = pagg_tab2_p2.y)
+                     Filter: ((pagg_tab1_p1.x > 5) OR (pagg_tab2_p2.y < 20))
+                     ->  Append
+                           ->  Seq Scan on pagg_tab1_p1
+                                 Filter: (x < 20)
+                           ->  Seq Scan on pagg_tab1_p2
+                                 Filter: (x < 20)
+                     ->  Hash
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: pagg_tab2_p2.y
                                  ->  Append
-                                       ->  Seq Scan on pagg_tab1_p1
-                                             Filter: (x < 20)
-                                       ->  Seq Scan on pagg_tab1_p2
-                                             Filter: (x < 20)
-                           ->  Hash
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region_1.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Append
-                                                   ->  Seq Scan on pagg_tab2_p2
-                                                         Filter: (y > 10)
-                                                   ->  Seq Scan on pagg_tab2_p3
-                                                         Filter: (y > 10)
-(26 rows)
+                                       ->  Seq Scan on pagg_tab2_p2
+                                             Filter: (y > 10)
+                                       ->  Seq Scan on pagg_tab2_p3
+                                             Filter: (y > 10)
+(23 rows)
 
 SELECT a.x, b.y, count(*) FROM (SELECT * FROM pagg_tab1 WHERE x < 20) a LEFT JOIN (SELECT * FROM pagg_tab2 WHERE y > 10) b ON a.x = b.y WHERE a.x > 5 or b.y < 20  GROUP BY a.x, b.y ORDER BY 1, 2;
  x  | y  | count 
@@ -982,37 +890,33 @@ SELECT a.x, b.y, count(*) FROM (SELECT * FROM pagg_tab1 WHERE x < 20) a LEFT JOI
 -- But right now we are unable to do partitionwise join in this case.
 EXPLAIN (COSTS OFF)
 SELECT a.x, b.y, count(*) FROM (SELECT * FROM pagg_tab1 WHERE x < 20) a FULL JOIN (SELECT * FROM pagg_tab2 WHERE y > 10) b ON a.x = b.y WHERE a.x > 5 or b.y < 20  GROUP BY a.x, b.y ORDER BY 1, 2;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_3.x, vector_region_3.y
+   Merge Key: pagg_tab1_p1.x, pagg_tab2_p2.y
    ->  Sort
-         Sort Key: vector_region_3.x, vector_region_3.y
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region_2.c1, vector_region_2.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_2.c1, vector_region_2.c2
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Full Join
-                                       Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                                       Filter: ((vector_region.c1 > 5) OR (vector_region_1.c1 < 20))
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Append
-                                                   ->  Seq Scan on pagg_tab1_p1
-                                                         Filter: (x < 20)
-                                                   ->  Seq Scan on pagg_tab1_p2
-                                                         Filter: (x < 20)
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region_1.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Append
-                                                               ->  Seq Scan on pagg_tab2_p2
-                                                                     Filter: (y > 10)
-                                                               ->  Seq Scan on pagg_tab2_p3
-                                                                     Filter: (y > 10)
-(29 rows)
+         Sort Key: pagg_tab1_p1.x, pagg_tab2_p2.y
+         ->  HashAggregate
+               Group Key: pagg_tab1_p1.x, pagg_tab2_p2.y
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: pagg_tab1_p1.x, pagg_tab2_p2.y
+                     ->  Hash Full Join
+                           Hash Cond: (pagg_tab1_p1.x = pagg_tab2_p2.y)
+                           Filter: ((pagg_tab1_p1.x > 5) OR (pagg_tab2_p2.y < 20))
+                           ->  Append
+                                 ->  Seq Scan on pagg_tab1_p1
+                                       Filter: (x < 20)
+                                 ->  Seq Scan on pagg_tab1_p2
+                                       Filter: (x < 20)
+                           ->  Hash
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: pagg_tab2_p2.y
+                                       ->  Append
+                                             ->  Seq Scan on pagg_tab2_p2
+                                                   Filter: (y > 10)
+                                             ->  Seq Scan on pagg_tab2_p3
+                                                   Filter: (y > 10)
+(25 rows)
 
 SELECT a.x, b.y, count(*) FROM (SELECT * FROM pagg_tab1 WHERE x < 20) a FULL JOIN (SELECT * FROM pagg_tab2 WHERE y > 10) b ON a.x = b.y WHERE a.x > 5 or b.y < 20 GROUP BY a.x, b.y ORDER BY 1, 2;
  x  | y  | count 
@@ -1055,29 +959,26 @@ ANALYZE pagg_tab_m;
 -- Partial aggregation as GROUP BY clause does not match with PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY a HAVING avg(c) < 22 ORDER BY 1, 2, 3;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                    QUERY PLAN                                     
+-----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (avg(vector_region.c))
+   Merge Key: pagg_tab_m_p1.a, (sum(pagg_tab_m_p1.b)), (avg(pagg_tab_m_p1.c))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (avg(vector_region.c))
+         Sort Key: pagg_tab_m_p1.a, (sum(pagg_tab_m_p1.b)), (avg(pagg_tab_m_p1.c))
          ->  Finalize HashAggregate
-               Group Key: vector_region.c1
-               Filter: (avg(vector_region.c) < '22'::numeric)
+               Group Key: pagg_tab_m_p1.a
+               Filter: (avg(pagg_tab_m_p1.c) < '22'::numeric)
                ->  Append
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_m_p1.a
-                                 ->  Seq Scan on pagg_tab_m_p1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_m_p2.a
-                                 ->  Seq Scan on pagg_tab_m_p2
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial HashAggregate
-                                 Group Key: pagg_tab_m_p3.a
-                                 ->  Seq Scan on pagg_tab_m_p3
-(21 rows)
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_m_p1.a
+                           ->  Seq Scan on pagg_tab_m_p1
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_m_p2.a
+                           ->  Seq Scan on pagg_tab_m_p2
+                     ->  Partial HashAggregate
+                           Group Key: pagg_tab_m_p3.a
+                           ->  Seq Scan on pagg_tab_m_p3
+(18 rows)
 
 SELECT a, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY a HAVING avg(c) < 22 ORDER BY 1, 2, 3;
  a  | sum  |         avg         | count 
@@ -1093,29 +994,26 @@ SELECT a, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY a HAVING avg(c) < 22
 -- Full aggregation as GROUP BY clause matches with PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY a, (a+b)/2 HAVING sum(b) < 50 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.c3)), (avg(vector_region.c4))
+   Merge Key: pagg_tab_m_p1.a, (sum(pagg_tab_m_p1.b)), (avg(pagg_tab_m_p1.c))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.c3)), (avg(vector_region.c4))
+         Sort Key: pagg_tab_m_p1.a, (sum(pagg_tab_m_p1.b)), (avg(pagg_tab_m_p1.c))
          ->  Append
                ->  HashAggregate
-                     Group Key: vector_region.c1, vector_region.c2
-                     Filter: (sum(vector_region.c3) < 50)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p1
+                     Group Key: pagg_tab_m_p1.a, ((pagg_tab_m_p1.a + pagg_tab_m_p1.b) / 2)
+                     Filter: (sum(pagg_tab_m_p1.b) < 50)
+                     ->  Seq Scan on pagg_tab_m_p1
                ->  HashAggregate
-                     Group Key: vector_region_1.c1, vector_region_1.c2
-                     Filter: (sum(vector_region_1.c3) < 50)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p2
+                     Group Key: pagg_tab_m_p2.a, ((pagg_tab_m_p2.a + pagg_tab_m_p2.b) / 2)
+                     Filter: (sum(pagg_tab_m_p2.b) < 50)
+                     ->  Seq Scan on pagg_tab_m_p2
                ->  HashAggregate
-                     Group Key: vector_region_2.c1, vector_region_2.c2
-                     Filter: (sum(vector_region_2.c3) < 50)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p3
-(21 rows)
+                     Group Key: pagg_tab_m_p3.a, ((pagg_tab_m_p3.a + pagg_tab_m_p3.b) / 2)
+                     Filter: (sum(pagg_tab_m_p3.b) < 50)
+                     ->  Seq Scan on pagg_tab_m_p3
+(18 rows)
 
 SELECT a, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY a, (a+b)/2 HAVING sum(b) < 50 ORDER BY 1, 2, 3;
  a  | sum |         avg         | count 
@@ -1134,26 +1032,23 @@ SELECT a, c, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY (a+b)/2, 2, 1 HAV
                                                  QUERY PLAN                                                 
 ------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, vector_region.c2, (sum(vector_region.c4))
+   Merge Key: pagg_tab_m_p1.a, pagg_tab_m_p1.c, (sum(pagg_tab_m_p1.b))
    ->  Sort
-         Sort Key: vector_region.c1, vector_region.c2, (sum(vector_region.c4))
+         Sort Key: pagg_tab_m_p1.a, pagg_tab_m_p1.c, (sum(pagg_tab_m_p1.b))
          ->  Append
                ->  HashAggregate
-                     Group Key: vector_region.c3, vector_region.c2, vector_region.c1
-                     Filter: ((sum(vector_region.c4) = 50) AND (avg(vector_region.c2) > '25'::numeric))
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p1
+                     Group Key: ((pagg_tab_m_p1.a + pagg_tab_m_p1.b) / 2), pagg_tab_m_p1.c, pagg_tab_m_p1.a
+                     Filter: ((sum(pagg_tab_m_p1.b) = 50) AND (avg(pagg_tab_m_p1.c) > '25'::numeric))
+                     ->  Seq Scan on pagg_tab_m_p1
                ->  HashAggregate
-                     Group Key: vector_region_1.c3, vector_region_1.c2, vector_region_1.c1
-                     Filter: ((sum(vector_region_1.c4) = 50) AND (avg(vector_region_1.c2) > '25'::numeric))
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p2
+                     Group Key: ((pagg_tab_m_p2.a + pagg_tab_m_p2.b) / 2), pagg_tab_m_p2.c, pagg_tab_m_p2.a
+                     Filter: ((sum(pagg_tab_m_p2.b) = 50) AND (avg(pagg_tab_m_p2.c) > '25'::numeric))
+                     ->  Seq Scan on pagg_tab_m_p2
                ->  HashAggregate
-                     Group Key: vector_region_2.c3, vector_region_2.c2, vector_region_2.c1
-                     Filter: ((sum(vector_region_2.c4) = 50) AND (avg(vector_region_2.c2) > '25'::numeric))
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_m_p3
-(21 rows)
+                     Group Key: ((pagg_tab_m_p3.a + pagg_tab_m_p3.b) / 2), pagg_tab_m_p3.c, pagg_tab_m_p3.a
+                     Filter: ((sum(pagg_tab_m_p3.b) = 50) AND (avg(pagg_tab_m_p3.c) > '25'::numeric))
+                     ->  Seq Scan on pagg_tab_m_p3
+(18 rows)
 
 SELECT a, c, sum(b), avg(c), count(*) FROM pagg_tab_m GROUP BY (a+b)/2, 2, 1 HAVING sum(b) = 50 AND avg(c) > 25 ORDER BY 1, 2, 3;
  a  | c  | sum |         avg         | count 
@@ -1203,15 +1098,11 @@ SELECT a, sum(b), array_agg(distinct c), count(*) FROM pagg_tab_ml GROUP BY a HA
                      Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.c
                      ->  Append
                            ->  Seq Scan on pagg_tab_ml_p1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on pagg_tab_ml_p2_s1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on pagg_tab_ml_p2_s2
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on pagg_tab_ml_p3_s1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on pagg_tab_ml_p3_s2
-(20 rows)
+                           ->  Seq Scan on pagg_tab_ml_p2_s1
+                           ->  Seq Scan on pagg_tab_ml_p2_s2
+                           ->  Seq Scan on pagg_tab_ml_p3_s1
+                           ->  Seq Scan on pagg_tab_ml_p3_s2
+(16 rows)
 
 SELECT a, sum(b), array_agg(distinct c), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
  a  | sum  |  array_agg  | count 
@@ -1240,62 +1131,53 @@ SELECT a, sum(b), array_agg(distinct c), count(*) FROM pagg_tab_ml GROUP BY a HA
                Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.c
                ->  Append
                      ->  Seq Scan on pagg_tab_ml_p1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_ml_p2_s1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_ml_p2_s2
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_ml_p3_s1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on pagg_tab_ml_p3_s2
-(17 rows)
+                     ->  Seq Scan on pagg_tab_ml_p2_s1
+                     ->  Seq Scan on pagg_tab_ml_p2_s2
+                     ->  Seq Scan on pagg_tab_ml_p3_s1
+                     ->  Seq Scan on pagg_tab_ml_p3_s2
+(13 rows)
 
 -- Full aggregation at level 1 as GROUP BY clause matches with PARTITION KEY
 -- for level 1 only. For subpartitions, GROUP BY clause does not match with
 -- PARTITION KEY, thus we will have a partial aggregation for them.
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+   Merge Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+         Sort Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p1.a
-                           Filter: (avg(pagg_tab_ml_p1.b) < '3'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p1.a
+                     Filter: (avg(pagg_tab_ml_p1.b) < '3'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p1
                ->  Finalize GroupAggregate
-                     Group Key: vector_region_1.c1
-                     Filter: (avg(vector_region_1.b_1) < '3'::numeric)
+                     Group Key: pagg_tab_ml_p2_s1.a
+                     Filter: (avg(pagg_tab_ml_p2_s1.b) < '3'::numeric)
                      ->  Sort
-                           Sort Key: vector_region_1.c1
+                           Sort Key: pagg_tab_ml_p2_s1.a
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s1.a
-                                             ->  Seq Scan on pagg_tab_ml_p2_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s2.a
-                                             ->  Seq Scan on pagg_tab_ml_p2_s2
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s1.a
+                                       ->  Seq Scan on pagg_tab_ml_p2_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s2.a
+                                       ->  Seq Scan on pagg_tab_ml_p2_s2
                ->  Finalize GroupAggregate
-                     Group Key: vector_region_3.c1
-                     Filter: (avg(vector_region_3.b_1) < '3'::numeric)
+                     Group Key: pagg_tab_ml_p3_s1.a
+                     Filter: (avg(pagg_tab_ml_p3_s1.b) < '3'::numeric)
                      ->  Sort
-                           Sort Key: vector_region_3.c1
+                           Sort Key: pagg_tab_ml_p3_s1.a
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s1.a
-                                             ->  Seq Scan on pagg_tab_ml_p3_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s2.a
-                                             ->  Seq Scan on pagg_tab_ml_p3_s2
-(39 rows)
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s1.a
+                                       ->  Seq Scan on pagg_tab_ml_p3_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s2.a
+                                       ->  Seq Scan on pagg_tab_ml_p3_s2
+(34 rows)
 
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
  a  | sum  | count 
@@ -1315,40 +1197,35 @@ SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER B
 -- PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b ORDER BY 1, 2, 3;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.a)), (count(*))
+   Merge Key: pagg_tab_ml_p1.b, (sum(pagg_tab_ml_p1.a)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.a)), (count(*))
+         Sort Key: pagg_tab_ml_p1.b, (sum(pagg_tab_ml_p1.a)), (count(*))
          ->  Finalize GroupAggregate
-               Group Key: vector_region.c1
+               Group Key: pagg_tab_ml_p1.b
                ->  Sort
-                     Sort Key: vector_region.c1
+                     Sort Key: pagg_tab_ml_p1.b
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
+                           Hash Key: pagg_tab_ml_p1.b
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p1.b
-                                             ->  Seq Scan on pagg_tab_ml_p1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s1.b
-                                             ->  Seq Scan on pagg_tab_ml_p2_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s2.b
-                                             ->  Seq Scan on pagg_tab_ml_p2_s2
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s1.b
-                                             ->  Seq Scan on pagg_tab_ml_p3_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s2.b
-                                             ->  Seq Scan on pagg_tab_ml_p3_s2
-(32 rows)
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p1.b
+                                       ->  Seq Scan on pagg_tab_ml_p1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s1.b
+                                       ->  Seq Scan on pagg_tab_ml_p2_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s2.b
+                                       ->  Seq Scan on pagg_tab_ml_p2_s2
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s1.b
+                                       ->  Seq Scan on pagg_tab_ml_p3_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s2.b
+                                       ->  Seq Scan on pagg_tab_ml_p3_s2
+(27 rows)
 
 SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b HAVING avg(a) < 15 ORDER BY 1, 2, 3;
  b |  sum  | count 
@@ -1363,39 +1240,34 @@ SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b HAVING avg(a) < 15 ORDER 
 -- Full aggregation at all levels as GROUP BY clause matches with PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a, b, c HAVING avg(b) > 7 ORDER BY 1, 2, 3;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+   Merge Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+         Sort Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.b, pagg_tab_ml_p1.c
-                           Filter: (avg(pagg_tab_ml_p1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p2_s1.a, pagg_tab_ml_p2_s1.b, pagg_tab_ml_p2_s1.c
-                           Filter: (avg(pagg_tab_ml_p2_s1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p2_s1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p2_s2.a, pagg_tab_ml_p2_s2.b, pagg_tab_ml_p2_s2.c
-                           Filter: (avg(pagg_tab_ml_p2_s2.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p2_s2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p3_s1.a, pagg_tab_ml_p3_s1.b, pagg_tab_ml_p3_s1.c
-                           Filter: (avg(pagg_tab_ml_p3_s1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p3_s1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p3_s2.a, pagg_tab_ml_p3_s2.b, pagg_tab_ml_p3_s2.c
-                           Filter: (avg(pagg_tab_ml_p3_s2.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p3_s2
-(31 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.b, pagg_tab_ml_p1.c
+                     Filter: (avg(pagg_tab_ml_p1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p2_s1.a, pagg_tab_ml_p2_s1.b, pagg_tab_ml_p2_s1.c
+                     Filter: (avg(pagg_tab_ml_p2_s1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p2_s1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p2_s2.a, pagg_tab_ml_p2_s2.b, pagg_tab_ml_p2_s2.c
+                     Filter: (avg(pagg_tab_ml_p2_s2.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p2_s2
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p3_s1.a, pagg_tab_ml_p3_s1.b, pagg_tab_ml_p3_s1.c
+                     Filter: (avg(pagg_tab_ml_p3_s1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p3_s1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p3_s2.a, pagg_tab_ml_p3_s2.b, pagg_tab_ml_p3_s2.c
+                     Filter: (avg(pagg_tab_ml_p3_s2.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p3_s2
+(26 rows)
 
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a, b, c HAVING avg(b) > 7 ORDER BY 1, 2, 3;
  a  | sum  | count 
@@ -1422,47 +1294,42 @@ SET parallel_setup_cost TO 0;
 -- PARTITION KEY, thus we will have a partial aggregation for them.
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+   Merge Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+         Sort Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p1.a
-                           Filter: (avg(pagg_tab_ml_p1.b) < '3'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p1.a
+                     Filter: (avg(pagg_tab_ml_p1.b) < '3'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p1
                ->  Finalize GroupAggregate
-                     Group Key: vector_region_1.c1
-                     Filter: (avg(vector_region_1.b_1) < '3'::numeric)
+                     Group Key: pagg_tab_ml_p2_s1.a
+                     Filter: (avg(pagg_tab_ml_p2_s1.b) < '3'::numeric)
                      ->  Sort
-                           Sort Key: vector_region_1.c1
+                           Sort Key: pagg_tab_ml_p2_s1.a
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s1.a
-                                             ->  Seq Scan on pagg_tab_ml_p2_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s2.a
-                                             ->  Seq Scan on pagg_tab_ml_p2_s2
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s1.a
+                                       ->  Seq Scan on pagg_tab_ml_p2_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s2.a
+                                       ->  Seq Scan on pagg_tab_ml_p2_s2
                ->  Finalize GroupAggregate
-                     Group Key: vector_region_3.c1
-                     Filter: (avg(vector_region_3.b_1) < '3'::numeric)
+                     Group Key: pagg_tab_ml_p3_s1.a
+                     Filter: (avg(pagg_tab_ml_p3_s1.b) < '3'::numeric)
                      ->  Sort
-                           Sort Key: vector_region_3.c1
+                           Sort Key: pagg_tab_ml_p3_s1.a
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s1.a
-                                             ->  Seq Scan on pagg_tab_ml_p3_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s2.a
-                                             ->  Seq Scan on pagg_tab_ml_p3_s2
-(39 rows)
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s1.a
+                                       ->  Seq Scan on pagg_tab_ml_p3_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s2.a
+                                       ->  Seq Scan on pagg_tab_ml_p3_s2
+(34 rows)
 
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER BY 1, 2, 3;
  a  | sum  | count 
@@ -1482,40 +1349,35 @@ SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a HAVING avg(b) < 3 ORDER B
 -- PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b ORDER BY 1, 2, 3;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                               QUERY PLAN                                
+-------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.a)), (count(*))
+   Merge Key: pagg_tab_ml_p1.b, (sum(pagg_tab_ml_p1.a)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.a)), (count(*))
+         Sort Key: pagg_tab_ml_p1.b, (sum(pagg_tab_ml_p1.a)), (count(*))
          ->  Finalize GroupAggregate
-               Group Key: vector_region.c1
+               Group Key: pagg_tab_ml_p1.b
                ->  Sort
-                     Sort Key: vector_region.c1
+                     Sort Key: pagg_tab_ml_p1.b
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
+                           Hash Key: pagg_tab_ml_p1.b
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p1.b
-                                             ->  Seq Scan on pagg_tab_ml_p1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s1.b
-                                             ->  Seq Scan on pagg_tab_ml_p2_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p2_s2.b
-                                             ->  Seq Scan on pagg_tab_ml_p2_s2
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s1.b
-                                             ->  Seq Scan on pagg_tab_ml_p3_s1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_ml_p3_s2.b
-                                             ->  Seq Scan on pagg_tab_ml_p3_s2
-(32 rows)
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p1.b
+                                       ->  Seq Scan on pagg_tab_ml_p1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s1.b
+                                       ->  Seq Scan on pagg_tab_ml_p2_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p2_s2.b
+                                       ->  Seq Scan on pagg_tab_ml_p2_s2
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s1.b
+                                       ->  Seq Scan on pagg_tab_ml_p3_s1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_ml_p3_s2.b
+                                       ->  Seq Scan on pagg_tab_ml_p3_s2
+(27 rows)
 
 SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b HAVING avg(a) < 15 ORDER BY 1, 2, 3;
  b |  sum  | count 
@@ -1530,39 +1392,34 @@ SELECT b, sum(a), count(*) FROM pagg_tab_ml GROUP BY b HAVING avg(a) < 15 ORDER 
 -- Full aggregation at all levels as GROUP BY clause matches with PARTITION KEY
 EXPLAIN (COSTS OFF)
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a, b, c HAVING avg(b) > 7 ORDER BY 1, 2, 3;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+   Merge Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.b)), (count(*))
+         Sort Key: pagg_tab_ml_p1.a, (sum(pagg_tab_ml_p1.b)), (count(*))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.b, pagg_tab_ml_p1.c
-                           Filter: (avg(pagg_tab_ml_p1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p2_s1.a, pagg_tab_ml_p2_s1.b, pagg_tab_ml_p2_s1.c
-                           Filter: (avg(pagg_tab_ml_p2_s1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p2_s1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p2_s2.a, pagg_tab_ml_p2_s2.b, pagg_tab_ml_p2_s2.c
-                           Filter: (avg(pagg_tab_ml_p2_s2.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p2_s2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p3_s1.a, pagg_tab_ml_p3_s1.b, pagg_tab_ml_p3_s1.c
-                           Filter: (avg(pagg_tab_ml_p3_s1.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p3_s1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_ml_p3_s2.a, pagg_tab_ml_p3_s2.b, pagg_tab_ml_p3_s2.c
-                           Filter: (avg(pagg_tab_ml_p3_s2.b) > '7'::numeric)
-                           ->  Seq Scan on pagg_tab_ml_p3_s2
-(31 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p1.a, pagg_tab_ml_p1.b, pagg_tab_ml_p1.c
+                     Filter: (avg(pagg_tab_ml_p1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p2_s1.a, pagg_tab_ml_p2_s1.b, pagg_tab_ml_p2_s1.c
+                     Filter: (avg(pagg_tab_ml_p2_s1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p2_s1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p2_s2.a, pagg_tab_ml_p2_s2.b, pagg_tab_ml_p2_s2.c
+                     Filter: (avg(pagg_tab_ml_p2_s2.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p2_s2
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p3_s1.a, pagg_tab_ml_p3_s1.b, pagg_tab_ml_p3_s1.c
+                     Filter: (avg(pagg_tab_ml_p3_s1.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p3_s1
+               ->  HashAggregate
+                     Group Key: pagg_tab_ml_p3_s2.a, pagg_tab_ml_p3_s2.b, pagg_tab_ml_p3_s2.c
+                     Filter: (avg(pagg_tab_ml_p3_s2.b) > '7'::numeric)
+                     ->  Seq Scan on pagg_tab_ml_p3_s2
+(26 rows)
 
 SELECT a, sum(b), count(*) FROM pagg_tab_ml GROUP BY a, b, c HAVING avg(b) > 7 ORDER BY 1, 2, 3;
  a  | sum  | count 
@@ -1599,29 +1456,26 @@ ANALYZE pagg_tab_para;
 -- When GROUP BY clause matches; full aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+   Merge Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+         Sort Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p1.x
-                           Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p2.x
-                           Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p3.x
-                           Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p3
-(21 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p1.x
+                     Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p2.x
+                     Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p2
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p3.x
+                     Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p3
+(18 rows)
 
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
  x  | sum  |        avg         | count 
@@ -1637,33 +1491,30 @@ SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) <
 -- When GROUP BY clause does not match; partial aggregation is performed for each partition.
 EXPLAIN (COSTS OFF)
 SELECT y, sum(x), avg(x), count(*) FROM pagg_tab_para GROUP BY y HAVING avg(x) < 12 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.x)), (avg(vector_region.x_1))
+   Merge Key: pagg_tab_para_p1.y, (sum(pagg_tab_para_p1.x)), (avg(pagg_tab_para_p1.x))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.x)), (avg(vector_region.x_1))
+         Sort Key: pagg_tab_para_p1.y, (sum(pagg_tab_para_p1.x)), (avg(pagg_tab_para_p1.x))
          ->  Finalize GroupAggregate
-               Group Key: vector_region.c1
-               Filter: (avg(vector_region.x_1) < '12'::numeric)
+               Group Key: pagg_tab_para_p1.y
+               Filter: (avg(pagg_tab_para_p1.x) < '12'::numeric)
                ->  Sort
-                     Sort Key: vector_region.c1
+                     Sort Key: pagg_tab_para_p1.y
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
+                           Hash Key: pagg_tab_para_p1.y
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_para_p1.y
-                                             ->  Seq Scan on pagg_tab_para_p1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_para_p2.y
-                                             ->  Seq Scan on pagg_tab_para_p2
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial HashAggregate
-                                             Group Key: pagg_tab_para_p3.y
-                                             ->  Seq Scan on pagg_tab_para_p3
-(25 rows)
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_para_p1.y
+                                       ->  Seq Scan on pagg_tab_para_p1
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_para_p2.y
+                                       ->  Seq Scan on pagg_tab_para_p2
+                                 ->  Partial HashAggregate
+                                       Group Key: pagg_tab_para_p3.y
+                                       ->  Seq Scan on pagg_tab_para_p3
+(22 rows)
 
 SELECT y, sum(x), avg(x), count(*) FROM pagg_tab_para GROUP BY y HAVING avg(x) < 12 ORDER BY 1, 2, 3;
  y  |  sum  |         avg         | count 
@@ -1680,29 +1531,26 @@ ALTER TABLE pagg_tab_para_p3 SET (parallel_workers = 0);
 ANALYZE pagg_tab_para;
 EXPLAIN (COSTS OFF)
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+   Merge Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+         Sort Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p1.x
-                           Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p2.x
-                           Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p3.x
-                           Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p3
-(21 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p1.x
+                     Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p2.x
+                     Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p2
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p3.x
+                     Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p3
+(18 rows)
 
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
  x  | sum  |        avg         | count 
@@ -1719,29 +1567,26 @@ ALTER TABLE pagg_tab_para_p2 SET (parallel_workers = 0);
 ANALYZE pagg_tab_para;
 EXPLAIN (COSTS OFF)
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+   Merge Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+         Sort Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p1.x
-                           Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p2.x
-                           Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p3.x
-                           Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p3
-(21 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p1.x
+                     Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p2.x
+                     Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p2
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p3.x
+                     Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p3
+(18 rows)
 
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
  x  | sum  |        avg         | count 
@@ -1759,29 +1604,26 @@ RESET min_parallel_table_scan_size;
 RESET parallel_setup_cost;
 EXPLAIN (COSTS OFF)
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+   Merge Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
    ->  Sort
-         Sort Key: vector_region.c1, (sum(vector_region.y)), (avg(vector_region.y_1))
+         Sort Key: pagg_tab_para_p1.x, (sum(pagg_tab_para_p1.y)), (avg(pagg_tab_para_p1.y))
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p1.x
-                           Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p2.x
-                           Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p2
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: pagg_tab_para_p3.x
-                           Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
-                           ->  Seq Scan on pagg_tab_para_p3
-(21 rows)
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p1.x
+                     Filter: (avg(pagg_tab_para_p1.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p1
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p2.x
+                     Filter: (avg(pagg_tab_para_p2.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p2
+               ->  HashAggregate
+                     Group Key: pagg_tab_para_p3.x
+                     Filter: (avg(pagg_tab_para_p3.y) < '7'::numeric)
+                     ->  Seq Scan on pagg_tab_para_p3
+(18 rows)
 
 SELECT x, sum(y), avg(y), count(*) FROM pagg_tab_para GROUP BY x HAVING avg(y) < 7 ORDER BY 1, 2, 3;
  x  | sum  |        avg         | count 

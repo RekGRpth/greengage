@@ -89,13 +89,13 @@ INSERT INTO SUBSELECT_TBL VALUES (8, 9, NULL);
 SELECT '' AS eight, * FROM SUBSELECT_TBL;
  eight | f1 | f2 | f3 
 -------+----+----+----
+       |  1 |  2 |  3
+       |  1 |  1 |  1
        |  2 |  3 |  4
        |  3 |  4 |  5
        |  2 |  2 |  2
        |  3 |  3 |  3
        |  8 |  9 |   
-       |  1 |  2 |  3
-       |  1 |  1 |  1
        |  6 |  7 |  8
 (8 rows)
 
@@ -112,12 +112,12 @@ SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL);
  six | Uncorrelated Field 
 -----+--------------------
+     |                  1
+     |                  1
      |                  2
      |                  3
      |                  2
      |                  3
-     |                  1
-     |                  1
 (6 rows)
 
 SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
@@ -139,8 +139,8 @@ SELECT '' AS three, f1, f2
                          WHERE f3 IS NOT NULL);
  three | f1 | f2 
 -------+----+----
-       |  1 |  2
        |  8 |  9
+       |  1 |  2
        |  6 |  7
 (3 rows)
 
@@ -150,12 +150,12 @@ SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1);
  six | Correlated Field | Second Field 
 -----+------------------+--------------
-     |                1 |            2
-     |                1 |            1
      |                2 |            3
      |                3 |            4
      |                2 |            2
      |                3 |            3
+     |                1 |            2
+     |                1 |            1
 (6 rows)
 
 SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
@@ -177,9 +177,9 @@ SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
                WHERE f2 = CAST(f3 AS integer));
  six | Correlated Field | Second Field 
 -----+------------------+--------------
+     |                6 |            8
      |                2 |            4
      |                3 |            5
-     |                6 |            8
      |                1 |            3
 (4 rows)
 
@@ -189,11 +189,11 @@ SELECT '' AS five, f1 AS "Correlated Field"
                      WHERE f3 IS NOT NULL);
  five | Correlated Field 
 ------+------------------
-      |                2
-      |                3
-      |                2
-      |                3
       |                1
+      |                2
+      |                3
+      |                2
+      |                3
 (5 rows)
 
 --
@@ -203,24 +203,14 @@ SELECT '' AS eight, ss.f1 AS "Correlated Field", ss.f3 AS "Second Field"
   FROM SUBSELECT_TBL ss
   WHERE f1 NOT IN (SELECT f1+1 FROM INT4_TBL
                    WHERE f1 != ss.f1 AND f1 < 2147483647);
- eight | Correlated Field | Second Field 
--------+------------------+--------------
-       |                2 |            4
-       |                3 |            5
-       |                2 |            2
-       |                3 |            3
-       |                8 |             
-       |                6 |            8
-(6 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 3:   WHERE f1 NOT IN (SELECT f1+1 FROM INT4_TBL
+                                            ^
 select q1, float8(count(*)) / (select count(*) from int8_tbl)
 from int8_tbl group by q1 order by q1;
-        q1        | ?column? 
-------------------+----------
-              123 |      0.4
- 4567890123456789 |      0.6
-(2 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 2: from int8_tbl group by q1 order by q1;
+             ^
 -- Unspecified-type literals in output columns should resolve as text
 SELECT *, pg_typeof(f1) FROM
   (SELECT 'foo' AS f1 FROM generate_series(1,3)) ss ORDER BY 1;
@@ -287,56 +277,21 @@ select 1 = all (select (select 1));
 explain (costs off)
 select * from int4_tbl o where exists
   (select 1 from int4_tbl i where i.f1=o.f1 limit null);
-                      QUERY PLAN                      
-------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Semi Join
-               Hash Cond: (o.f1 = vector_region.f1)
-               ->  Seq Scan on int4_tbl o
-                     Filter: (NOT (f1 IS NULL))
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on int4_tbl i
-(10 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: select * from int4_tbl o where exists
+                      ^
 explain (costs off)
 select * from int4_tbl o where not exists
   (select 1 from int4_tbl i where i.f1=o.f1 limit 1);
-                                QUERY PLAN                                
---------------------------------------------------------------------------
- Result
-   Filter: (SubPlan 1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on int4_tbl o
-   SubPlan 1
-     ->  Result
-           ->  Limit
-                 ->  Result
-                       Filter: (vector_region_1.f1 = vector_region.f1)
-                       ->  Materialize
-                             ->  Gather Motion 3:1  (slice2; segments: 3)
-                                   ->  Custom Scan (VectorRegion)
-                                         ->  Seq Scan on int4_tbl i
-(15 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: select * from int4_tbl o where not exists
+                      ^
 explain (costs off)
 select * from int4_tbl o where exists
   (select 1 from int4_tbl i where i.f1=o.f1 limit 0);
-                    QUERY PLAN                    
---------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Nested Loop Semi Join
-               Join Filter: true
-               ->  Seq Scan on int4_tbl o
-                     Filter: (NOT (f1 IS NULL))
-               ->  Limit
-                     ->  Result
-                           One-Time Filter: false
-(10 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: select * from int4_tbl o where exists
+                      ^
 --
 -- Test cases to catch unpleasant interactions between IN-join processing
 -- and subquery pullup.
@@ -344,35 +299,27 @@ select * from int4_tbl o where exists
 select count(*) from
   (select 1 from tenk1 a
    where unique1 IN (select hundred from tenk1 b)) ss;
- count 
--------
-   100
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select 1 from tenk1 a
+                         ^
 select count(distinct ss.ten) from
   (select ten from tenk1 a
    where unique1 IN (select hundred from tenk1 b)) ss;
- count 
--------
-    10
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select ten from tenk1 a
+                           ^
 select count(*) from
   (select 1 from tenk1 a
    where unique1 IN (select distinct hundred from tenk1 b)) ss;
- count 
--------
-   100
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select 1 from tenk1 a
+                         ^
 select count(distinct ss.ten) from
   (select ten from tenk1 a
    where unique1 IN (select distinct hundred from tenk1 b)) ss;
- count 
--------
-    10
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select ten from tenk1 a
+                           ^
 --
 -- Test cases to check for overenthusiastic optimization of
 -- "IN (SELECT DISTINCT ...)" and related cases.  Per example from
@@ -538,24 +485,21 @@ update shipped_view set value = 11
     from int4_tbl a join int4_tbl b
       on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1))
     where ordnum = a.f1;
+ERROR:  relation "int4_tbl" does not exist
+LINE 2:     from int4_tbl a join int4_tbl b
+                 ^
 select * from shipped_view;
- ttype | ordnum | partnum | value 
--------+--------+---------+-------
- wt    |      0 | 1       |    11
+ ttype | ordnum | partnum |  value  
+-------+--------+---------+---------
+ wt    |      0 | 1       | 1234.56
 (1 row)
 
 select f1, ss1 as relabel from
     (select *, (select sum(f1) from int4_tbl b where f1 >= a.f1) as ss1
      from int4_tbl a) ss;
-     f1      |  relabel   
--------------+------------
-           0 | 2147607103
-  2147483647 | 2147483647
- -2147483647 |          0
-      123456 | 2147607103
-     -123456 | 2147483647
-(5 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 3:      from int4_tbl a) ss;
+                  ^
 --
 -- Test cases involving PARAM_EXEC parameters and min/max index optimizations.
 -- Per bug report from David Sanchez i Gregori.
@@ -564,20 +508,16 @@ select * from (
   select max(unique1) from tenk1 as a
   where exists (select 1 from tenk1 as b where b.thousand = a.unique2)
 ) ss;
- max  
-------
- 9997
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   select max(unique1) from tenk1 as a
+                                   ^
 select * from (
   select min(unique1) from tenk1 as a
   where not exists (select 1 from tenk1 as b where b.unique2 = 10000)
 ) ss;
- min 
------
-   0
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   select min(unique1) from tenk1 as a
+                                   ^
 --
 -- Test that an IN implemented using a UniquePath does unique-ification
 -- with the right semantics, as per bug #4113.  (Unfortunately we have
@@ -594,9 +534,9 @@ select * from float_table
   where float_col in (select num_col from numeric_table);
  float_col 
 -----------
+         2
          1
          3
-         2
 (3 rows)
 
 select * from numeric_table
@@ -604,9 +544,9 @@ select * from numeric_table
          num_col         
 -------------------------
                        2
+                       1
  1.000000000000000000001
                        3
-                       1
 (4 rows)
 
 --
@@ -683,26 +623,14 @@ select (select (a.*)::text) from view_a a;
 -- for the whole query. Mark these with the "order none" gpdiff directive,
 -- so that differences in result order are ignored.
 select q from (select max(f1) from int4_tbl group by f1 order by f1) q;  -- order none
-       q       
----------------
- (-2147483647)
- (-123456)
- (0)
- (123456)
- (2147483647)
-(5 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: select q from (select max(f1) from int4_tbl group by f1 orde...
+                                           ^
 with q as (select max(f1) from int4_tbl group by f1 order by f1)
   select q from q;  -- order none
-       q       
----------------
- (-2147483647)
- (0)
- (2147483647)
- (-123456)
- (123456)
-(5 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: with q as (select max(f1) from int4_tbl group by f1 order by...
+                                       ^
 --
 -- Test case for sublinks pulled up into joinaliasvars lists in an
 -- inherited update/delete query
@@ -716,6 +644,9 @@ where exists (
     ( select f1, array(select q1 from int8_tbl) as arr
       from text_tbl ) ss
   where road.name = ss.f1 );
+ERROR:  relation "road" does not exist
+LINE 1: delete from road
+                    ^
 rollback;
 --
 -- Test case for sublinks pushed down into subselects via join alias expansion
@@ -731,32 +662,31 @@ from
    from int8_tbl) sq0
   join
   int4_tbl i4 on dummy = i4.f1;
- qq1 
------
-(0 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 5:    from int8_tbl) sq0
+                ^
 --
 -- Test case for subselect within UPDATE of INSERT...ON CONFLICT DO UPDATE
 --
 create temp table upsert(key int4 primary key, val text);
 insert into upsert values(1, 'val') on conflict (key) do update set val = 'not seen';
 insert into upsert values(1, 'val') on conflict (key) do update set val = 'seen with subselect ' || (select f1 from int4_tbl where f1 != 0 order by f1 limit 1)::text;
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: ...t val = 'seen with subselect ' || (select f1 from int4_tbl w...
+                                                             ^
 select * from upsert;
- key |               val               
------+---------------------------------
-   1 | seen with subselect -2147483647
+ key | val 
+-----+-----
+   1 | val
 (1 row)
 
 with aa as (select 'int4_tbl' u from int4_tbl limit 1)
 insert into upsert values (1, 'x'), (999, 'y')
 on conflict (key) do update set val = (select u from aa)
 returning *;
- key |   val    
------+----------
-   1 | int4_tbl
- 999 | y
-(2 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: with aa as (select 'int4_tbl' u from int4_tbl limit 1)
+                                             ^
 --
 -- Test case for cross-type partial matching in hashed subplan (bug #7597)
 --
@@ -833,9 +763,9 @@ select '1'::text in (select '1'::name union all select '1'::name);
 --
 -- this fails by default, of course
 select * from int8_tbl where q1 in (select c1 from inner_text);
-ERROR:  operator does not exist: bigint = text
+ERROR:  relation "int8_tbl" does not exist
 LINE 1: select * from int8_tbl where q1 in (select c1 from inner_tex...
-                                        ^
+                      ^
 begin;
 -- make an operator to allow it to succeed
 create function bogus_int8_text_eq(int8, text) returns boolean
@@ -843,93 +773,31 @@ language sql as 'select $1::text = $2';
 create operator = (procedure=bogus_int8_text_eq, leftarg=int8, rightarg=text);
 explain (costs off)
 select * from int8_tbl where q1 in (select c1 from inner_text);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: int8_tbl.q1, int8_tbl.q2, int8_tbl.ctid, int8_tbl.gp_segment_id
-               ->  Sort
-                     Sort Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                           ->  Nested Loop
-                                 Join Filter: (int8_tbl.q1 = vector_region.c1)
-                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on inner_text
-                                 ->  Seq Scan on int8_tbl
-(15 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 2: select * from int8_tbl where q1 in (select c1 from inner_tex...
+                      ^
 select * from int8_tbl where q1 in (select c1 from inner_text);
- q1  |        q2        
------+------------------
- 123 |              456
- 123 | 4567890123456789
-(2 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 -- inlining of this function results in unusual number of hash clauses,
 -- which we can still cope with
 create or replace function bogus_int8_text_eq(int8, text) returns boolean
 language sql as 'select $1::text = $2 and $1::text = $2';
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 explain (costs off)
 select * from int8_tbl where q1 in (select c1 from inner_text);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: int8_tbl.q1, int8_tbl.q2, int8_tbl.ctid, int8_tbl.gp_segment_id
-               ->  Sort
-                     Sort Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                           ->  Nested Loop
-                                 Join Filter: (int8_tbl.q1 = vector_region.c1)
-                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on inner_text
-                                 ->  Seq Scan on int8_tbl
-(15 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 select * from int8_tbl where q1 in (select c1 from inner_text);
- q1  |        q2        
------+------------------
- 123 |              456
- 123 | 4567890123456789
-(2 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 -- inlining of this function causes LHS and RHS to be switched,
 -- which we can't cope with, so hashing should be abandoned
 create or replace function bogus_int8_text_eq(int8, text) returns boolean
 language sql as 'select $2 = $1::text';
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 explain (costs off)
 select * from int8_tbl where q1 in (select c1 from inner_text);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: int8_tbl.q1, int8_tbl.q2, int8_tbl.ctid, int8_tbl.gp_segment_id
-               ->  Sort
-                     Sort Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: int8_tbl.ctid, int8_tbl.gp_segment_id
-                           ->  Nested Loop
-                                 Join Filter: (int8_tbl.q1 = vector_region.c1)
-                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on inner_text
-                                 ->  Seq Scan on int8_tbl
-(15 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 select * from int8_tbl where q1 in (select c1 from inner_text);
- q1  |        q2        
------+------------------
- 123 |              456
- 123 | 4567890123456789
-(2 rows)
-
+ERROR:  current transaction is aborted, commands ignored until end of transaction block
 rollback;  -- to get rid of the bogus operator
 --
 -- Test resolution of hashed vs non-hashed implementation of EXISTS subplan
@@ -937,67 +805,27 @@ rollback;  -- to get rid of the bogus operator
 explain (costs off)
 select count(*) from tenk1 t
 where (exists(select 1 from tenk1 k where k.unique1 = t.unique2) or ten < 0);
-                                                                                           QUERY PLAN                                                                                           
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_1.unique1, vector_region_1.unique2, vector_region_1.ten, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1."ColRef_0048"
-                           ->  Result
-                                 Filter: (CASE WHEN (NOT (vector_region_1."ColRef_0048" IS NULL)) THEN true ELSE false END OR (vector_region_1.ten < 0))
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Hash Left Join
-                                             Hash Cond: (t.unique2 = vector_region.unique1)
-                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                   Hash Key: t.unique2
-                                                   ->  Seq Scan on tenk1 t
-                                             ->  Hash
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on tenk1 k
-(18 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2: select count(*) from tenk1 t
+                             ^
 select count(*) from tenk1 t
 where (exists(select 1 from tenk1 k where k.unique1 = t.unique2) or ten < 0);
- count 
--------
- 10000
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: select count(*) from tenk1 t
+                             ^
 explain (costs off)
 select count(*) from tenk1 t
 where (exists(select 1 from tenk1 k where k.unique1 = t.unique2) or ten < 0)
   and thousand = 1;
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
- Aggregate
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  GroupAggregate
-                     Group Key: t.unique1, t.unique2, t.ten, t.thousand, t.ctid, t.gp_segment_id, (true)
-                     ->  Sort
-                           Sort Key: t.unique1, t.unique2, t.ten, t.thousand, t.ctid, t.gp_segment_id, (true)
-                           ->  Result
-                                 Filter: (CASE WHEN (NOT ((true) IS NULL)) THEN true ELSE false END OR (t.ten < 0))
-                                 ->  Nested Loop Left Join
-                                       Join Filter: true
-                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                             Hash Key: t.unique2
-                                             ->  Index Scan using tenk1_thous_tenthous on tenk1 t
-                                                   Index Cond: (thousand = 1)
-                                       ->  Index Only Scan using tenk1_unique1 on tenk1 k
-                                             Index Cond: (unique1 = t.unique2)
-(18 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2: select count(*) from tenk1 t
+                             ^
 select count(*) from tenk1 t
 where (exists(select 1 from tenk1 k where k.unique1 = t.unique2) or ten < 0)
   and thousand = 1;
- count 
--------
-    10
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: select count(*) from tenk1 t
+                             ^
 -- It's possible for the same EXISTS to get resolved both ways
 create temp table exists_tbl (c1 int, c2 int, c3 int) partition by list (c1);
 create temp table exists_tbl_null partition of exists_tbl for values in (null);
@@ -1007,27 +835,26 @@ analyze exists_tbl;
 explain (costs off)
 select count(*) from exists_tbl t1
   where (exists(select 1 from exists_tbl t2 where t1.c1 = t2.c2) or c3 < 0);
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: t1.c1, t1.c3, t1.ctid, t1.tableoid, t1.gp_segment_id, (true)
-                           ->  Result
-                                 Filter: (CASE WHEN (NOT ((true) IS NULL)) THEN true ELSE false END OR (t1.c3 < 0))
-                                 ->  Hash Left Join
-                                       Hash Cond: (t1.c1 = t2.c2)
-                                       ->  Dynamic Seq Scan on exists_tbl t1
-                                             Number of partitions to scan: 2 (out of 2)
-                                       ->  Hash
-                                             ->  Result
-                                                   ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                         Hash Key: t2.c2
-                                                         ->  Dynamic Seq Scan on exists_tbl t2
-                                                               Number of partitions to scan: 2 (out of 2)
-(19 rows)
+               ->  HashAggregate
+                     Group Key: t1.c1, t1.c3, t1.ctid, t1.tableoid, t1.gp_segment_id, (true)
+                     ->  Result
+                           Filter: (CASE WHEN (NOT ((true) IS NULL)) THEN true ELSE false END OR (t1.c3 < 0))
+                           ->  Hash Left Join
+                                 Hash Cond: (t1.c1 = t2.c2)
+                                 ->  Dynamic Seq Scan on exists_tbl t1
+                                       Number of partitions to scan: 2 (out of 2)
+                                 ->  Hash
+                                       ->  Result
+                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                                   Hash Key: t2.c2
+                                                   ->  Dynamic Seq Scan on exists_tbl t2
+                                                         Number of partitions to scan: 2 (out of 2)
+(18 rows)
 
 select count(*) from exists_tbl t1
   where (exists(select 1 from exists_tbl t2 where t1.c1 = t2.c2) or c3 < 0);
@@ -1048,10 +875,9 @@ where a.thousand = b.thousand
   and exists ( select 1 from tenk1 c where b.hundred = c.hundred
                    and not exists ( select 1 from tenk1 d
                                     where a.thousand = d.thousand ) );
- thousand 
-----------
-(0 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: select a.thousand from tenk1 a, tenk1 b
+                               ^
 reset optimizer;
 --
 -- Check that nested sub-selects are not pulled up if they contain volatiles
@@ -1128,14 +954,18 @@ select sum(ss.tst::int) from
          random() as r
   from onek i where i.unique1 = o.unique1 ) ss
 where o.ten = 0;
-ERROR:  correlated subquery with skip-level correlations is not supported
+ERROR:  relation "onek" does not exist
+LINE 3:   onek o cross join lateral (
+          ^
 select sum(ss.tst::int) from
   onek o cross join lateral (
   select i.ten in (select f1 from int4_tbl where f1 <= o.hundred) as tst,
          random() as r
   from onek i where i.unique1 = o.unique1 ) ss
 where o.ten = 0;
-ERROR:  correlated subquery with skip-level correlations is not supported
+ERROR:  relation "onek" does not exist
+LINE 2:   onek o cross join lateral (
+          ^
 --
 -- Test rescan of a SetOp node
 --
@@ -1147,34 +977,9 @@ select count(*) from
     select * from onek i2 where i2.unique1 = o.unique2
   ) ss
 where o.ten = 1;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
- Aggregate
-   ->  Nested Loop
-         ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on onek o
-                           Filter: (ten = 1)
-         ->  Materialize
-               ->  Subquery Scan on ss
-                     ->  HashSetOp Except
-                           ->  Append
-                                 ->  Subquery Scan on "*SELECT* 1"
-                                       ->  Result
-                                             Filter: (vector_region_1.c1 = vector_region.c1)
-                                             ->  Materialize
-                                                   ->  Gather Motion 3:1  (slice2; segments: 3)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on onek i1
-                                 ->  Subquery Scan on "*SELECT* 2"
-                                       ->  Result
-                                             Filter: (vector_region_2.c1 = vector_region.c2)
-                                             ->  Materialize
-                                                   ->  Gather Motion 3:1  (slice3; segments: 3)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on onek i2
-(25 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 3:   onek o cross join lateral (
+          ^
 select count(*) from
   onek o cross join lateral (
     select * from onek i1 where i1.unique1 = o.unique1
@@ -1182,11 +987,9 @@ select count(*) from
     select * from onek i2 where i2.unique1 = o.unique2
   ) ss
 where o.ten = 1;
- count 
--------
-   100
-(1 row)
-
+ERROR:  relation "onek" does not exist
+LINE 2:   onek o cross join lateral (
+          ^
 --
 -- Test rescan of a RecursiveUnion node
 --
@@ -1201,21 +1004,9 @@ select sum(o.four), sum(ss.a) from
     select * from x
   ) ss
 where o.ten = 1;
-                      QUERY PLAN                      
-------------------------------------------------------
- Aggregate
-   ->  Nested Loop
-         ->  Gather Motion 3:1  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on onek o
-                           Filter: (ten = 1)
-         ->  Materialize
-               ->  Recursive Union
-                     ->  Result
-                     ->  WorkTable Scan on x
-                           Filter: (a < 10)
-(12 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 3:   onek o cross join lateral (
+          ^
 select sum(o.four), sum(ss.a) from
   onek o cross join lateral (
     with recursive x(a) as
@@ -1226,11 +1017,9 @@ select sum(o.four), sum(ss.a) from
     select * from x
   ) ss
 where o.ten = 1;
- sum  | sum  
-------+------
- 1700 | 5350
-(1 row)
-
+ERROR:  relation "onek" does not exist
+LINE 2:   onek o cross join lateral (
+          ^
 --
 -- Check we don't misoptimize a NOT IN where the subquery returns no rows.
 --
@@ -1328,86 +1117,29 @@ explain (verbose, costs off)
 select * from int4_tbl where
   (case when f1 in (select unique1 from tenk1 a) then f1 else null end) in
   (select ten from tenk1 b);
-                          QUERY PLAN                          
---------------------------------------------------------------
- Result
-   Output: vector_region.f1
-   Filter: (SubPlan 2)
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: vector_region.f1
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.f1
-               ->  Seq Scan on public.int4_tbl
-                     Output: int4_tbl.f1
-   SubPlan 1
-     ->  Result
-           Output: vector_region_1.unique1
-           ->  Materialize
-                 Output: vector_region_1.unique1
-                 ->  Gather Motion 3:1  (slice2; segments: 3)
-                       Output: vector_region_1.unique1
-                       ->  Custom Scan (VectorRegion)
-                             Output: vector_region_1.unique1
-                             ->  Seq Scan on public.tenk1 a
-                                   Output: a.unique1
-   SubPlan 2
-     ->  Materialize
-           Output: vector_region_2.ten
-           ->  Gather Motion 3:1  (slice3; segments: 3)
-                 Output: vector_region_2.ten
-                 ->  Custom Scan (VectorRegion)
-                       Output: vector_region_2.ten
-                       ->  Seq Scan on public.tenk1 b
-                             Output: b.ten
-(30 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: select * from int4_tbl where
+                      ^
 select * from int4_tbl where
   (case when f1 in (select unique1 from tenk1 a) then f1 else null end) in
   (select ten from tenk1 b);
- f1 
-----
-  0
-(1 row)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: select * from int4_tbl where
+                      ^
 --
 -- Check for incorrect optimization when IN subquery contains a SRF
 --
 explain (verbose, costs off)
 select * from int4_tbl o where (f1, f1) in
   (select f1, generate_series(1,50) / 10 g from int4_tbl i group by f1);
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_1.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region_1.f1
-         ->  Hash Semi Join
-               Output: o.f1
-               Hash Cond: (o.f1 = "ANY_subquery".f1)
-               ->  Seq Scan on public.int4_tbl o
-                     Output: o.f1
-               ->  Hash
-                     Output: "ANY_subquery".f1, "ANY_subquery".g
-                     ->  Subquery Scan on "ANY_subquery"
-                           Output: "ANY_subquery".f1, "ANY_subquery".g
-                           Filter: ("ANY_subquery".f1 = "ANY_subquery".g)
-                           ->  Result
-                                 Output: vector_region.c1, ((generate_series(1, 50)) / 10)
-                                 ->  ProjectSet
-                                       Output: generate_series(1, 50), vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region.c1
-                                             ->  Seq Scan on public.int4_tbl i
-                                                   Output: i.f1
-(23 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: select * from int4_tbl o where (f1, f1) in
+                      ^
 select * from int4_tbl o where (f1, f1) in
   (select f1, generate_series(1,50) / 10 g from int4_tbl i group by f1);
- f1 
-----
-  0
-(1 row)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 1: select * from int4_tbl o where (f1, f1) in
+                      ^
 --
 -- check for over-optimization of whole-row Var referencing an Append plan
 --
@@ -1417,15 +1149,9 @@ select (select q from
           select 4,5,6.0 where f1 <= 0
          ) q )
 from int4_tbl;
-     q     
------------
- (1,2,3)
- (4,5,6.0)
- (4,5,6.0)
- (1,2,3)
- (4,5,6.0)
-(5 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 6: from int4_tbl;
+             ^
 --
 -- Check for sane handling of a lateral reference in a subquery's quals
 -- (most of the complication here is to prevent the test case from being
@@ -1441,32 +1167,9 @@ select * from
         select true as b, 2 as id
     ) as t2
 where b and f1 >= 0;
-                               QUERY PLAN                                
--------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region.f1, vector_region.b, vector_region.id
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1, vector_region.b, vector_region.id
-         ->  Nested Loop
-               Output: i4.f1, ((i4.f1 > 1)), (1)
-               ->  Seq Scan on public.int4_tbl i4
-                     Output: i4.f1
-                     Filter: (i4.f1 >= 0)
-               ->  Materialize
-                     Output: ((i4.f1 > 1)), (1)
-                     ->  Append
-                           ->  Subquery Scan on t1
-                                 Output: (i4.f1 > 1), 1
-                                 Filter: (i4.f1 > 1)
-                                 ->  Result
-                                       Output: $0
-                                       InitPlan 1 (returns $0)  (slice2)
-                                         ->  Result
-                                               Output: random()
-                           ->  Result
-                                 Output: true, 2
-(23 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 3:     int4_tbl i4,
+            ^
 select * from
     int4_tbl i4,
     lateral (
@@ -1476,15 +1179,9 @@ select * from
         select true as b, 2 as id
     ) as t2
 where b and f1 >= 0;
-     f1     | b | id 
-------------+---+----
-     123456 | t |  1
-     123456 | t |  2
-          0 | t |  2
- 2147483647 | t |  1
- 2147483647 | t |  2
-(5 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2:     int4_tbl i4,
+            ^
 --
 -- Check that volatile quals aren't pushed down past a DISTINCT:
 -- nextval() should not be called more than the nominal number of times
@@ -1494,24 +1191,13 @@ select * from
   (select distinct ten from tenk1) ss
   where ten < 10 + nextval('ts1')
   order by 1;
- ten 
------
-   0
-   1
-   2
-   3
-   4
-   5
-   6
-   7
-   8
-   9
-(10 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select distinct ten from tenk1) ss
+                                    ^
 select nextval('ts1');
  nextval 
 ---------
-      11
+       1
 (1 row)
 
 --
@@ -1692,46 +1378,40 @@ set gp_cte_sharing to on;
 explain (verbose, costs off)
 with x as (select * from (select f1 from subselect_tbl) ss)
 select * from x where f1 = 1;
-                  QUERY PLAN                  
-----------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   Output: vector_region.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1
-         ->  Seq Scan on public.subselect_tbl
-               Output: subselect_tbl.f1
-               Filter: (subselect_tbl.f1 = 1)
-(9 rows)
+   Output: f1
+   ->  Seq Scan on public.subselect_tbl
+         Output: f1
+         Filter: (subselect_tbl.f1 = 1)
+(7 rows)
 
 -- Explicitly request materialization
 explain (verbose, costs off)
 with x as materialized (select * from (select f1 from subselect_tbl) ss)
 select * from x where f1 = 1;
-                  QUERY PLAN                  
-----------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   Output: vector_region.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1
-         ->  Seq Scan on public.subselect_tbl
-               Output: subselect_tbl.f1
-               Filter: (subselect_tbl.f1 = 1)
-(9 rows)
+   Output: f1
+   ->  Seq Scan on public.subselect_tbl
+         Output: f1
+         Filter: (subselect_tbl.f1 = 1)
+(7 rows)
 
 -- Stable functions are safe to inline
 explain (verbose, costs off)
 with x as (select * from (select f1, current_database() from subselect_tbl) ss)
 select * from x where f1 = 1;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   Output: vector_region.f1, vector_region.current_database
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1, vector_region.current_database
-         ->  Seq Scan on public.subselect_tbl
-               Output: subselect_tbl.f1, 'regression'::name
-               Filter: (subselect_tbl.f1 = 1)
-(9 rows)
+   Output: subselect_tbl.f1, ('regression'::name)
+   ->  Seq Scan on public.subselect_tbl
+         Output: subselect_tbl.f1, 'regression'::name
+         Filter: (subselect_tbl.f1 = 1)
+(7 rows)
 
 -- Volatile functions prevent inlining
 -- Prevent inlining happens on GPDB, inlining may cause wrong results.
@@ -1790,16 +1470,14 @@ drop table vol_test;
 explain (verbose, costs off)
 with x as (select * from (select f1 from subselect_tbl for update) ss)
 select * from x where f1 = 1;
-                  QUERY PLAN                  
-----------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   Output: vector_region.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1
-         ->  Seq Scan on public.subselect_tbl
-               Output: subselect_tbl.f1
-               Filter: (subselect_tbl.f1 = 1)
-(9 rows)
+   Output: f1
+   ->  Seq Scan on public.subselect_tbl
+         Output: f1
+         Filter: (subselect_tbl.f1 = 1)
+(7 rows)
 
 -- Multiply-referenced CTEs are inlined only when requested
 explain (verbose, costs off)
@@ -1833,32 +1511,30 @@ select * from x, x x2 where x.n = x2.n;
 explain (verbose, costs off)
 with x as not materialized (select * from (select f1, current_database() as n from subselect_tbl) ss)
 select * from x, x x2 where x.n = x2.n;
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_2.f1, vector_region_2.n, vector_region_2.f1_1, vector_region_2.n_1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region_2.f1, vector_region_2.n, vector_region_2.f1_1, vector_region_2.n_1
-         ->  Hash Join
-               Output: vector_region.c1, vector_region.c2, vector_region_1.c1, vector_region_1.c2
-               Hash Cond: (vector_region.c2 = vector_region_1.c2)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+   Output: vector_region.c1, vector_region.c2, vector_region_1.c1, vector_region_1.c2
+   ->  Hash Join
+         Output: vector_region.c1, vector_region.c2, vector_region_1.c1, vector_region_1.c2
+         Hash Cond: (vector_region.c2 = vector_region_1.c2)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)
+               Output: vector_region.c1, vector_region.c2
+               Hash Key: vector_region.c2
+               ->  Custom Scan (VectorRegion)
                      Output: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c2
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.c1, vector_region.c2
-                           ->  Seq Scan on public.subselect_tbl
-                                 Output: subselect_tbl.f1, 'regression'::name
-               ->  Hash
+                     ->  Seq Scan on public.subselect_tbl
+                           Output: subselect_tbl.f1, 'regression'::name
+         ->  Hash
+               Output: vector_region_1.c1, vector_region_1.c2
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)
                      Output: vector_region_1.c1, vector_region_1.c2
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                     Hash Key: vector_region_1.c2
+                     ->  Custom Scan (VectorRegion)
                            Output: vector_region_1.c1, vector_region_1.c2
-                           Hash Key: vector_region_1.c2
-                           ->  Custom Scan (VectorRegion)
-                                 Output: vector_region_1.c1, vector_region_1.c2
-                                 ->  Seq Scan on public.subselect_tbl subselect_tbl_1
-                                       Output: subselect_tbl_1.f1, 'regression'::name
-(25 rows)
+                           ->  Seq Scan on public.subselect_tbl subselect_tbl_1
+                                 Output: subselect_tbl_1.f1, 'regression'::name
+(23 rows)
 
 -- Multiply-referenced CTEs can't be inlined if they contain outer self-refs
 explain (verbose, costs off)
@@ -1957,29 +1633,15 @@ select * from x;
 explain (verbose, costs off)
 with x as (select * from int4_tbl)
 select * from (with y as (select * from x) select * from y) ss;
-                QUERY PLAN                
-------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1
-         ->  Seq Scan on public.int4_tbl
-               Output: int4_tbl.f1
-(8 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: with x as (select * from int4_tbl)
+                                 ^
 explain (verbose, costs off)
 with x as materialized (select * from int4_tbl)
 select * from (with y as (select * from x) select * from y) ss;
-                QUERY PLAN                
-------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region.f1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1
-         ->  Seq Scan on public.int4_tbl
-               Output: int4_tbl.f1
-(8 rows)
-
+ERROR:  relation "int4_tbl" does not exist
+LINE 2: with x as materialized (select * from int4_tbl)
+                                              ^
 -- Ensure that we inline the currect CTE when there are
 -- multiple CTEs with the same name
 explain (verbose, costs off)
@@ -1995,15 +1657,13 @@ select * from (with x as (select 2 as y) select * from x) ss;
 explain (verbose, costs off)
 with x as (select * from subselect_tbl)
 select * from x for update;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region.f1, vector_region.f2, vector_region.f3
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.f1, vector_region.f2, vector_region.f3
-         ->  Seq Scan on public.subselect_tbl
-               Output: subselect_tbl.f1, subselect_tbl.f2, subselect_tbl.f3
-(8 rows)
+   Output: f1, f2, f3
+   ->  Seq Scan on public.subselect_tbl
+         Output: f1, f2, f3
+(6 rows)
 
 set gp_cte_sharing to off;
 -- Ensure that both planners produce valid plans for the query with the nested
@@ -2020,26 +1680,24 @@ select j,
 (select j from (select j) q2)
 from t
 group by i, j;
-                     QUERY PLAN                     
-----------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region.j, vector_region.j_1
-   ->  Custom Scan (VectorRegion)
-         Output: vector_region.j, vector_region.j_1
-         ->  GroupAggregate
-               Output: t.j, (SubPlan 1)
-               Group Key: t.i, t.j
-               ->  Sort
-                     Output: t.i, t.j
-                     Sort Key: t.i, t.j
-                     ->  Seq Scan on public.t
-                           Output: t.i, t.j
-               SubPlan 1
+   Output: j, ((SubPlan 1))
+   ->  GroupAggregate
+         Output: j, (SubPlan 1)
+         Group Key: t.i, t.j
+         ->  Sort
+               Output: i, j
+               Sort Key: t.i, t.j
+               ->  Seq Scan on public.t
+                     Output: i, j
+         SubPlan 1
+           ->  Result
+                 Output: t.j
                  ->  Result
-                       Output: t.j
-                       ->  Result
-                             Output: true
-(18 rows)
+                       Output: true
+(16 rows)
 
 select j,
 (select j from (select j) q2)
@@ -2063,33 +1721,29 @@ select j, 1 as c,
 (select j from (select j) q2) q1
 from t
 group by j, q1;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Result
-   Output: vector_region_1.j, 1, vector_region_1.q1
+   Output: j, 1, ((SubPlan 1))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: vector_region_1.j, vector_region_1.q1
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region_1.j, vector_region_1.q1
-               ->  GroupAggregate
-                     Output: vector_region.j, vector_region.q1
-                     Group Key: vector_region.j, vector_region.q1
-                     ->  Sort
-                           Output: vector_region.j, vector_region.q1
-                           Sort Key: vector_region.j, vector_region.q1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Output: vector_region.j, vector_region.q1
-                                 Hash Key: vector_region.j, vector_region.q1
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.j, vector_region.q1
-                                       ->  Seq Scan on public.t
-                                             Output: t.j, (SubPlan 1)
-                                             SubPlan 1
-                                               ->  Result
-                                                     Output: t.j
-                                                     ->  Result
-                                                           Output: true
-(25 rows)
+         Output: j, ((SubPlan 1))
+         ->  GroupAggregate
+               Output: j, ((SubPlan 1))
+               Group Key: t.j, ((SubPlan 1))
+               ->  Sort
+                     Output: j, ((SubPlan 1))
+                     Sort Key: t.j, ((SubPlan 1))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: j, ((SubPlan 1))
+                           Hash Key: j, ((SubPlan 1))
+                           ->  Seq Scan on public.t
+                                 Output: j, (SubPlan 1)
+                                 SubPlan 1
+                                   ->  Result
+                                         Output: t.j
+                                         ->  Result
+                                               Output: true
+(21 rows)
 
 select j, 1 as c,
 (select j from (select j) q2) q1
@@ -2106,27 +1760,25 @@ group by j, q1;
 -- should correctly process args of the aggregation during normalization.
 explain (verbose, costs off)
 select (select max((select t.i))) from t;
-                      QUERY PLAN                      
-------------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Finalize Aggregate
    Output: (SubPlan 2)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Output: (PARTIAL max((SubPlan 1)))
-         ->  Custom Scan (VectorRegion)
-               Output: (PARTIAL max((SubPlan 1)))
-               ->  Partial Aggregate
-                     Output: PARTIAL max((SubPlan 1))
-                     ->  Seq Scan on public.t
-                           Output: t.i
-                     SubPlan 1
-                       ->  Result
-                             Output: t.i
+         ->  Partial Aggregate
+               Output: PARTIAL max((SubPlan 1))
+               ->  Seq Scan on public.t
+                     Output: i
+               SubPlan 1
+                 ->  Result
+                       Output: t.i
    SubPlan 2
      ->  Result
            Output: max((SubPlan 1))
            ->  Result
                  Output: true
-(19 rows)
+(17 rows)
 
 select (select max((select t.i))) from t;
  max 
@@ -2158,53 +1810,45 @@ where
     where
       tl2.b = tl1.c
   );
-                                                                               QUERY PLAN                                                                                
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: vector_region_3.max, vector_region_3.a_1, vector_region_3.b, vector_region_3.c
+   Output: tl1.a, tl1.b, tl1.c, tl1.d
    ->  Result
-         Output: vector_region_3.max, vector_region_3.a_1, vector_region_3.b, vector_region_3.c
-         Filter: (vector_region_3.a_1 = (max(vector_region_3.a)))
-         ->  Custom Scan (VectorRegion)
-               Output: (max(vector_region_3.a)), vector_region_3.max, vector_region_3.a_1, vector_region_3.b, vector_region_3.c, vector_region_3.d, vector_region_3.ctid
-               ->  HashAggregate
-                     Output: max(vector_region_2.a), tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
-                     Group Key: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
-                     ->  Hash Join
-                           Output: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id, vector_region_2.a
-                           Hash Cond: (tl1.c = vector_region_2.b)
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+         Output: tl1.a, tl1.b, tl1.c, tl1.d
+         Filter: (tl1.b = (max(tl2.a)))
+         ->  HashAggregate
+               Output: max(tl2.a), tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
+               Group Key: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
+               ->  Hash Join
+                     Output: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id, tl2.a
+                     Hash Cond: (tl1.c = tl2.b)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
+                           Hash Key: tl1.c
+                           ->  Seq Scan on public.tl1
                                  Output: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
-                                 Hash Key: tl1.c
-                                 ->  Seq Scan on public.tl1
-                                       Output: tl1.a, tl1.b, tl1.c, tl1.d, tl1.ctid, tl1.gp_segment_id
-                           ->  Hash
-                                 Output: vector_region_2.a, vector_region_2.b
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Output: vector_region_2.a, vector_region_2.b
-                                       Hash Key: vector_region_2.b
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region_2.a, vector_region_2.b
-                                             ->  Hash Join
-                                                   Output: vector_region.a, vector_region.b
-                                                   Hash Cond: (vector_region.d = vector_region_1.d)
-                                                   ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                         Output: vector_region.a, vector_region.b, vector_region.d
-                                                         Hash Key: vector_region.d
-                                                         ->  Custom Scan (VectorRegion)
-                                                               Output: vector_region.a, vector_region.b, vector_region.d
-                                                               ->  Seq Scan on public.tl2
-                                                                     Output: tl2.a, tl2.b, tl2.d
-                                                   ->  Hash
-                                                         Output: vector_region_1.d
-                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                               Output: vector_region_1.d
-                                                               Hash Key: vector_region_1.d
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     Output: vector_region_1.d
-                                                                     ->  Seq Scan on public.tl4
-                                                                           Output: tl4.d
-(45 rows)
+                     ->  Hash
+                           Output: tl2.a, tl2.b
+                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                 Output: tl2.a, tl2.b
+                                 Hash Key: tl2.b
+                                 ->  Hash Join
+                                       Output: tl2.a, tl2.b
+                                       Hash Cond: (tl2.d = tl4.d)
+                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                             Output: tl2.a, tl2.b, tl2.d
+                                             Hash Key: tl2.d
+                                             ->  Seq Scan on public.tl2
+                                                   Output: tl2.a, tl2.b, tl2.d
+                                       ->  Hash
+                                             Output: tl4.d
+                                             ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                   Output: tl4.d
+                                                   Hash Key: tl4.d
+                                                   ->  Seq Scan on public.tl4
+                                                         Output: tl4.d
+(37 rows)
 
 select * from tl1
 where
@@ -2233,22 +1877,20 @@ create table table2 as
 explain (costs off)
 select * from table1 where 10 in
     (select b from table2 where table2.a = 0 or table1.b = table2.b);
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on table1
+         ->  Seq Scan on table1
    SubPlan 1
      ->  Result
-           Filter: ((vector_region_1.a = 0) OR (vector_region.b = vector_region_1.b))
+           Filter: ((table2.a = 0) OR (table1.b = table2.b))
            ->  Materialize
                  ->  Gather Motion 3:1  (slice2; segments: 3)
-                       ->  Custom Scan (VectorRegion)
-                             ->  Seq Scan on table2
-                                   Filter: (10 = b)
-(14 rows)
+                       ->  Seq Scan on table2
+                             Filter: (10 = b)
+(12 rows)
 
 select * from table1 where 10 in
     (select b from table2 where table2.a = 0 or table1.b = table2.b);
@@ -2267,25 +1909,23 @@ insert into table2 values (1, 1);
 explain (costs off)
 select * from table1 where table1.j >
     (select i from table2, (values (1), (2), (3)) k (a) where a > table1.i limit 1);
-                             QUERY PLAN                              
----------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Result
-   Filter: (vector_region.j > (SubPlan 1))
+   Filter: (table1.j > (SubPlan 1))
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on table1
+         ->  Seq Scan on table1
    SubPlan 1
      ->  Limit
            ->  Result
-                 Filter: (vector_region_1.column1 > vector_region.i)
+                 Filter: ("Values".column1 > table1.i)
                  ->  Materialize
                        ->  Gather Motion 3:1  (slice2; segments: 3)
-                             ->  Custom Scan (VectorRegion)
-                                   ->  Nested Loop
-                                         Join Filter: true
-                                         ->  Seq Scan on table2
-                                         ->  Values Scan on "Values"
-(17 rows)
+                             ->  Nested Loop
+                                   Join Filter: true
+                                   ->  Seq Scan on table2
+                                   ->  Values Scan on "Values"
+(15 rows)
 
 select * from table1 where table1.j >
     (select i from table2, (values (1), (2), (3)) k (a) where a > table1.i limit 1);

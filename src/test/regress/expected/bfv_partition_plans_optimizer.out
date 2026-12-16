@@ -855,6 +855,7 @@ reset optimizer_segments;
 -- SETUP
 -- start_ignore
 DROP TABLE IF EXISTS bar;
+NOTICE:  table "bar" does not exist, skipping
 -- end_ignore
 CREATE TABLE bar (b int, c int)
 PARTITION BY RANGE (b)
@@ -869,42 +870,42 @@ ANALYZE bar;
 SELECT b FROM bar GROUP BY b;
  b  
 ----
-  1
-  0
- 12
  15
-  2
-  3
-  4
-  7
+  0
+  1
+ 12
   8
- 16
- 18
  19
-  5
-  6
-  9
- 10
+  7
+ 18
+  4
+  2
+ 16
+  3
+ 17
  11
  13
+ 10
+  9
+  5
+  6
  14
- 17
 (20 rows)
 
 EXPLAIN SELECT b FROM bar GROUP BY b;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.05 rows=20 width=4)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.05 rows=7 width=4)
-         ->  HashAggregate  (cost=0.00..431.05 rows=7 width=4)
-               Group Key: bar.b
-               ->  Dynamic Seq Scan on bar  (cost=0.00..431.01 rows=334 width=4)
-                     Number of partitions to scan: 2 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+   ->  HashAggregate  (cost=0.00..431.05 rows=7 width=4)
+         Group Key: b
+         ->  Dynamic Seq Scan on bar  (cost=0.00..431.01 rows=334 width=4)
+               Number of partitions to scan: 2 (out of 2)
+ Optimizer: GPORCA
+(6 rows)
 
 -- CLEANUP
 DROP TABLE IF EXISTS foo;
+NOTICE:  table "foo" does not exist, skipping
 DROP TABLE IF EXISTS bar;
 -- Test EXPLAIN ANALYZE on a partitioned table. There used to be a bug, where
 -- you got an internal error with this, because the EXPLAIN ANALYZE sends the
@@ -927,22 +928,22 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 explain analyze select a.* from mpp8031 a, mpp8031 b where a.oid = b.oid;
                                                           QUERY PLAN                                                           
 -------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=16) (actual time=2.908..2.910 rows=0 loops=1)
-   ->  Hash Join  (cost=0.00..862.00 rows=1 width=16) (actual time=0.000..2.609 rows=0 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=16) (actual time=5.259..5.261 rows=0 loops=1)
+   ->  Hash Join  (cost=0.00..862.00 rows=1 width=16) (actual time=0.000..4.624 rows=0 loops=1)
          Hash Cond: (a.oid = b.oid)
          ->  Dynamic Seq Scan on mpp8031 a  (cost=0.00..431.00 rows=1 width=16) (never executed)
                Number of partitions to scan: 4 (out of 4)
-         ->  Hash  (cost=431.00..431.00 rows=1 width=4) (actual time=0.000..0.295 rows=0 loops=1)
+         ->  Hash  (cost=431.00..431.00 rows=1 width=4) (actual time=0.000..1.012 rows=0 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-               ->  Dynamic Seq Scan on mpp8031 b  (cost=0.00..431.00 rows=1 width=4) (actual time=0.000..0.290 rows=0 loops=1)
+               ->  Dynamic Seq Scan on mpp8031 b  (cost=0.00..431.00 rows=1 width=4) (actual time=0.000..1.006 rows=0 loops=1)
                      Number of partitions to scan: 4 (out of 4)
                      Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
- Planning Time: 13.105 ms
+ Optimizer: GPORCA
+ Planning Time: 13.041 ms
    (slice0)    Executor memory: 38K bytes.
    (slice1)    Executor memory: 4155K bytes avg x 3 workers, 4155K bytes max (seg0).  Work_mem: 4096K bytes max.
  Memory used:  128000kB
- Execution Time: 3.316 ms
+ Execution Time: 5.745 ms
 (16 rows)
 
 drop table mpp8031;
@@ -975,20 +976,22 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Multi-level partitioned tables
 CREATE INDEX part_tbl_idx 
 ON part_tbl(profile_key);
+-- start_ignore
+analyze part_tbl;
+-- end_ignore
 EXPLAIN SELECT * FROM part_tbl WHERE profile_key = 99999999;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Multi-level partitioned tables
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                
+----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2.11 rows=6 width=25)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..2.03 rows=2 width=25)
-         ->  Append  (cost=0.00..2.03 rows=2 width=25)
-               ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_package5  (cost=0.00..1.01 rows=1 width=25)
-                     Filter: (profile_key = '99999999'::numeric)
-               ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_other_services  (cost=0.00..1.01 rows=1 width=25)
-                     Filter: (profile_key = '99999999'::numeric)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Append  (cost=0.00..2.03 rows=2 width=25)
+         ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_package5  (cost=0.00..1.01 rows=1 width=25)
+               Filter: (profile_key = '99999999'::numeric)
+         ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_other_services  (cost=0.00..1.01 rows=1 width=25)
+               Filter: (profile_key = '99999999'::numeric)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 SELECT * FROM part_tbl WHERE profile_key = 99999999;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -1051,7 +1054,7 @@ explain select * from r_part r1, r_part r2 where r1.a=1; -- should eliminate par
                      ->  Dynamic Seq Scan on r_part r1  (cost=0.00..431.00 rows=1 width=8)
                            Number of partitions to scan: 1 (out of 9)
                            Filter: (a = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (11 rows)
 
 -- the numbers in the filter should be both on segment 0
@@ -1062,7 +1065,7 @@ explain select * from r_part where a in (7,8); -- should eliminate partitions
    ->  Dynamic Seq Scan on r_part  (cost=0.00..431.00 rows=1 width=8)
          Number of partitions to scan: 2 (out of 9)
          Filter: (a = ANY ('{7,8}'::integer[]))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test partition elimination in prepared statements
@@ -1096,7 +1099,7 @@ explain select * from r_part where a = 1 order by a,b; -- should eliminate parti
          ->  Dynamic Seq Scan on r_part  (cost=0.00..431.00 rows=1 width=8)
                Number of partitions to scan: 1 (out of 9)
                Filter: (a = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 --force_explain
@@ -1110,7 +1113,7 @@ explain execute f1(1); -- should eliminate partitions
          ->  Dynamic Seq Scan on r_part  (cost=0.00..431.00 rows=1 width=8)
                Number of partitions to scan: 1 (out of 9)
                Filter: (a = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 --force_explain
@@ -1124,7 +1127,7 @@ explain execute f2(2); -- should eliminate partitions
          ->  Dynamic Seq Scan on r_part  (cost=0.00..431.00 rows=1 width=8)
                Number of partitions to scan: 1 (out of 9)
                Filter: (a = 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 -- Test partition elimination on CO tables
@@ -1137,7 +1140,7 @@ explain select * from r_co where a=2; -- should eliminate partitions
    ->  Dynamic Seq Scan on r_co  (cost=0.00..431.00 rows=1 width=8)
          Number of partitions to scan: 1 (out of 9)
          Filter: (a = 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- test partition elimination in prepared statements on CO tables
@@ -1153,7 +1156,7 @@ explain execute f3(2); -- should eliminate partitions
          ->  Dynamic Seq Scan on r_co  (cost=0.00..431.00 rows=1 width=8)
                Number of partitions to scan: 1 (out of 9)
                Filter: (a = 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 -- start_ignore
@@ -1187,7 +1190,7 @@ explain select * from fact where dd < '2009-01-02'::date; -- partitions eliminat
    ->  Dynamic Seq Scan on fact  (cost=0.00..431.00 rows=1 width=16)
          Number of partitions to scan: 1 (out of 4)
          Filter: (dd < '01-02-2009'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 explain select * from fact where dd < to_date('2009-01-02','YYYY-MM-DD'); -- partitions eliminated
@@ -1197,7 +1200,7 @@ explain select * from fact where dd < to_date('2009-01-02','YYYY-MM-DD'); -- par
    ->  Dynamic Seq Scan on fact  (cost=0.00..431.00 rows=1 width=16)
          Number of partitions to scan: 1 (out of 4)
          Filter: (dd < '01-02-2009'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 explain select * from fact where dd < current_date; --partitions eliminated
@@ -1206,8 +1209,8 @@ explain select * from fact where dd < current_date; --partitions eliminated
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=16)
    ->  Dynamic Seq Scan on fact  (cost=0.00..431.00 rows=1 width=16)
          Number of partitions to scan: 1 (out of 4)
-         Filter: (dd < '11-29-2026'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+         Filter: (dd < '12-16-2026'::date)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test partition elimination in prepared statements
@@ -1220,7 +1223,7 @@ explain execute f1('2009-01-02'::date); -- should eliminate partitions
    ->  Dynamic Seq Scan on fact  (cost=0.00..431.00 rows=1 width=16)
          Number of partitions to scan: 1 (out of 4)
          Filter: (dd < '01-02-2009'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- force_explain
@@ -1231,7 +1234,7 @@ explain execute f1(to_date('2009-01-02', 'YYYY-MM-DD')); -- should eliminate par
    ->  Dynamic Seq Scan on fact  (cost=0.00..431.00 rows=1 width=16)
          Number of partitions to scan: 1 (out of 4)
          Filter: (dd < '01-02-2009'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- start_ignore
@@ -1267,21 +1270,21 @@ EXPLAIN (COSTS OFF) DELETE FROM delete_from_indexed_pt WHERE b=1;
    ->  Dynamic Seq Scan on delete_from_indexed_pt
          Number of partitions to scan: 1 (out of 3)
          Filter: (b = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 DELETE FROM delete_from_indexed_pt WHERE b=1;
 SELECT * FROM delete_from_indexed_pt;
  a  | b 
 ----+---
-  6 | 0
-  5 | 5
-  9 | 3
- 10 | 4
   2 | 2
   8 | 2
   3 | 3
   4 | 4
+  6 | 0
+  5 | 5
+  9 | 3
+ 10 | 4
 (8 rows)
 
 -- Validate that basic DELETE on partition table using DPE functions properly
@@ -1327,7 +1330,7 @@ EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE) DELETE FROM delete_from_pt
                                                          ->  Partition Selector (selector id: $1) (actual rows=1 loops=1)
                                                                ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=1 loops=1)
                                                                      ->  Seq Scan on t (actual rows=1 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (31 rows)
 
 SELECT * FROM delete_from_pt order by a;

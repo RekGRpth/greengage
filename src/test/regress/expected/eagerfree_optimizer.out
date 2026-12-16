@@ -22,12 +22,6 @@ set gp_motion_cost_per_row = 0.1;
 select d, count(*) from smallt group by d;
      d      | count 
 ------------+-------
- 01-07-2011 |     5
- 01-08-2011 |     5
- 01-13-2011 |     5
- 01-15-2011 |     5
- 01-17-2011 |     5
- 01-18-2011 |     5
  01-01-2011 |     5
  01-02-2011 |     5
  01-03-2011 |     5
@@ -42,27 +36,33 @@ select d, count(*) from smallt group by d;
  01-16-2011 |     5
  01-19-2011 |     5
  01-20-2011 |     5
+ 01-07-2011 |     5
+ 01-08-2011 |     5
+ 01-13-2011 |     5
+ 01-15-2011 |     5
+ 01-17-2011 |     5
+ 01-18-2011 |     5
 (20 rows)
 
 explain analyze select d, count(*) from smallt group by d;
-                                                                       QUERY PLAN                                                                        
----------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.01 rows=20 width=12) (actual time=45.262..59.291 rows=20 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=7 width=12) (actual time=0.000..31.234 rows=7 loops=1)
-         ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=31.221..31.230 rows=7 loops=1)
-               Group Key: vector_region.d
-               ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=0.001..0.002 rows=35 loops=1)
-                     Sort Key: vector_region.d
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=5.274..15.341 rows=35 loops=1)
-                           Hash Key: vector_region.d
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.000..0.028 rows=50 loops=1)
-                                 ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (never executed)
- Planning Time: 7.903 ms
-   (slice0)    Executor memory: 152K bytes.
-   (slice1)    Executor memory: 105K bytes avg x 3 workers, 105K bytes max (seg0).
-   (slice2)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
- Memory used:  256000kB
- Execution Time: 62.541 ms
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.01 rows=20 width=12) (actual time=1.703..1.731 rows=20 loops=1)
+   ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=1.476..1.562 rows=7 loops=1)
+         Group Key: d
+         ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=1.456..1.498 rows=35 loops=1)
+               Sort Key: d
+               Sort Method:  quicksort  Memory: 78kB
+               Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=1.356..1.397 rows=35 loops=1)
+                     Hash Key: d
+                     ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.015..0.086 rows=50 loops=1)
+ Planning Time: 8.344 ms
+   (slice0)    Executor memory: 41K bytes.
+   (slice1)    Executor memory: 48K bytes avg x 3 workers, 48K bytes max (seg1).  Work_mem: 27K bytes max.
+   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
+ Memory used:  128000kB
+ Execution Time: 2.388 ms
 (17 rows)
 
 select * from
@@ -72,12 +72,9 @@ select d, count(*) from smallt group by d;
 where stats_name = 'executor_mem_lines'
 or stats_name = 'workmem_wanted_lines'
 order by stats_name;
-      stats_name      | stats_value 
-----------------------+-------------
- executor_mem_lines   |           0
- workmem_wanted_lines |           0
-(2 rows)
-
+ERROR:  schema "test_util" does not exist
+LINE 2:   test_util.extract_plan_stats($$
+          ^
 set statement_mem=2560;
 select count(*) from (select i, t, d, count(*) from bigt group by i, t, d) tmp;
  count  
@@ -88,20 +85,20 @@ select count(*) from (select i, t, d, count(*) from bigt group by i, t, d) tmp;
 explain analyze select count(*) from (select i, t, d, count(*) from bigt group by i, t, d) tmp;
                                                                QUERY PLAN                                                                
 -----------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..571.26 rows=1 width=8) (actual time=1013.443..1013.446 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..571.26 rows=1 width=8) (actual time=901.738..1004.308 rows=3 loops=1)
-         ->  Partial Aggregate  (cost=0.00..571.26 rows=1 width=8) (actual time=896.027..896.030 rows=1 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..571.26 rows=333334 width=1) (actual time=689.029..948.504 rows=44538 loops=1)
-                     ->  HashAggregate  (cost=0.00..571.26 rows=333334 width=1) (actual time=689.028..939.892 rows=44538 loops=1)
+ Finalize Aggregate  (cost=0.00..571.26 rows=1 width=8) (actual time=563.159..563.165 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..571.26 rows=1 width=8) (actual time=556.038..563.143 rows=3 loops=1)
+         ->  Partial Aggregate  (cost=0.00..571.26 rows=1 width=8) (actual time=562.860..562.867 rows=1 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..571.26 rows=333334 width=1) (actual time=236.958..510.441 rows=44538 loops=1)
+                     ->  HashAggregate  (cost=0.00..571.26 rows=333334 width=1) (actual time=236.957..420.718 rows=44538 loops=1)
                            Group Key: bigt.i, bigt.t, bigt.d
                            Planned Partitions: 16
                            ->  Seq Scan on bigt  (cost=0.00..439.80 rows=333334 width=18) (never executed)
- Planning Time: 10.779 ms
-   (slice0)    Executor memory: 305K bytes.
- * (slice1)    Executor memory: 3657K bytes avg x 3 workers, 3657K bytes max (seg1).  Work_mem: 922K bytes max, 4506K bytes wanted.
+ Planning Time: 11.360 ms
+   (slice0)    Executor memory: 369K bytes.
+ * (slice1)    Executor memory: 3785K bytes avg x 3 workers, 3785K bytes max (seg1).  Work_mem: 1050K bytes max, 4634K bytes wanted.
  Memory used:  2560kB
- Memory wanted:  9410kB
- Execution Time: 1014.731 ms
+ Memory wanted:  9666kB
+ Execution Time: 566.581 ms
 (15 rows)
 
 set statement_mem=128000;
@@ -115,23 +112,21 @@ select count(distinct d) from smallt;
 (1 row)
 
 explain analyze select count(distinct d) from smallt;
-                                                                       QUERY PLAN                                                                        
----------------------------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=17.575..17.578 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=12.907..12.918 rows=3 loops=1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8) (actual time=12.209..12.212 rows=1 loops=1)
-               ->  Partial Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=0.006..2.140 rows=1 loops=1)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=9.342..10.489 rows=35 loops=1)
-                           Hash Key: vector_region.d
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.000..0.028 rows=50 loops=1)
-                                 ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (never executed)
- Planning Time: 12.501 ms
-   (slice0)    Executor memory: 203K bytes.
-   (slice1)    Executor memory: 111K bytes avg x 3 workers, 111K bytes max (seg0).
-   (slice2)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
+                                                                    QUERY PLAN                                                                    
+--------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=1.557..1.562 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=1.539..1.545 rows=3 loops=1)
+         ->  Partial Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=1.393..1.398 rows=1 loops=1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=1.285..1.332 rows=35 loops=1)
+                     Hash Key: d
+                     ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.012..0.077 rows=50 loops=1)
+ Planning Time: 9.339 ms
+   (slice0)    Executor memory: 41K bytes.
+   (slice1)    Executor memory: 26K bytes avg x 3 workers, 26K bytes max (seg0).
+   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
  Memory used:  128000kB
- Execution Time: 18.657 ms
-(15 rows)
+ Execution Time: 2.127 ms
+(13 rows)
 
 set statement_mem=2560;
 select count(distinct d) from bigt;
@@ -141,22 +136,22 @@ select count(distinct d) from bigt;
 (1 row)
 
 explain analyze select count(distinct d) from bigt;
-                                                                            QUERY PLAN                                                                             
--------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..446.60 rows=1 width=8) (actual time=1260.975..1260.978 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..446.60 rows=1 width=8) (actual time=1246.083..1255.975 rows=3 loops=1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..446.60 rows=1 width=8) (actual time=1250.144..1250.147 rows=1 loops=1)
-               ->  Partial Aggregate  (cost=0.00..446.60 rows=1 width=8) (actual time=0.074..355.595 rows=1 loops=1)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..446.45 rows=333334 width=4) (actual time=13.843..846.927 rows=334920 loops=1)
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate  (cost=0.00..446.60 rows=1 width=8) (actual time=880.247..880.254 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..446.60 rows=1 width=8) (actual time=868.633..880.221 rows=3 loops=1)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..446.60 rows=1 width=8) (actual time=880.065..880.072 rows=1 loops=1)
+               ->  Partial Aggregate  (cost=0.00..446.60 rows=1 width=8) (actual time=0.101..105.978 rows=1 loops=1)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..446.45 rows=333334 width=4) (actual time=4.864..412.884 rows=334920 loops=1)
                            Hash Key: vector_region.d
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..439.80 rows=333334 width=4) (actual time=0.000..105.802 rows=334620 loops=1)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..439.80 rows=333334 width=4) (actual time=0.001..402.685 rows=334620 loops=1)
                                  ->  Seq Scan on bigt  (cost=0.00..439.80 rows=333334 width=4) (never executed)
- Planning Time: 10.228 ms
-   (slice0)    Executor memory: 204K bytes.
+ Planning Time: 10.788 ms
+   (slice0)    Executor memory: 205K bytes.
    (slice1)    Executor memory: 2723K bytes avg x 3 workers, 2723K bytes max (seg0).
-   (slice2)    Executor memory: 81K bytes avg x 3 workers, 81K bytes max (seg0).
+   (slice2)    Executor memory: 82K bytes avg x 3 workers, 82K bytes max (seg0).
  Memory used:  2560kB
- Execution Time: 1270.044 ms
+ Execution Time: 880.971 ms
 (15 rows)
 
 set statement_mem=128000;
@@ -170,13 +165,6 @@ select t1.*, t2.* from
 where t1.d = t2.d;
      d      | count |     d      | sum 
 ------------+-------+------------+-----
- 01-06-2011 |     5 | 01-06-2011 |  25
- 01-10-2011 |     5 | 01-10-2011 |  45
- 01-12-2011 |     5 | 01-12-2011 |   5
- 01-14-2011 |     5 | 01-14-2011 |  15
- 01-16-2011 |     5 | 01-16-2011 |  25
- 01-19-2011 |     5 | 01-19-2011 |  40
- 01-20-2011 |     5 | 01-20-2011 |  45
  01-07-2011 |     5 | 01-07-2011 |  30
  01-08-2011 |     5 | 01-08-2011 |  35
  01-13-2011 |     5 | 01-13-2011 |  10
@@ -190,45 +178,51 @@ where t1.d = t2.d;
  01-05-2011 |     5 | 01-05-2011 |  20
  01-09-2011 |     5 | 01-09-2011 |  40
  01-11-2011 |     5 | 01-11-2011 |   0
+ 01-06-2011 |     5 | 01-06-2011 |  25
+ 01-10-2011 |     5 | 01-10-2011 |  45
+ 01-12-2011 |     5 | 01-12-2011 |   5
+ 01-14-2011 |     5 | 01-14-2011 |  15
+ 01-16-2011 |     5 | 01-16-2011 |  25
+ 01-19-2011 |     5 | 01-19-2011 |  40
+ 01-20-2011 |     5 | 01-20-2011 |  45
 (20 rows)
 
 explain analyze select t1.*, t2.* from
 (select d, count(*) from smallt group by d) as t1, (select d, sum(i) from smallt group by d) as t2
 where t1.d = t2.d;
-                                                                             QUERY PLAN                                                                             
---------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.02 rows=20 width=24) (actual time=97.354..97.370 rows=20 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.02 rows=7 width=24) (actual time=44.555..44.562 rows=7 loops=1)
-         ->  Hash Join  (cost=0.00..862.02 rows=7 width=24) (actual time=44.555..44.561 rows=7 loops=1)
-               Hash Cond: (vector_region_1.d = vector_region_3.sum)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 7 of 131072 buckets.
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=7 width=12) (actual time=0.051..0.060 rows=7 loops=1)
-                     ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=0.050..0.057 rows=7 loops=1)
-                           Group Key: vector_region.d
-                           ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=0.001..0.002 rows=35 loops=1)
-                                 Sort Key: vector_region.d
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.008..0.015 rows=35 loops=1)
-                                       Hash Key: vector_region.d
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.000..0.029 rows=50 loops=1)
-                                             ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (never executed)
-               ->  Hash  (cost=431.01..431.01 rows=7 width=12) (actual time=44.390..44.392 rows=7 loops=1)
-                     Buckets: 131072  Batches: 1  Memory Usage: 1025kB
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=7 width=12) (actual time=1.617..1.625 rows=7 loops=1)
-                           ->  HashAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=1.616..1.621 rows=7 loops=1)
-                                 Group Key: vector_region_2.d
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=34 width=8) (actual time=0.007..0.014 rows=35 loops=1)
-                                       Hash Key: vector_region_2.d
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=8) (actual time=0.000..0.033 rows=50 loops=1)
-                                             ->  Seq Scan on smallt smallt_1  (cost=0.00..431.00 rows=34 width=8) (never executed)
- Planning Time: 17.199 ms
-   (slice0)    Executor memory: 647K bytes.
- * (slice1)    Executor memory: 1603K bytes avg x 3 workers, 1603K bytes max (seg0).  Work_mem: 1025K bytes max, 25K bytes wanted.
-   (slice2)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
-   (slice3)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
+                                                                       QUERY PLAN                                                                       
+--------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.02 rows=20 width=24) (actual time=2.075..2.139 rows=20 loops=1)
+   ->  Hash Join  (cost=0.00..862.02 rows=7 width=24) (actual time=1.511..1.877 rows=7 loops=1)
+         Hash Cond: (smallt.d = smallt_1.d)
+         Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 7 of 131072 buckets.
+         ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=0.107..0.185 rows=7 loops=1)
+               Group Key: smallt.d
+               ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=0.093..0.131 rows=35 loops=1)
+                     Sort Key: smallt.d
+                     Sort Method:  quicksort  Memory: 78kB
+                     Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 1)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.005..0.045 rows=35 loops=1)
+                           Hash Key: smallt.d
+                           ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.012..0.072 rows=50 loops=1)
+         ->  Hash  (cost=431.01..431.01 rows=7 width=12) (actual time=1.358..1.363 rows=7 loops=1)
+               Buckets: 131072  Batches: 1  Memory Usage: 1025kB
+               ->  HashAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=1.331..1.347 rows=7 loops=1)
+                     Group Key: smallt_1.d
+                     Extra Text: (seg0)   hash table(s): 1; chain length 2.0 avg, 2 max; using 6 of 8 buckets; total 0 expansions.
+ 
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=34 width=8) (actual time=1.181..1.264 rows=35 loops=1)
+                           Hash Key: smallt_1.d
+                           ->  Seq Scan on smallt smallt_1  (cost=0.00..431.00 rows=34 width=8) (actual time=0.013..0.073 rows=50 loops=1)
+ Planning Time: 24.731 ms
+   (slice0)    Executor memory: 61K bytes.
+ * (slice1)    Executor memory: 1124K bytes avg x 3 workers, 1124K bytes max (seg2).  Work_mem: 1025K bytes max, 25K bytes wanted.
+   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
+   (slice3)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
  Memory used:  128000kB
- Memory wanted:  1125kB
- Execution Time: 111.230 ms
-(32 rows)
+ Memory wanted:  775kB
+ Execution Time: 2.867 ms
+(31 rows)
 
 select * from
   test_util.extract_plan_stats($$
@@ -239,12 +233,9 @@ where t1.d = t2.d;
 where stats_name = 'executor_mem_lines'
 or stats_name = 'workmem_wanted_lines'
 order by stats_name;
-      stats_name      | stats_value 
-----------------------+-------------
- executor_mem_lines   |           0
- workmem_wanted_lines |           0
-(2 rows)
-
+ERROR:  schema "test_util" does not exist
+LINE 2:   test_util.extract_plan_stats($$
+          ^
 set enable_nestloop=off;
 set enable_hashjoin=on;
 -- Rescan on Agg (with Material in the inner side of nestloop)
@@ -255,52 +246,49 @@ select t1.*, t2.* from
 where t1.i = t2.i;
  i | count | i | sum 
 ---+-------+---+-----
- 2 |    10 | 2 |  20
- 3 |    10 | 3 |  30
- 4 |    10 | 4 |  40
- 7 |    10 | 7 |  70
- 8 |    10 | 8 |  80
  0 |    10 | 0 |   0
  1 |    10 | 1 |  10
  5 |    10 | 5 |  50
  6 |    10 | 6 |  60
  9 |    10 | 9 |  90
+ 2 |    10 | 2 |  20
+ 3 |    10 | 3 |  30
+ 4 |    10 | 4 |  40
+ 7 |    10 | 7 |  70
+ 8 |    10 | 8 |  80
 (10 rows)
 
 explain analyze select t1.*, t2.* from
 (select i, count(*) from smallt group by i) as t1, (select i, sum(i) from smallt group by i) as t2
 where t1.i = t2.i;
-                                                                       QUERY PLAN                                                                        
----------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.01 rows=10 width=24) (actual time=25.856..41.195 rows=10 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.01 rows=4 width=24) (actual time=27.134..27.144 rows=5 loops=1)
-         ->  Hash Join  (cost=0.00..862.01 rows=4 width=24) (actual time=27.133..27.141 rows=5 loops=1)
-               Hash Cond: (vector_region.i = vector_region_1.sum)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 131072 buckets.
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=4 width=12) (actual time=0.063..0.075 rows=5 loops=1)
-                     ->  GroupAggregate  (cost=0.00..431.01 rows=4 width=12) (actual time=0.062..0.073 rows=5 loops=1)
-                           Group Key: smallt.i
-                           ->  Sort  (cost=0.00..431.00 rows=34 width=4) (actual time=0.047..0.053 rows=50 loops=1)
-                                 Sort Key: smallt.i
-                                 Sort Method:  quicksort  Memory: 79kB
-                                 Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 0)
-                                 ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.022..0.032 rows=50 loops=1)
-               ->  Hash  (cost=431.01..431.01 rows=4 width=12) (actual time=26.956..26.960 rows=5 loops=1)
-                     Buckets: 131072  Batches: 1  Memory Usage: 1025kB
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=4 width=12) (actual time=26.925..26.945 rows=5 loops=1)
-                           ->  GroupAggregate  (cost=0.00..431.01 rows=4 width=12) (actual time=26.924..26.940 rows=5 loops=1)
-                                 Group Key: smallt_1.i
-                                 ->  Sort  (cost=0.00..431.00 rows=34 width=4) (actual time=26.895..26.906 rows=50 loops=1)
-                                       Sort Key: smallt_1.i
-                                       Sort Method:  quicksort  Memory: 79kB
-                                       Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 0)
-                                       ->  Seq Scan on smallt smallt_1  (cost=0.00..431.00 rows=34 width=4) (actual time=26.863..26.875 rows=50 loops=1)
- Planning Time: 15.664 ms
-   (slice0)    Executor memory: 419K bytes.
-   (slice1)    Executor memory: 1406K bytes avg x 3 workers, 1406K bytes max (seg0).  Work_mem: 1025K bytes max.
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.01 rows=10 width=24) (actual time=0.921..1.261 rows=10 loops=1)
+   ->  Hash Join  (cost=0.00..862.01 rows=4 width=24) (actual time=0.589..0.970 rows=5 loops=1)
+         Hash Cond: (smallt.i = smallt_1.i)
+         Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 131072 buckets.
+         ->  GroupAggregate  (cost=0.00..431.01 rows=4 width=12) (actual time=0.155..0.260 rows=5 loops=1)
+               Group Key: smallt.i
+               ->  Sort  (cost=0.00..431.00 rows=34 width=4) (actual time=0.126..0.185 rows=50 loops=1)
+                     Sort Key: smallt.i
+                     Sort Method:  quicksort  Memory: 79kB
+                     Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 0)
+                     ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.005..0.064 rows=50 loops=1)
+         ->  Hash  (cost=431.01..431.01 rows=4 width=12) (actual time=0.312..0.319 rows=5 loops=1)
+               Buckets: 131072  Batches: 1  Memory Usage: 1025kB
+               ->  GroupAggregate  (cost=0.00..431.01 rows=4 width=12) (actual time=0.188..0.307 rows=5 loops=1)
+                     Group Key: smallt_1.i
+                     ->  Sort  (cost=0.00..431.00 rows=34 width=4) (actual time=0.157..0.221 rows=50 loops=1)
+                           Sort Key: smallt_1.i
+                           Sort Method:  quicksort  Memory: 79kB
+                           Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 0)
+                           ->  Seq Scan on smallt smallt_1  (cost=0.00..431.00 rows=34 width=4) (actual time=0.027..0.085 rows=50 loops=1)
+ Planning Time: 22.674 ms
+   (slice0)    Executor memory: 55K bytes.
+   (slice1)    Executor memory: 1105K bytes avg x 3 workers, 1105K bytes max (seg0).  Work_mem: 1025K bytes max.
  Memory used:  128000kB
- Execution Time: 48.082 ms
-(29 rows)
+ Execution Time: 1.758 ms
+(26 rows)
 
 select * from
   test_util.extract_plan_stats($$
@@ -311,12 +299,9 @@ where t1.i = t2.i;
 where stats_name = 'executor_mem_lines'
 or stats_name = 'workmem_wanted_lines'
 order by stats_name;
-      stats_name      | stats_value 
-----------------------+-------------
- executor_mem_lines   |           2
- workmem_wanted_lines |           0
-(2 rows)
-
+ERROR:  schema "test_util" does not exist
+LINE 2:   test_util.extract_plan_stats($$
+          ^
 set enable_nestloop=off;
 set enable_hashjoin=on;
 -- Limit on Agg
@@ -331,26 +316,26 @@ select d, count(*) from smallt group by d limit 5; --ignore
 (5 rows)
 
 explain analyze select d, count(*) from smallt group by d limit 5;
-                                                                             QUERY PLAN                                                                             
---------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..431.01 rows=5 width=12) (actual time=22.396..22.403 rows=5 loops=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.01 rows=5 width=12) (actual time=17.586..17.591 rows=5 loops=1)
-         ->  Limit  (cost=0.00..431.01 rows=2 width=12) (actual time=14.791..14.798 rows=5 loops=1)
-               ->  Custom Scan (VectorRegion)  (cost=0.00..431.01 rows=7 width=12) (actual time=3.183..3.188 rows=5 loops=1)
-                     ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=3.181..3.184 rows=5 loops=1)
-                           Group Key: vector_region.d
-                           ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=0.001..0.002 rows=35 loops=1)
-                                 Sort Key: vector_region.d
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.009..0.017 rows=35 loops=1)
-                                       Hash Key: vector_region.d
-                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.000..0.029 rows=50 loops=1)
-                                             ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (never executed)
- Planning Time: 7.550 ms
-   (slice0)    Executor memory: 160K bytes.
-   (slice1)    Executor memory: 108K bytes avg x 3 workers, 108K bytes max (seg0).
-   (slice2)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..431.01 rows=5 width=12) (actual time=1.748..1.767 rows=5 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.01 rows=5 width=12) (actual time=1.743..1.751 rows=5 loops=1)
+         ->  Limit  (cost=0.00..431.01 rows=2 width=12) (actual time=1.465..1.535 rows=5 loops=1)
+               ->  GroupAggregate  (cost=0.00..431.01 rows=7 width=12) (actual time=1.461..1.517 rows=5 loops=1)
+                     Group Key: d
+                     ->  Sort  (cost=0.00..431.01 rows=34 width=4) (actual time=1.427..1.459 rows=26 loops=1)
+                           Sort Key: d
+                           Sort Method:  quicksort  Memory: 78kB
+                           Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 1)
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=34 width=4) (actual time=1.236..1.284 rows=35 loops=1)
+                                 Hash Key: d
+                                 ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4) (actual time=0.013..0.072 rows=50 loops=1)
+ Planning Time: 10.785 ms
+   (slice0)    Executor memory: 42K bytes.
+   (slice1)    Executor memory: 51K bytes avg x 3 workers, 51K bytes max (seg1).  Work_mem: 27K bytes max.
+   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
  Memory used:  128000kB
- Execution Time: 27.810 ms
+ Execution Time: 2.587 ms
 (19 rows)
 
 select * from
@@ -360,12 +345,9 @@ select d, count(*) from smallt group by d limit 5;
 where stats_name = 'executor_mem_lines'
 or stats_name = 'workmem_wanted_lines'
 order by stats_name;
-      stats_name      | stats_value 
-----------------------+-------------
- executor_mem_lines   |           0
- workmem_wanted_lines |           0
-(2 rows)
-
+ERROR:  schema "test_util" does not exist
+LINE 2:   test_util.extract_plan_stats($$
+          ^
 -- HashJoin
 select t1.* from smallt as t1, smallt as t2 where t1.i = t2.i order by 1,2,3;
  i |    t    |     d      
@@ -1373,24 +1355,22 @@ select t1.* from smallt as t1, smallt as t2 where t1.i = t2.i order by 1,2,3;
 (1000 rows)
 
 explain analyze select t1.* from smallt as t1, smallt as t2 where t1.i = t2.i;
-                                                             QUERY PLAN                                                             
-------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.09 rows=1000 width=15) (actual time=22.962..24.119 rows=1000 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.04 rows=334 width=15) (actual time=23.953..23.958 rows=500 loops=1)
-         ->  Hash Join  (cost=0.00..862.04 rows=334 width=15) (actual time=23.952..23.955 rows=500 loops=1)
-               Hash Cond: (t1.i = vector_region.i)
-               Extra Text: (seg0)   Hash chain length 10.0 avg, 10 max, using 5 of 262144 buckets.
-               ->  Seq Scan on smallt t1  (cost=0.00..431.00 rows=34 width=15) (never executed)
-               ->  Hash  (cost=431.00..431.00 rows=34 width=4) (actual time=23.678..23.679 rows=50 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2050kB
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4) (actual time=0.043..0.044 rows=50 loops=1)
-                           ->  Seq Scan on smallt t2  (cost=0.00..431.00 rows=34 width=4) (never executed)
- Planning Time: 8.179 ms
-   (slice0)    Executor memory: 369K bytes.
-   (slice1)    Executor memory: 2382K bytes avg x 3 workers, 2394K bytes max (seg0).  Work_mem: 2050K bytes max.
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.09 rows=1000 width=15) (actual time=1.847..3.074 rows=1000 loops=1)
+   ->  Hash Join  (cost=0.00..862.04 rows=334 width=15) (actual time=0.829..2.671 rows=500 loops=1)
+         Hash Cond: (t1.i = t2.i)
+         Extra Text: (seg0)   Hash chain length 10.0 avg, 10 max, using 5 of 524288 buckets.
+         ->  Seq Scan on smallt t1  (cost=0.00..431.00 rows=34 width=15) (actual time=0.002..0.061 rows=50 loops=1)
+         ->  Hash  (cost=431.00..431.00 rows=34 width=4) (actual time=0.154..0.157 rows=50 loops=1)
+               Buckets: 524288  Batches: 1  Memory Usage: 4098kB
+               ->  Seq Scan on smallt t2  (cost=0.00..431.00 rows=34 width=4) (actual time=0.029..0.091 rows=50 loops=1)
+ Planning Time: 9.665 ms
+   (slice0)    Executor memory: 38K bytes.
+   (slice1)    Executor memory: 4159K bytes avg x 3 workers, 4162K bytes max (seg0).  Work_mem: 4098K bytes max.
  Memory used:  128000kB
- Execution Time: 29.253 ms
-(16 rows)
+ Execution Time: 4.397 ms
+(14 rows)
 
 -- Rescan on HashJoin
 --select t1.* from (select t11.* from smallt as t11, smallt as t22 where t11.i = t22.i and t11.i < 2) as t1,
@@ -1458,18 +1438,16 @@ where i < (select count(*) from smallt where smallt.i = smallt2.i);
 -------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324412.64 rows=50 width=15)
    ->  Result  (cost=0.00..1324412.64 rows=17 width=15)
-         Filter: (vector_region.i < (SubPlan 1))
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1324412.62 rows=334 width=24)
-               ->  Seq Scan on smallt2  (cost=0.00..1324412.62 rows=334 width=24)
+         Filter: (smallt2.i < (SubPlan 1))
+         ->  Seq Scan on smallt2  (cost=0.00..1324412.62 rows=334 width=24)
          SubPlan 1
            ->  Aggregate  (cost=0.00..431.34 rows=1 width=8)
                  ->  Result  (cost=0.00..431.34 rows=10 width=1)
-                       Filter: (vector_region_1.i = vector_region.i)
+                       Filter: (smallt.i = smallt2.i)
                        ->  Materialize  (cost=0.00..431.01 rows=100 width=4)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.01 rows=100 width=4)
-                                   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=34 width=4)
-                                         ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4)
-(14 rows)
+                                   ->  Seq Scan on smallt  (cost=0.00..431.00 rows=34 width=4)
+(12 rows)
 
 -- Sort in MergeJoin
 set enable_hashjoin=off;
@@ -1680,26 +1658,24 @@ select t1.* from smallt as t1, smallt as t2 where t1.i = t2.i and t1.i < 2;
 (200 rows)
 
 explain analyze select t1.* from smallt as t1, smallt as t2 where t1.i = t2.i and t1.i < 2;
-                                                            QUERY PLAN                                                             
------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.02 rows=200 width=15) (actual time=23.972..24.013 rows=200 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..862.01 rows=67 width=15) (actual time=19.567..19.571 rows=200 loops=1)
-         ->  Hash Join  (cost=0.00..862.01 rows=67 width=15) (actual time=19.567..19.569 rows=200 loops=1)
-               Hash Cond: (t1.i = vector_region.i)
-               Extra Text: (seg1)   Hash chain length 10.0 avg, 10 max, using 2 of 262144 buckets.
-               ->  Seq Scan on smallt t1  (cost=0.00..431.00 rows=7 width=15) (never executed)
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.02 rows=200 width=15) (actual time=2.751..2.972 rows=200 loops=1)
+   ->  Hash Join  (cost=0.00..862.01 rows=67 width=15) (actual time=0.549..2.204 rows=200 loops=1)
+         Hash Cond: (t1.i = t2.i)
+         Extra Text: (seg1)   Hash chain length 10.0 avg, 10 max, using 2 of 524288 buckets.
+         ->  Seq Scan on smallt t1  (cost=0.00..431.00 rows=7 width=15) (actual time=0.003..0.028 rows=20 loops=1)
+               Filter: (i < 2)
+         ->  Hash  (cost=431.00..431.00 rows=7 width=4) (actual time=0.083..0.086 rows=20 loops=1)
+               Buckets: 524288  Batches: 1  Memory Usage: 4097kB
+               ->  Seq Scan on smallt t2  (cost=0.00..431.00 rows=7 width=4) (actual time=0.026..0.052 rows=20 loops=1)
                      Filter: (i < 2)
-               ->  Hash  (cost=431.00..431.00 rows=7 width=4) (actual time=16.775..16.777 rows=20 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=7 width=4) (actual time=0.046..0.048 rows=20 loops=1)
-                           ->  Seq Scan on smallt t2  (cost=0.00..431.00 rows=7 width=4) (never executed)
-                                 Filter: (i < 2)
- Planning Time: 10.658 ms
-   (slice0)    Executor memory: 473K bytes.
-   (slice1)    Executor memory: 2472K bytes avg x 3 workers, 2507K bytes max (seg1).  Work_mem: 2049K bytes max.
+ Planning Time: 15.209 ms
+   (slice0)    Executor memory: 38K bytes.
+   (slice1)    Executor memory: 4132K bytes avg x 3 workers, 4156K bytes max (seg1).  Work_mem: 4097K bytes max.
  Memory used:  128000kB
- Execution Time: 26.281 ms
-(18 rows)
+ Execution Time: 3.536 ms
+(16 rows)
 
 select t1.* from smallt as t1, smallt as t2 where t1.d = t2.d and t1.i < 2;
  i |    t    |     d      
@@ -1850,37 +1826,37 @@ and smallt.d = '2011-01-04'::date order by 1,2,3;
 
 explain analyze select smallt.* from smallt, smallt2 where smallt.i = smallt2.i and smallt2.d = '2011-01-04'::date
 and smallt.d = '2011-01-04'::date;
-                                                                QUERY PLAN                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..12.00 rows=4 width=15) (actual time=24.168..24.173 rows=20 loops=1)
-   ->  Hash Join  (cost=0.00..12.00 rows=2 width=15) (actual time=15.344..16.369 rows=20 loops=1)
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..12.00 rows=4 width=15) (actual time=2.491..2.519 rows=20 loops=1)
+   ->  Hash Join  (cost=0.00..12.00 rows=2 width=15) (actual time=0.473..2.097 rows=20 loops=1)
          Hash Cond: (smallt.i = smallt2.i)
          Extra Text: (seg0)   Hash chain length 4.0 avg, 4 max, using 1 of 524288 buckets.
-         ->  Index Scan using smallt_d_idx on smallt  (cost=0.00..6.00 rows=2 width=15) (actual time=0.016..0.018 rows=5 loops=1)
+         ->  Index Scan using smallt_d_idx on smallt  (cost=0.00..6.00 rows=2 width=15) (actual time=0.009..0.028 rows=5 loops=1)
                Index Cond: (d = '01-04-2011'::date)
-         ->  Hash  (cost=6.00..6.00 rows=2 width=4) (actual time=13.645..13.645 rows=4 loops=1)
+         ->  Hash  (cost=6.00..6.00 rows=2 width=4) (actual time=0.036..0.040 rows=4 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Index Scan using smallt2_d_idx on smallt2  (cost=0.00..6.00 rows=2 width=4) (actual time=13.605..13.618 rows=4 loops=1)
+               ->  Index Scan using smallt2_d_idx on smallt2  (cost=0.00..6.00 rows=2 width=4) (actual time=0.019..0.027 rows=4 loops=1)
                      Index Cond: (d = '01-04-2011'::date)
- Planning Time: 12.834 ms
-   (slice0)    Executor memory: 48K bytes.
-   (slice1)    Executor memory: 4172K bytes avg x 3 workers, 4215K bytes max (seg0).  Work_mem: 4097K bytes max.
+ Planning Time: 13.660 ms
+   (slice0)    Executor memory: 47K bytes.
+   (slice1)    Executor memory: 4171K bytes avg x 3 workers, 4215K bytes max (seg0).  Work_mem: 4097K bytes max.
  Memory used:  128000kB
- Execution Time: 26.115 ms
+ Execution Time: 3.333 ms
 (16 rows)
 
 -- IndexOnlyScan
 explain analyze select *, exists(select 1 from pg_class where oid = c.oid) as dummy from pg_class c;
-                                                                    QUERY PLAN                                                                    
---------------------------------------------------------------------------------------------------------------------------------------------------
- Seq Scan on pg_class c  (cost=10000000000.00..10000060456.98 rows=7258 width=770) (actual time=221.372..224.824 rows=7700 loops=1)
+                                                                  QUERY PLAN                                                                   
+-----------------------------------------------------------------------------------------------------------------------------------------------
+ Seq Scan on pg_class c  (cost=10000000000.00..10000005895.80 rows=720 width=553) (actual time=2.057..3.314 rows=723 loops=1)
    SubPlan 2
-     ->  Index Only Scan using pg_class_oid_index on pg_class  (cost=0.28..181.00 rows=7258 width=4) (actual time=0.034..3.097 rows=7700 loops=1)
-           Heap Fetches: 5114
- Planning Time: 5.268 ms
-   (slice0)    Executor memory: 914K bytes.
+     ->  Index Only Scan using pg_class_oid_index on pg_class  (cost=0.15..22.95 rows=720 width=4) (actual time=0.036..1.134 rows=723 loops=1)
+           Heap Fetches: 1049
+ Planning Time: 3.515 ms
+   (slice0)    Executor memory: 173K bytes.
  Memory used:  128000kB
- Execution Time: 226.589 ms
+ Execution Time: 4.222 ms
 (9 rows)
 
 -- BitmapScan
@@ -1914,23 +1890,23 @@ and smallt.d = '2011-01-04'::date order by 1,2,3;
 
 explain analyze select smallt.* from smallt, smallt2 where smallt.i = smallt2.i and smallt2.d = '2011-01-04'::date
 and smallt.d = '2011-01-04'::date;
-                                                                QUERY PLAN                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..12.00 rows=4 width=15) (actual time=20.304..20.310 rows=20 loops=1)
-   ->  Hash Join  (cost=0.00..12.00 rows=2 width=15) (actual time=16.697..17.756 rows=20 loops=1)
+                                                               QUERY PLAN                                                                
+-----------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..12.00 rows=4 width=15) (actual time=1.913..1.935 rows=20 loops=1)
+   ->  Hash Join  (cost=0.00..12.00 rows=2 width=15) (actual time=0.437..1.632 rows=20 loops=1)
          Hash Cond: (smallt.i = smallt2.i)
          Extra Text: (seg0)   Hash chain length 4.0 avg, 4 max, using 1 of 524288 buckets.
-         ->  Index Scan using smallt_d_idx on smallt  (cost=0.00..6.00 rows=2 width=15) (actual time=0.014..0.016 rows=5 loops=1)
+         ->  Index Scan using smallt_d_idx on smallt  (cost=0.00..6.00 rows=2 width=15) (actual time=0.007..0.016 rows=5 loops=1)
                Index Cond: (d = '01-04-2011'::date)
-         ->  Hash  (cost=6.00..6.00 rows=2 width=4) (actual time=16.258..16.259 rows=4 loops=1)
+         ->  Hash  (cost=6.00..6.00 rows=2 width=4) (actual time=0.056..0.059 rows=4 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-               ->  Index Scan using smallt2_d_idx on smallt2  (cost=0.00..6.00 rows=2 width=4) (actual time=16.227..16.237 rows=4 loops=1)
+               ->  Index Scan using smallt2_d_idx on smallt2  (cost=0.00..6.00 rows=2 width=4) (actual time=0.033..0.039 rows=4 loops=1)
                      Index Cond: (d = '01-04-2011'::date)
- Planning Time: 9.924 ms
-   (slice0)    Executor memory: 48K bytes.
-   (slice1)    Executor memory: 4172K bytes avg x 3 workers, 4215K bytes max (seg0).  Work_mem: 4097K bytes max.
+ Planning Time: 13.411 ms
+   (slice0)    Executor memory: 47K bytes.
+   (slice1)    Executor memory: 4171K bytes avg x 3 workers, 4215K bytes max (seg0).  Work_mem: 4097K bytes max.
  Memory used:  128000kB
- Execution Time: 22.255 ms
+ Execution Time: 2.459 ms
 (16 rows)
 
 set enable_hashjoin=on;

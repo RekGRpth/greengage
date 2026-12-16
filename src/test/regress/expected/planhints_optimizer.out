@@ -4,7 +4,6 @@
 -- by the optimizer.
 LOAD 'pg_hint_plan';
 DROP SCHEMA IF EXISTS planhints CASCADE;
-NOTICE:  schema "planhints" does not exist, skipping
 CREATE SCHEMA planhints;
 SET search_path=planhints;
 SET optimizer_trace_fallback=on;
@@ -43,7 +42,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 --------------------------------------------------------------------
@@ -57,26 +55,23 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
     SeqScan(t3)
  */
 EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table AS t2 ON t1.a=t2.a JOIN our_table AS t3 ON t3.a=t2.a WHERE t1.a<42;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: (t2.a = vector_region.a)
-               ->  Seq Scan on your_table t2
-                     Filter: (a < 42)
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Hash Join
-                                 Hash Cond: (t1.a = t3.a)
-                                 ->  Seq Scan on my_table t1
-                                       Filter: (a < 42)
-                                 ->  Hash
-                                       ->  Dynamic Seq Scan on our_table t3
-                                             Number of partitions to scan: 4 (out of 4)
-                                             Filter: (a < 42)
- Optimizer: GPORCA
-(17 rows)
+   ->  Hash Join
+         Hash Cond: (t2.a = t1.a)
+         ->  Seq Scan on your_table t2
+               Filter: (a < 42)
+         ->  Hash
+               ->  Hash Join
+                     Hash Cond: (t1.a = t3.a)
+                     ->  Seq Scan on my_table t1
+                           Filter: (a < 42)
+                     ->  Hash
+                           ->  Dynamic Seq Scan on our_table t3
+                                 Number of partitions to scan: 4 (out of 4)
+                                 Filter: (a < 42)
+(15 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
 --     scan
@@ -100,7 +95,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Scan on our_amazing_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
@@ -125,7 +119,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -149,7 +142,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Only Scan on our_amazing_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -173,7 +165,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -204,7 +195,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 /*+
@@ -235,7 +225,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 --------------------------------------------------------------------
@@ -250,11 +239,9 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     SeqScan(t2)
@@ -263,11 +250,9 @@ EXPLAIN (costs off) SELECT t2.a FROM your_table AS t2 WHERE t2.a<42;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on your_table t2
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on your_table t2
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     SeqScan(t3)
@@ -279,7 +264,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
    ->  Dynamic Seq Scan on our_table t3
          Number of partitions to scan: 4 (out of 4)
          Filter: (a < 42)
- Optimizer: GPORCA
 (5 rows)
 
 /*+
@@ -291,7 +275,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using my_incredible_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -303,7 +286,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using my_awesome_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
@@ -328,7 +310,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
    ->  Dynamic Index Scan on our_amazing_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 /*+
@@ -341,7 +322,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
    ->  Dynamic Index Scan on our_awesome_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 /*+
@@ -353,7 +333,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using my_incredible_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -365,7 +344,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using my_awesome_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -377,7 +355,6 @@ EXPLAIN (costs off) SELECT t2.a FROM your_table AS t2 WHERE t2.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using your_amazing_index on your_table t2
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -389,7 +366,6 @@ EXPLAIN (costs off) SELECT t2.a FROM your_table AS t2 WHERE t2.a<42;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using your_awesome_index on your_table t2
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -402,7 +378,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
    ->  Dynamic Index Only Scan on our_amazing_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 /*+
@@ -415,7 +390,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
    ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 /*+
@@ -429,7 +403,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on my_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -443,7 +416,6 @@ EXPLAIN (costs off) SELECT t1.a FROM my_table AS t1 WHERE t1.a<42;
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on my_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -457,7 +429,6 @@ EXPLAIN (costs off) SELECT t2.a FROM your_table AS t2 WHERE t2.a<42;
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on your_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -471,7 +442,6 @@ EXPLAIN (costs off) SELECT t2.a FROM your_table AS t2 WHERE t2.a<42;
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on your_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -487,7 +457,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
          Filter: (a < 42)
          ->  Dynamic Bitmap Index Scan on our_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (8 rows)
 
 /*+
@@ -503,7 +472,6 @@ EXPLAIN (costs off) SELECT t3.a FROM our_table AS t3 WHERE t3.a<42;
          Filter: (a < 42)
          ->  Dynamic Bitmap Index Scan on our_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (8 rows)
 
 --------------------------------------------------------------------
@@ -532,7 +500,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -556,7 +523,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -582,7 +548,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                            Recheck Cond: ((a = t3.a) AND (a < 42))
                            ->  Bitmap Index Scan on your_bitmap_index
                                  Index Cond: ((a = t3.a) AND (a < 42))
- Optimizer: GPORCA
 (16 rows)
 
 /*+
@@ -606,7 +571,6 @@ EXPLAIN (costs off) SELECT t1.a, t2.a, t3.a FROM my_table AS t1 JOIN your_table 
                ->  Dynamic Index Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 --------------------------------------------------------------------
@@ -647,11 +611,9 @@ DETAIL:  Conflict scan method hint.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     NoIndexScan(t2)
@@ -680,11 +642,9 @@ DETAIL:  Conflict scan method hint.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on your_table t2
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on your_table t2
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     NoIndexScan(t3)
@@ -716,7 +676,6 @@ DETAIL:  Conflict scan method hint.
    ->  Dynamic Seq Scan on our_table t3
          Number of partitions to scan: 4 (out of 4)
          Filter: (a < 42)
- Optimizer: GPORCA
 (5 rows)
 
 --
@@ -751,7 +710,6 @@ DETAIL:  Conflict scan method hint.
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using my_awesome_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -783,11 +741,9 @@ DETAIL:  Falling back to Postgres-based planner because no plan has been compute
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on your_table t2
-               Filter: (a < 42)
- Optimizer: Postgres-based planner
-(5 rows)
+   ->  Seq Scan on your_table t2
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     NoSeqScan(t3)
@@ -819,7 +775,6 @@ DETAIL:  Conflict scan method hint.
    ->  Dynamic Index Scan on our_awesome_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 --
@@ -854,7 +809,6 @@ DETAIL:  Conflict scan method hint.
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using my_awesome_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -886,7 +840,6 @@ DETAIL:  Conflict scan method hint.
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Only Scan using your_awesome_index on your_table t2
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 /*+
@@ -919,7 +872,6 @@ DETAIL:  Conflict scan method hint.
    ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
          Index Cond: (a < 42)
          Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (5 rows)
 
 --
@@ -956,7 +908,6 @@ DETAIL:  Conflict scan method hint.
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on my_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -990,7 +941,6 @@ DETAIL:  Conflict scan method hint.
          Recheck Cond: (a < 42)
          ->  Bitmap Index Scan on your_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (6 rows)
 
 /*+
@@ -1026,7 +976,6 @@ DETAIL:  Conflict scan method hint.
          Filter: (a < 42)
          ->  Dynamic Bitmap Index Scan on our_bitmap_index
                Index Cond: (a < 42)
- Optimizer: GPORCA
 (8 rows)
 
 --------------------------------------------------------------------
@@ -1041,26 +990,23 @@ CREATE VIEW everybody_view AS SELECT t1.a AS a1, t2.a AS a2, t3.a AS a3 FROM my_
     SeqScan(t3)
  */
 EXPLAIN (costs off) SELECT * FROM everybody_view;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: (t2.a = vector_region.a)
-               ->  Seq Scan on your_table t2
-                     Filter: (a < 42)
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Hash Join
-                                 Hash Cond: (t1.a = t3.a)
-                                 ->  Seq Scan on my_table t1
-                                       Filter: (a < 42)
-                                 ->  Hash
-                                       ->  Dynamic Seq Scan on our_table t3
-                                             Number of partitions to scan: 4 (out of 4)
-                                             Filter: (a < 42)
- Optimizer: GPORCA
-(17 rows)
+   ->  Hash Join
+         Hash Cond: (t2.a = t1.a)
+         ->  Seq Scan on your_table t2
+               Filter: (a < 42)
+         ->  Hash
+               ->  Hash Join
+                     Hash Cond: (t1.a = t3.a)
+                     ->  Seq Scan on my_table t1
+                           Filter: (a < 42)
+                     ->  Hash
+                           ->  Dynamic Seq Scan on our_table t3
+                                 Number of partitions to scan: 4 (out of 4)
+                                 Filter: (a < 42)
+(15 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
 --     scan (e.g. t2)
@@ -1084,7 +1030,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                ->  Dynamic Index Scan on our_amazing_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
@@ -1109,7 +1054,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                ->  Dynamic Index Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -1133,7 +1077,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                ->  Dynamic Index Only Scan on our_amazing_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -1157,7 +1100,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -1188,7 +1130,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 /*+
@@ -1219,7 +1160,6 @@ EXPLAIN (costs off) SELECT * FROM everybody_view;
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 --------------------------------------------------------------------
@@ -1237,35 +1177,29 @@ EXPLAIN (costs off) WITH cte AS
     SELECT t1.a AS a1, t2.a AS a2, t3.a AS a3 FROM my_table AS t1 JOIN your_table AS t2 ON t1.a=t2.a JOIN our_table AS t3 ON t3.a=t2.a
 )
 SELECT a1, a2, a3 FROM cte WHERE a1<42;
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Join
-               Hash Cond: (t2.a = vector_region.a)
-               ->  Seq Scan on your_table t2
-                     Filter: (a < 42)
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Hash Join
-                                 Hash Cond: (t1.a = t3.a)
-                                 ->  Seq Scan on my_table t1
-                                       Filter: (a < 42)
-                                 ->  Hash
-                                       ->  Dynamic Seq Scan on our_table t3
-                                             Number of partitions to scan: 4 (out of 4)
-                                             Filter: (a < 42)
- Optimizer: GPORCA
-(17 rows)
+   ->  Hash Join
+         Hash Cond: (t2.a = t1.a)
+         ->  Seq Scan on your_table t2
+               Filter: (a < 42)
+         ->  Hash
+               ->  Hash Join
+                     Hash Cond: (t1.a = t3.a)
+                     ->  Seq Scan on my_table t1
+                           Filter: (a < 42)
+                     ->  Hash
+                           ->  Dynamic Seq Scan on our_table t3
+                                 Number of partitions to scan: 4 (out of 4)
+                                 Filter: (a < 42)
+(15 rows)
 
 -- NB: IndexScan on AO table is invalid because AO tables do not support index
 --     scan (e.g. t2)
 /*+
     IndexScan(t1 my_incredible_index)
     IndexScan(t3 our_amazing_index)
- Optimizer: GPORCA
- Optimizer: GPORCA
- Optimizer: GPORCA
  */
 EXPLAIN (costs off) WITH cte AS
 (
@@ -1369,7 +1303,6 @@ SELECT a1, a2, a3 FROM cte WHERE a1<42;
                ->  Dynamic Index Only Scan on our_awesome_index on our_table t3
                      Index Cond: (a < 42)
                      Number of partitions to scan: 4 (out of 4)
- Optimizer: GPORCA
 (14 rows)
 
 /*+
@@ -1404,7 +1337,6 @@ SELECT a1, a2, a3 FROM cte WHERE a1<42;
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 /*+
@@ -1439,7 +1371,6 @@ SELECT a1, a2, a3 FROM cte WHERE a1<42;
                      Recheck Cond: (a < 42)
                      ->  Bitmap Index Scan on your_bitmap_index
                            Index Cond: (a < 42)
- Optimizer: GPORCA
 (21 rows)
 
 --------------------------------------------------------------------
@@ -1454,13 +1385,11 @@ EXPLAIN (costs off) SELECT t1.ctid FROM my_table AS t1 WHERE ctid = '(0,1)';
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Operator Unsupported plan hint: TidScan not supported
 NOTICE:  SELECT uses system-defined column "t1.ctid" without the necessary companion column "t1.gp_segment_id"
-HINT:  To uniquely identify a row within a distributed table, use the "gp_segment_id" column together with the "ctid" column.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Tid Scan on my_table t1
          TID Cond: (ctid = '(0,1)'::tid)
- Optimizer: Postgres-based planner
 (4 rows)
 
 /*+
@@ -1470,13 +1399,11 @@ EXPLAIN (costs off) SELECT t1.ctid FROM my_table AS t1 WHERE  ctid >= '(0,1)';
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Operator Unsupported plan hint: NoTidScan not supported
 NOTICE:  SELECT uses system-defined column "t1.ctid" without the necessary companion column "t1.gp_segment_id"
-HINT:  To uniquely identify a row within a distributed table, use the "gp_segment_id" column together with the "ctid" column.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on my_table t1
          Filter: (ctid >= '(0,1)'::tid)
- Optimizer: Postgres-based planner
 (4 rows)
 
 /*+
@@ -1488,11 +1415,9 @@ DETAIL:  Operator Unsupported plan hint: IndexScanRegexp not supported
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: Postgres-based planner
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     IndexOnlyScanRegexp(t1 '*awesome*')
@@ -1503,11 +1428,9 @@ DETAIL:  Operator Unsupported plan hint: IndexOnlyScanRegexp not supported
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: Postgres-based planner
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     BitmapScanRegexp(t1 '*awesome*')
@@ -1518,11 +1441,9 @@ DETAIL:  Operator Unsupported plan hint: BitmapScanRegexp not supported
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: Postgres-based planner
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 --------------------------------------------------------------------
 --
@@ -1545,7 +1466,6 @@ DETAIL:  SeqScan hint requires a relation.
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using my_awesome_index on my_table t1
          Index Cond: (a < 42)
- Optimizer: GPORCA
 (4 rows)
 
 -- Mixing NoIndexScan and SeqScan hints
@@ -1562,11 +1482,9 @@ DETAIL:  Conflict scan method hint.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 /*+
     NoIndexScan(t1) SeqScan(t1)
@@ -1581,45 +1499,37 @@ DETAIL:  Conflict scan method hint.
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on my_table t1
-               Filter: (a < 42)
- Optimizer: GPORCA
-(5 rows)
+   ->  Seq Scan on my_table t1
+         Filter: (a < 42)
+(4 rows)
 
 -- Scan Hints with Semi/Anti Semi Joins
 /*+
     SeqScan(t2) SeqScan(t1)
  */
 EXPLAIN (costs off) SELECT t1.a, t1.b FROM my_table AS t1 WHERE EXISTS (SELECT 1 FROM your_table AS t2 WHERE t1.a = t2.a);
-                       QUERY PLAN                        
----------------------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Semi Join
-               Hash Cond: (t1.a = vector_region.a)
-               ->  Seq Scan on my_table t1
-                     Filter: (NOT (a IS NULL))
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on your_table t2
- Optimizer: GPORCA
-(10 rows)
+   ->  Hash Semi Join
+         Hash Cond: (t1.a = t2.a)
+         ->  Seq Scan on my_table t1
+               Filter: (NOT (a IS NULL))
+         ->  Hash
+               ->  Seq Scan on your_table t2
+(8 rows)
 
 /*+
     SeqScan(t2) SeqScan(t1)
  */
 EXPLAIN (costs off) SELECT t1.a, t1.b FROM my_table AS t1 WHERE NOT EXISTS (SELECT 1 FROM your_table AS t2 WHERE t1.a = t2.a);
-                       QUERY PLAN                        
----------------------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Hash Anti Join
-               Hash Cond: (t1.a = vector_region.a)
-               ->  Seq Scan on my_table t1
-               ->  Hash
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on your_table t2
- Optimizer: GPORCA
-(9 rows)
+   ->  Hash Anti Join
+         Hash Cond: (t1.a = t2.a)
+         ->  Seq Scan on my_table t1
+         ->  Hash
+               ->  Seq Scan on your_table t2
+(7 rows)
 

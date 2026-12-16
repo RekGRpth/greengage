@@ -64,12 +64,12 @@ select * from srf_on_coordinator();
 select * from srf_testtab, srf_on_coordinator();
    t    | srf_on_coordinator 
 --------+--------------------
- foo 0  | foo -1
- foo 0  | bar -1
  foo -1 | foo -1
  foo -1 | bar -1
  foo 1  | foo -1
  foo 1  | bar -1
+ foo 0  | foo -1
+ foo 0  | bar -1
 (6 rows)
 
 -- Should run on coordinator, even when used in a join. (With EXECUTE ON ANY,
@@ -110,12 +110,12 @@ select * from srf_on_master();
 select * from srf_testtab, srf_on_master();
    t    | srf_on_master 
 --------+---------------
+ foo -1 | foo -1
+ foo -1 | bar -1
  foo 1  | foo -1
  foo 1  | bar -1
  foo 0  | foo -1
  foo 0  | bar -1
- foo -1 | foo -1
- foo -1 | bar -1
 (6 rows)
 
 -- Should run on master, even when used in a join. (With EXECUTE ON ANY,
@@ -141,10 +141,10 @@ $$ language plpgsql EXECUTE ON ALL SEGMENTS;
 select srf_on_all_segments();
  srf_on_all_segments 
 ---------------------
- foo 0
- bar 0
  foo 1
  bar 1
+ foo 0
+ bar 0
 (4 rows)
 
 select srf_on_all_segments() FROM srf_testtab;
@@ -161,18 +161,18 @@ select * from srf_on_all_segments();
 select * from srf_testtab, srf_on_all_segments();
    t    | srf_on_all_segments 
 --------+---------------------
- foo 0  | foo 0
- foo 0  | bar 0
- foo -1 | foo 0
- foo -1 | bar 0
  foo 1  | foo 0
  foo 1  | bar 0
- foo 0  | foo 1
- foo 0  | bar 1
- foo -1 | foo 1
- foo -1 | bar 1
+ foo -1 | foo 0
+ foo -1 | bar 0
+ foo 0  | foo 0
+ foo 0  | bar 0
  foo 1  | foo 1
  foo 1  | bar 1
+ foo -1 | foo 1
+ foo -1 | bar 1
+ foo 0  | foo 1
+ foo 0  | bar 1
 (12 rows)
 
 select * from srf_testtab, srf_on_all_segments() where srf_on_all_segments = srf_testtab.t;
@@ -218,26 +218,23 @@ explain select * from srf_testtab, test_srf();
                                      QUERY PLAN                                      
 -------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882766.30 rows=3000 width=14)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..882766.15 rows=1000 width=14)
-         ->  Nested Loop  (cost=0.00..882766.15 rows=1000 width=14)
-               Join Filter: true
-               ->  Seq Scan on srf_testtab  (cost=0.00..431.00 rows=1 width=6)
-               ->  Function Scan on test_srf  (cost=0.00..0.01 rows=334 width=8)
-(7 rows)
+   ->  Nested Loop  (cost=0.00..882766.15 rows=1000 width=14)
+         Join Filter: true
+         ->  Seq Scan on srf_testtab  (cost=0.00..431.00 rows=1 width=6)
+         ->  Function Scan on test_srf  (cost=0.00..0.01 rows=334 width=8)
+(6 rows)
 
 explain select * from srf_testtab, test_srf() where test_srf = srf_testtab.t;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.16 rows=1000 width=14)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.11 rows=334 width=14)
-         ->  Hash Join  (cost=0.00..431.11 rows=334 width=14)
-               Hash Cond: (test_srf.test_srf = vector_region.t)
-               ->  Result  (cost=0.00..0.03 rows=334 width=8)
-                     ->  Function Scan on test_srf  (cost=0.00..0.01 rows=334 width=8)
-               ->  Hash  (cost=431.00..431.00 rows=1 width=6)
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=6)
-                           ->  Seq Scan on srf_testtab  (cost=0.00..431.00 rows=1 width=6)
-(10 rows)
+   ->  Hash Join  (cost=0.00..431.11 rows=334 width=14)
+         Hash Cond: (test_srf.test_srf = srf_testtab.t)
+         ->  Result  (cost=0.00..0.03 rows=334 width=8)
+               ->  Function Scan on test_srf  (cost=0.00..0.01 rows=334 width=8)
+         ->  Hash  (cost=431.00..431.00 rows=1 width=6)
+               ->  Seq Scan on srf_testtab  (cost=0.00..431.00 rows=1 width=6)
+(8 rows)
 
 -- Test ALTER FUNCTION, and that \df displays the EXECUTE ON correctly
 \df+ test_srf

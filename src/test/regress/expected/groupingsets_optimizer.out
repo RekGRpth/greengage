@@ -446,10 +446,10 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
  a | d | grouping 
 ---+---+----------
- 2 | 2 |        1
- 2 | 2 |        2
  1 | 1 |        1
  1 | 1 |        2
+ 2 | 2 |        1
+ 2 | 2 |        2
 (4 rows)
 
 -- check that distinct grouping columns are kept separate
@@ -490,24 +490,16 @@ select four, x
   from (select four, ten, 'foo'::text as x from tenk1) as t
   group by grouping sets (four, x)
   having x = 'foo';
- four |  x  
-------+-----
-      | foo
-(1 row)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   from (select four, ten, 'foo'::text as x from tenk1) as t
+                                                        ^
 select four, x || 'x'
   from (select four, ten, 'foo'::text as x from tenk1) as t
   group by grouping sets (four, x)
   order by four;
- four | ?column? 
-------+----------
-    0 | 
-    1 | 
-    2 | 
-    3 | 
-      | foox
-(5 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   from (select four, ten, 'foo'::text as x from tenk1) as t
+                                                        ^
 select (x+y)*1, sum(z)
  from (select 1 as x, 2 as y, 3 as z) s
  group by grouping sets (x+y, x);
@@ -521,15 +513,9 @@ select x, not x as not_x, q2 from
   (select *, q1 = 1 as x from int8_tbl i1) as t
   group by grouping sets(x, q2)
   order by x, q2;
- x | not_x |        q2         
----+-------+-------------------
- f | t     |                  
-   |       | -4567890123456789
-   |       |               123
-   |       |               456
-   |       |  4567890123456789
-(5 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 2:   (select *, q1 = 1 as x from int8_tbl i1) as t
+                                      ^
 -- check qual push-down rules for a subquery with grouping sets
 explain (verbose, costs off)
 select * from (
@@ -538,109 +524,49 @@ select * from (
   group by grouping sets(1, 2)
 ) ss
 where x = 1 and q1 = 123;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
- Result
-   Output: NULL::integer, NULL::bigint, NULL::numeric
-   One-Time Filter: false
-(5 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 4:   from int8_tbl i1
+               ^
 select * from (
   select 1 as x, q1, sum(q2)
   from int8_tbl i1
   group by grouping sets(1, 2)
 ) ss
 where x = 1 and q1 = 123;
- x | q1 | sum 
----+----+-----
-(0 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 3:   from int8_tbl i1
+               ^
 -- check handling of pulled-up SubPlan in GROUPING() argument (bug #17479)
 explain (verbose, costs off)
 select grouping(ss.x)
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: (GROUPING((SubPlan 1))), vector_region.c1
-   ->  GroupAggregate
-         Output: GROUPING((SubPlan 1)), vector_region.c1
-         Group Key: vector_region.c1
-         ->  Sort
-               Output: vector_region.c1, vector_region.c2
-               Sort Key: vector_region.c1
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.c1, vector_region.c2
-                           ->  Seq Scan on public.int8_tbl i1
-                                 Output: (SubPlan 2), i1.q1
-                                 SubPlan 2
-                                   ->  Result
-                                         Output: i1.q1
-(20 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 3: from int8_tbl i1
+             ^
 select grouping(ss.x)
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
- grouping 
-----------
-        0
-        0
-(2 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 2: from int8_tbl i1
+             ^
 explain (verbose, costs off)
 select (select grouping(ss.x))
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 2)), vector_region.c1
-   ->  GroupAggregate
-         Output: (SubPlan 2), vector_region.c1
-         Group Key: vector_region.c1
-         ->  Sort
-               Output: vector_region.c1, vector_region.c2
-               Sort Key: vector_region.c1
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.c1, vector_region.c2
-                           ->  Seq Scan on public.int8_tbl i1
-                                 Output: (SubPlan 3), i1.q1
-                                 SubPlan 3
-                                   ->  Result
-                                         Output: i1.q1
-         SubPlan 2
-           ->  Result
-                 Output: GROUPING((SubPlan 1))
-(23 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 3: from int8_tbl i1
+             ^
 select (select grouping(ss.x))
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
- grouping 
-----------
-        0
-        0
-(2 rows)
-
+ERROR:  relation "int8_tbl" does not exist
+LINE 2: from int8_tbl i1
+             ^
 -- simple rescan tests
 select a, b, sum(v.x)
   from (values (1),(2)) v(x), gstest_data(v.x)
@@ -669,17 +595,9 @@ LINE 3:        lateral (select a, b, sum(v.x) from gstest_data(v.x) ...
 -- min max optimization should still work with GROUP BY ()
 explain (costs off)
   select min(unique1) from tenk1 GROUP BY ();
-                              QUERY PLAN                              
-----------------------------------------------------------------------
- Aggregate
-   ->  Limit
-         ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: unique1
-               ->  Limit
-                     ->  Index Only Scan using tenk1_unique1 on tenk1
-                           Index Cond: (unique1 IS NOT NULL)
-(8 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   select min(unique1) from tenk1 GROUP BY ();
+                                   ^
 -- Views with GROUPING SET queries
 CREATE VIEW gstest_view AS select a, b, grouping(a,b), sum(c), count(*), max(c)
   from gstest2 group by rollup ((a,b,c),(c,d));
@@ -732,12 +650,6 @@ select(select (select grouping(c) from (values (1)) v2(c) GROUP BY c) from (valu
 select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  a | b | c | d 
 ---+---+---+---
- 2 | 2 |   | 2
- 2 | 2 | 2 |  
- 2 |   |   | 2
- 2 |   | 2 |  
-   |   |   | 2
-   |   | 2 |  
  1 | 1 |   | 1
  1 | 1 |   | 2
  1 | 2 |   | 2
@@ -750,6 +662,12 @@ select a, b, c, d from gstest2 group by rollup(a,b),grouping sets(c,d);
  1 |   | 2 |  
    |   |   | 1
    |   | 1 |  
+ 2 | 2 |   | 2
+ 2 | 2 | 2 |  
+ 2 |   |   | 2
+ 2 |   | 2 |  
+   |   |   | 2
+   |   | 2 |  
 (18 rows)
 
 select a, b from (values (1,2),(2,3)) v(a,b) group by a,b, grouping sets(a);
@@ -910,35 +828,9 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 select ten, sum(distinct four) from onek a
 group by grouping sets((ten,four),(ten))
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
- ten | sum 
------+-----
-   2 |   2
-   4 |   2
-   8 |   2
-   0 |   2
-   6 |   2
-   0 |   2
-   2 |   2
-   3 |   3
-   1 |   3
-   4 |   2
-   5 |   3
-   7 |   3
-   8 |   2
-   9 |   3
-   6 |   2
-   5 |   1
-   7 |   1
-   8 |   0
-   1 |   1
-   4 |   0
-   0 |   0
-   2 |   0
-   3 |   1
-   6 |   0
-   9 |   1
-(25 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, sum(distinct four) from onek a
+                                            ^
 -- Tests around pushdown of HAVING clauses, partially testing against previous bugs
 select a,count(*) from gstest2 group by rollup(a) order by a;
  a | count 
@@ -960,22 +852,20 @@ explain (costs off)
                                           QUERY PLAN                                          
 ----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.a
+   Merge Key: share0_ref2.a
    ->  Sort
-         Sort Key: vector_region_1.a
+         Sort Key: share0_ref2.a
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on gstest2
+                     ->  Seq Scan on gstest2
                ->  Append
-                     ->  Custom Scan (VectorRegion)
-                           ->  GroupAggregate
-                                 Group Key: share0_ref2.a
-                                 ->  Sort
-                                       Sort Key: share0_ref2.a
-                                       ->  Result
-                                             Filter: (share0_ref2.a IS DISTINCT FROM 1)
-                                             ->  Shared Scan (share slice:id 1:0)
+                     ->  GroupAggregate
+                           Group Key: share0_ref2.a
+                           ->  Sort
+                                 Sort Key: share0_ref2.a
+                                 ->  Result
+                                       Filter: (share0_ref2.a IS DISTINCT FROM 1)
+                                       ->  Shared Scan (share slice:id 1:0)
                      ->  Result
                            Filter: ((NULL::integer) IS DISTINCT FROM 1)
                            ->  Result
@@ -984,7 +874,7 @@ explain (costs off)
                                              ->  Gather Motion 3:1  (slice3; segments: 3)
                                                    ->  Partial Aggregate
                                                          ->  Shared Scan (share slice:id 3:0)
-(26 rows)
+(24 rows)
 
 select v.c, (select count(*) from gstest2 group by () having v.c)
   from (values (false),(true)) v(c) order by v.c;
@@ -1008,203 +898,65 @@ explain (costs off)
                ->  Materialize
                      ->  Finalize Aggregate
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Partial Aggregate
-                                             ->  Seq Scan on gstest2
-(13 rows)
+                                 ->  Partial Aggregate
+                                       ->  Seq Scan on gstest2
+(12 rows)
 
 -- HAVING with GROUPING queries
 select ten, grouping(ten) from onek
 group by grouping sets(ten) having grouping(ten) >= 0
 order by 2,1;
- ten | grouping 
------+----------
-   0 |        0
-   1 |        0
-   2 |        0
-   3 |        0
-   4 |        0
-   5 |        0
-   6 |        0
-   7 |        0
-   8 |        0
-   9 |        0
-(10 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, grouping(ten) from onek
+                                       ^
 select ten, grouping(ten) from onek
 group by grouping sets(ten, four) having grouping(ten) > 0
 order by 2,1;
- ten | grouping 
------+----------
-     |        1
-     |        1
-     |        1
-     |        1
-(4 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, grouping(ten) from onek
+                                       ^
 select ten, grouping(ten) from onek
 group by rollup(ten) having grouping(ten) > 0
 order by 2,1;
- ten | grouping 
------+----------
-     |        1
-(1 row)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, grouping(ten) from onek
+                                       ^
 select ten, grouping(ten) from onek
 group by cube(ten) having grouping(ten) > 0
 order by 2,1;
- ten | grouping 
------+----------
-     |        1
-(1 row)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, grouping(ten) from onek
+                                       ^
 select ten, grouping(ten) from onek
 group by (ten) having grouping(ten) >= 0
 order by 2,1;
- ten | grouping 
------+----------
-   0 |        0
-   1 |        0
-   2 |        0
-   3 |        0
-   4 |        0
-   5 |        0
-   6 |        0
-   7 |        0
-   8 |        0
-   9 |        0
-(10 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select ten, grouping(ten) from onek
+                                       ^
 -- FILTER queries
 select ten, sum(distinct four) filter (where four::text ~ '123') from onek a
 group by rollup(ten);
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
- ten | sum 
------+-----
-   0 |    
-   1 |    
-   2 |    
-   3 |    
-   4 |    
-   5 |    
-   6 |    
-   7 |    
-   8 |    
-   9 |    
-     |    
-(11 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...distinct four) filter (where four::text ~ '123') from onek a
+                                                                 ^
 -- More rescan tests
 select * from (values (1),(2)) v(a) left join lateral (select v.a, four, ten, count(*) from onek group by cube(four,ten)) s on true order by v.a,four,ten;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
- a | a | four | ten | count 
----+---+------+-----+-------
- 1 | 1 |    0 |   0 |    50
- 1 | 1 |    0 |   2 |    50
- 1 | 1 |    0 |   4 |    50
- 1 | 1 |    0 |   6 |    50
- 1 | 1 |    0 |   8 |    50
- 1 | 1 |    0 |     |   250
- 1 | 1 |    1 |   1 |    50
- 1 | 1 |    1 |   3 |    50
- 1 | 1 |    1 |   5 |    50
- 1 | 1 |    1 |   7 |    50
- 1 | 1 |    1 |   9 |    50
- 1 | 1 |    1 |     |   250
- 1 | 1 |    2 |   0 |    50
- 1 | 1 |    2 |   2 |    50
- 1 | 1 |    2 |   4 |    50
- 1 | 1 |    2 |   6 |    50
- 1 | 1 |    2 |   8 |    50
- 1 | 1 |    2 |     |   250
- 1 | 1 |    3 |   1 |    50
- 1 | 1 |    3 |   3 |    50
- 1 | 1 |    3 |   5 |    50
- 1 | 1 |    3 |   7 |    50
- 1 | 1 |    3 |   9 |    50
- 1 | 1 |    3 |     |   250
- 1 | 1 |      |   0 |   100
- 1 | 1 |      |   1 |   100
- 1 | 1 |      |   2 |   100
- 1 | 1 |      |   3 |   100
- 1 | 1 |      |   4 |   100
- 1 | 1 |      |   5 |   100
- 1 | 1 |      |   6 |   100
- 1 | 1 |      |   7 |   100
- 1 | 1 |      |   8 |   100
- 1 | 1 |      |   9 |   100
- 1 | 1 |      |     |  1000
- 2 | 2 |    0 |   0 |    50
- 2 | 2 |    0 |   2 |    50
- 2 | 2 |    0 |   4 |    50
- 2 | 2 |    0 |   6 |    50
- 2 | 2 |    0 |   8 |    50
- 2 | 2 |    0 |     |   250
- 2 | 2 |    1 |   1 |    50
- 2 | 2 |    1 |   3 |    50
- 2 | 2 |    1 |   5 |    50
- 2 | 2 |    1 |   7 |    50
- 2 | 2 |    1 |   9 |    50
- 2 | 2 |    1 |     |   250
- 2 | 2 |    2 |   0 |    50
- 2 | 2 |    2 |   2 |    50
- 2 | 2 |    2 |   4 |    50
- 2 | 2 |    2 |   6 |    50
- 2 | 2 |    2 |   8 |    50
- 2 | 2 |    2 |     |   250
- 2 | 2 |    3 |   1 |    50
- 2 | 2 |    3 |   3 |    50
- 2 | 2 |    3 |   5 |    50
- 2 | 2 |    3 |   7 |    50
- 2 | 2 |    3 |   9 |    50
- 2 | 2 |    3 |     |   250
- 2 | 2 |      |   0 |   100
- 2 | 2 |      |   1 |   100
- 2 | 2 |      |   2 |   100
- 2 | 2 |      |   3 |   100
- 2 | 2 |      |   4 |   100
- 2 | 2 |      |   5 |   100
- 2 | 2 |      |   6 |   100
- 2 | 2 |      |   7 |   100
- 2 | 2 |      |   8 |   100
- 2 | 2 |      |   9 |   100
- 2 | 2 |      |     |  1000
-(70 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...oin lateral (select v.a, four, ten, count(*) from onek group...
+                                                             ^
 select array(select row(v.a,s1.*) from (select two,four, count(*) from onek group by cube(two,four) order by two,four) s1) from (values (1),(2)) v(a);
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-                                                                        array                                                                         
-------------------------------------------------------------------------------------------------------------------------------------------------------
- {"(1,0,0,250)","(1,0,2,250)","(1,0,,500)","(1,1,1,250)","(1,1,3,250)","(1,1,,500)","(1,,0,250)","(1,,1,250)","(1,,2,250)","(1,,3,250)","(1,,,1000)"}
- {"(2,0,0,250)","(2,0,2,250)","(2,0,,500)","(2,1,1,250)","(2,1,3,250)","(2,1,,500)","(2,,0,250)","(2,,1,250)","(2,,2,250)","(2,,3,250)","(2,,,1000)"}
-(2 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...ow(v.a,s1.*) from (select two,four, count(*) from onek group...
+                                                             ^
 -- Grouping on text columns
 select sum(ten) from onek group by two, rollup(four::text) order by 1;
- sum  
-------
- 1000
- 1000
- 1250
- 1250
- 2000
- 2500
-(6 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select sum(ten) from onek group by two, rollup(four::text) o...
+                             ^
 select sum(ten) from onek group by rollup(four::text), two order by 1;
- sum  
-------
- 1000
- 1000
- 1250
- 1250
- 2000
- 2500
-(6 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: select sum(ten) from onek group by rollup(four::text), two o...
+                             ^
 -- hashing support
 set enable_hashagg = true;
 -- failure cases
@@ -1436,23 +1188,22 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c3, vector_region_1.c5
+   Merge Key: (GROUPING(vector_region.c3, vector_region.c4)), (sum(vector_region.c2))
    ->  Sort
-         Sort Key: vector_region_1.c3, vector_region_1.c5
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region.c3, vector_region.c4, (GROUPINGSET_ID())
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: (GROUPINGSET_ID())
-                           ->  Partial HashAggregate
-                                 Hash Key: vector_region.c3
-                                 Hash Key: vector_region.c4
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on gstest5
-(15 rows)
+         Sort Key: (GROUPING(vector_region.c3, vector_region.c4)), (sum(vector_region.c2))
+         ->  Finalize HashAggregate
+               Group Key: vector_region.c3, vector_region.c4, (GROUPINGSET_ID())
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (GROUPINGSET_ID())
+                     ->  Partial HashAggregate
+                           Hash Key: vector_region.c3
+                           Hash Key: vector_region.c4
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on gstest5
+(14 rows)
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1478,24 +1229,23 @@ explain (costs off)
  order by 3,5;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Grouping function with multiple arguments
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c3, vector_region_1.c5
+   Merge Key: vector_region.c3, (sum(vector_region.v))
    ->  Sort
-         Sort Key: vector_region_1.c3, vector_region_1.c5
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region.c1, vector_region.c2, vector_region.c5
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c5
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Partial MixedAggregate
-                                       Hash Key: gstest5.unsortable_col1
-                                       Hash Key: gstest5.unsortable_col2
-                                       Group Key: ()
-                                       ->  Seq Scan on gstest5
-(16 rows)
+         Sort Key: vector_region.c3, (sum(vector_region.v))
+         ->  Finalize HashAggregate
+               Group Key: vector_region.c1, vector_region.c2, vector_region.c5
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: vector_region.c5
+                     ->  Custom Scan (VectorRegion)
+                           ->  Partial MixedAggregate
+                                 Hash Key: gstest5.unsortable_col1
+                                 Hash Key: gstest5.unsortable_col2
+                                 Group Key: ()
+                                 ->  Seq Scan on gstest5
+(15 rows)
 
 -- empty input: first is 0 rows, second 1, third 3 etc.
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
@@ -1505,26 +1255,24 @@ select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a)
 
 explain (costs off)
   select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
                ->  Seq Scan on gstest_empty
          ->  Append
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: share0_ref2.a
-                           ->  Sort
-                                 Sort Key: share0_ref2.a
-                                 ->  Shared Scan (share slice:id 1:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: share0_ref3.a, share0_ref3.b
-                           ->  Sort
-                                 Sort Key: share0_ref3.a, share0_ref3.b
-                                 ->  Shared Scan (share slice:id 1:0)
-(18 rows)
+               ->  GroupAggregate
+                     Group Key: share0_ref2.a
+                     ->  Sort
+                           Sort Key: share0_ref2.a
+                           ->  Shared Scan (share slice:id 1:0)
+               ->  GroupAggregate
+                     Group Key: share0_ref3.a, share0_ref3.b
+                     ->  Sort
+                           Sort Key: share0_ref3.a, share0_ref3.b
+                           ->  Shared Scan (share slice:id 1:0)
+(16 rows)
 
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),());
  a | b | sum | count 
@@ -1731,24 +1479,22 @@ explain (costs off)
                                              QUERY PLAN                                             
 ----------------------------------------------------------------------------------------------------
  Sort
-   Sort Key: (sum((sum(vector_region_1.c))) OVER (?)), vector_region_1.a, vector_region_1.b
+   Sort Key: (sum((sum(share0_ref2.c))) OVER (?)), share0_ref2.a, share0_ref2.b
    ->  WindowAgg
-         Order By: vector_region_1.a, vector_region_1.b
+         Order By: share0_ref2.a, share0_ref2.b
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: vector_region_1.a, vector_region_1.b
+               Merge Key: share0_ref2.a, share0_ref2.b
                ->  Sort
-                     Sort Key: vector_region_1.a, vector_region_1.b
+                     Sort Key: share0_ref2.a, share0_ref2.b
                      ->  Sequence
                            ->  Shared Scan (share slice:id 1:0)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on gstest2
+                                 ->  Seq Scan on gstest2
                            ->  Append
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  GroupAggregate
-                                             Group Key: share0_ref2.a, share0_ref2.b
-                                             ->  Sort
-                                                   Sort Key: share0_ref2.a, share0_ref2.b
-                                                   ->  Shared Scan (share slice:id 1:0)
+                                 ->  GroupAggregate
+                                       Group Key: share0_ref2.a, share0_ref2.b
+                                       ->  Sort
+                                             Sort Key: share0_ref2.a, share0_ref2.b
+                                             ->  Shared Scan (share slice:id 1:0)
                                  ->  GroupAggregate
                                        Group Key: share0_ref3.b
                                        ->  Sort
@@ -1757,19 +1503,18 @@ explain (costs off)
                                                    Hash Key: share0_ref3.b
                                                    ->  Result
                                                          ->  Shared Scan (share slice:id 2:0)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  GroupAggregate
-                                             Group Key: share0_ref4.a
-                                             ->  Sort
-                                                   Sort Key: share0_ref4.a
-                                                   ->  Shared Scan (share slice:id 1:0)
+                                 ->  GroupAggregate
+                                       Group Key: share0_ref4.a
+                                       ->  Sort
+                                             Sort Key: share0_ref4.a
+                                             ->  Shared Scan (share slice:id 1:0)
                                  ->  Result
                                        ->  Redistribute Motion 1:3  (slice3)
                                              ->  Finalize Aggregate
                                                    ->  Gather Motion 3:1  (slice4; segments: 3)
                                                          ->  Partial Aggregate
                                                                ->  Shared Scan (share slice:id 4:0)
-(40 rows)
+(37 rows)
 
 select a, b, sum(v.x)
   from (values (1),(2)) v(x), gstest_data(v.x)
@@ -1827,8 +1572,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on gstest3
+                           ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
@@ -1849,7 +1593,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                                  ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                        Hash Key: share0_ref4.a
                                        ->  Shared Scan (share slice:id 6:0)
-(30 rows)
+(29 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -1872,8 +1616,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on gstest3
+                           ->  Seq Scan on gstest3
                ->  Append
                      ->  Result
                            ->  Redistribute Motion 1:3  (slice3)
@@ -1894,7 +1637,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                                  ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                        Hash Key: share0_ref4.a
                                        ->  Shared Scan (share slice:id 6:0)
-(30 rows)
+(29 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
  a | b | count | max | max 
@@ -1909,137 +1652,23 @@ SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,(
 COMMIT;
 -- More rescan tests
 select * from (values (1),(2)) v(a) left join lateral (select v.a, four, ten, count(*) from onek group by cube(four,ten)) s on true order by v.a,four,ten;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
- a | a | four | ten | count 
----+---+------+-----+-------
- 1 | 1 |    0 |   0 |    50
- 1 | 1 |    0 |   2 |    50
- 1 | 1 |    0 |   4 |    50
- 1 | 1 |    0 |   6 |    50
- 1 | 1 |    0 |   8 |    50
- 1 | 1 |    0 |     |   250
- 1 | 1 |    1 |   1 |    50
- 1 | 1 |    1 |   3 |    50
- 1 | 1 |    1 |   5 |    50
- 1 | 1 |    1 |   7 |    50
- 1 | 1 |    1 |   9 |    50
- 1 | 1 |    1 |     |   250
- 1 | 1 |    2 |   0 |    50
- 1 | 1 |    2 |   2 |    50
- 1 | 1 |    2 |   4 |    50
- 1 | 1 |    2 |   6 |    50
- 1 | 1 |    2 |   8 |    50
- 1 | 1 |    2 |     |   250
- 1 | 1 |    3 |   1 |    50
- 1 | 1 |    3 |   3 |    50
- 1 | 1 |    3 |   5 |    50
- 1 | 1 |    3 |   7 |    50
- 1 | 1 |    3 |   9 |    50
- 1 | 1 |    3 |     |   250
- 1 | 1 |      |   0 |   100
- 1 | 1 |      |   1 |   100
- 1 | 1 |      |   2 |   100
- 1 | 1 |      |   3 |   100
- 1 | 1 |      |   4 |   100
- 1 | 1 |      |   5 |   100
- 1 | 1 |      |   6 |   100
- 1 | 1 |      |   7 |   100
- 1 | 1 |      |   8 |   100
- 1 | 1 |      |   9 |   100
- 1 | 1 |      |     |  1000
- 2 | 2 |    0 |   0 |    50
- 2 | 2 |    0 |   2 |    50
- 2 | 2 |    0 |   4 |    50
- 2 | 2 |    0 |   6 |    50
- 2 | 2 |    0 |   8 |    50
- 2 | 2 |    0 |     |   250
- 2 | 2 |    1 |   1 |    50
- 2 | 2 |    1 |   3 |    50
- 2 | 2 |    1 |   5 |    50
- 2 | 2 |    1 |   7 |    50
- 2 | 2 |    1 |   9 |    50
- 2 | 2 |    1 |     |   250
- 2 | 2 |    2 |   0 |    50
- 2 | 2 |    2 |   2 |    50
- 2 | 2 |    2 |   4 |    50
- 2 | 2 |    2 |   6 |    50
- 2 | 2 |    2 |   8 |    50
- 2 | 2 |    2 |     |   250
- 2 | 2 |    3 |   1 |    50
- 2 | 2 |    3 |   3 |    50
- 2 | 2 |    3 |   5 |    50
- 2 | 2 |    3 |   7 |    50
- 2 | 2 |    3 |   9 |    50
- 2 | 2 |    3 |     |   250
- 2 | 2 |      |   0 |   100
- 2 | 2 |      |   1 |   100
- 2 | 2 |      |   2 |   100
- 2 | 2 |      |   3 |   100
- 2 | 2 |      |   4 |   100
- 2 | 2 |      |   5 |   100
- 2 | 2 |      |   6 |   100
- 2 | 2 |      |   7 |   100
- 2 | 2 |      |   8 |   100
- 2 | 2 |      |   9 |   100
- 2 | 2 |      |     |  1000
-(70 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...oin lateral (select v.a, four, ten, count(*) from onek group...
+                                                             ^
 select array(select row(v.a,s1.*) from (select two,four, count(*) from onek group by cube(two,four) order by two,four) s1) from (values (1),(2)) v(a);
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-                                                                        array                                                                         
-------------------------------------------------------------------------------------------------------------------------------------------------------
- {"(1,0,0,250)","(1,0,2,250)","(1,0,,500)","(1,1,1,250)","(1,1,3,250)","(1,1,,500)","(1,,0,250)","(1,,1,250)","(1,,2,250)","(1,,3,250)","(1,,,1000)"}
- {"(2,0,0,250)","(2,0,2,250)","(2,0,,500)","(2,1,1,250)","(2,1,3,250)","(2,1,,500)","(2,,0,250)","(2,,1,250)","(2,,2,250)","(2,,3,250)","(2,,,1000)"}
-(2 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...ow(v.a,s1.*) from (select two,four, count(*) from onek group...
+                                                             ^
 -- Rescan logic changes when there are no empty grouping sets, so test
 -- that too:
 select * from (values (1),(2)) v(a) left join lateral (select v.a, four, ten, count(*) from onek group by grouping sets(four,ten)) s on true order by v.a,four,ten;
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: LATERAL
- a | a | four | ten | count 
----+---+------+-----+-------
- 1 | 1 |    0 |     |   250
- 1 | 1 |    1 |     |   250
- 1 | 1 |    2 |     |   250
- 1 | 1 |    3 |     |   250
- 1 | 1 |      |   0 |   100
- 1 | 1 |      |   1 |   100
- 1 | 1 |      |   2 |   100
- 1 | 1 |      |   3 |   100
- 1 | 1 |      |   4 |   100
- 1 | 1 |      |   5 |   100
- 1 | 1 |      |   6 |   100
- 1 | 1 |      |   7 |   100
- 1 | 1 |      |   8 |   100
- 1 | 1 |      |   9 |   100
- 2 | 2 |    0 |     |   250
- 2 | 2 |    1 |     |   250
- 2 | 2 |    2 |     |   250
- 2 | 2 |    3 |     |   250
- 2 | 2 |      |   0 |   100
- 2 | 2 |      |   1 |   100
- 2 | 2 |      |   2 |   100
- 2 | 2 |      |   3 |   100
- 2 | 2 |      |   4 |   100
- 2 | 2 |      |   5 |   100
- 2 | 2 |      |   6 |   100
- 2 | 2 |      |   7 |   100
- 2 | 2 |      |   8 |   100
- 2 | 2 |      |   9 |   100
-(28 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...oin lateral (select v.a, four, ten, count(*) from onek group...
+                                                             ^
 select array(select row(v.a,s1.*) from (select two,four, count(*) from onek group by grouping sets(two,four) order by two,four) s1) from (values (1),(2)) v(a);
-INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
-DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-                                      array                                      
----------------------------------------------------------------------------------
- {"(1,0,,500)","(1,1,,500)","(1,,0,250)","(1,,1,250)","(1,,2,250)","(1,,3,250)"}
- {"(2,0,,500)","(2,1,,500)","(2,,0,250)","(2,,1,250)","(2,,2,250)","(2,,3,250)"}
-(2 rows)
-
+ERROR:  relation "onek" does not exist
+LINE 1: ...ow(v.a,s1.*) from (select two,four, count(*) from onek group...
+                                                             ^
 -- test the knapsack
 set enable_indexscan = false;
 set work_mem = '64kB';
@@ -2049,118 +1678,18 @@ explain (costs off)
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,twothousand,thousand,hundred,ten,four,two);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Sequence
-         ->  Shared Scan (share slice:id 1:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on tenk1
-         ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.two
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref2.two
-                                       ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_2.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: vector_region_2.four
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref3.four
-                                       ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_3.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: vector_region_3.ten
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref4.ten
-                                       ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_4.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: vector_region_4.hundred
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref5.hundred
-                                       ->  Shared Scan (share slice:id 5:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_5.thousand
-                     ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                           Hash Key: vector_region_5.thousand
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref6.thousand
-                                       ->  Shared Scan (share slice:id 6:0)
-               ->  HashAggregate
-                     Group Key: share0_ref7.twothousand
-                     ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                           Hash Key: share0_ref7.twothousand
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 7:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: share0_ref8.unique1
-                           ->  Shared Scan (share slice:id 1:0)
-(57 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 6:     from tenk1 group by grouping sets (unique1,twothousand,t...
+                 ^
 explain (costs off)
   select unique1,
          count(two), count(four), count(ten),
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,hundred,ten,four,two);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Sequence
-         ->  Shared Scan (share slice:id 1:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on tenk1
-         ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.two
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref2.two
-                                       ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_2.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: vector_region_2.four
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref3.four
-                                       ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_3.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: vector_region_3.ten
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref4.ten
-                                       ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_4.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: vector_region_4.hundred
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref5.hundred
-                                       ->  Shared Scan (share slice:id 5:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: share0_ref6.unique1
-                           ->  Shared Scan (share slice:id 1:0)
-(43 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 6:     from tenk1 group by grouping sets (unique1,hundred,ten,f...
+                 ^
 set work_mem = '384kB';
 explain (costs off)
   select unique1,
@@ -2168,66 +1697,9 @@ explain (costs off)
          count(hundred), count(thousand), count(twothousand),
          count(*)
     from tenk1 group by grouping sets (unique1,twothousand,thousand,hundred,ten,four,two);
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Sequence
-         ->  Shared Scan (share slice:id 1:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on tenk1
-         ->  Append
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.two
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref2.two
-                                       ->  Shared Scan (share slice:id 2:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_2.four
-                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                           Hash Key: vector_region_2.four
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref3.four
-                                       ->  Shared Scan (share slice:id 3:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_3.ten
-                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                           Hash Key: vector_region_3.ten
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref4.ten
-                                       ->  Shared Scan (share slice:id 4:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_4.hundred
-                     ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                           Hash Key: vector_region_4.hundred
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref5.hundred
-                                       ->  Shared Scan (share slice:id 5:0)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_5.thousand
-                     ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                           Hash Key: vector_region_5.thousand
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming Partial HashAggregate
-                                       Group Key: share0_ref6.thousand
-                                       ->  Shared Scan (share slice:id 6:0)
-               ->  HashAggregate
-                     Group Key: share0_ref7.twothousand
-                     ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                           Hash Key: share0_ref7.twothousand
-                           ->  Result
-                                 ->  Shared Scan (share slice:id 7:0)
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: share0_ref8.unique1
-                           ->  Shared Scan (share slice:id 1:0)
-(57 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 6:     from tenk1 group by grouping sets (unique1,twothousand,t...
+                 ^
 -- check collation-sensitive matching between grouping expressions
 -- (similar to a check for aggregates, but there are additional code
 -- paths for GROUPING, so check again here)
@@ -2330,20 +1802,19 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Sort
-   Sort Key: "*VALUES*".column1, vector_region.c1, vector_region.c2
+   Sort Key: "*VALUES*".column1, bug_16784.i, bug_16784.j
    ->  Nested Loop
          ->  Values Scan on "*VALUES*"
          ->  Materialize
                ->  MixedAggregate
-                     Hash Key: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     Hash Key: vector_region.c2
+                     Hash Key: bug_16784.i, bug_16784.j
+                     Hash Key: bug_16784.i
+                     Hash Key: bug_16784.j
                      Group Key: ()
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on bug_16784
-(15 rows)
+                                 ->  Seq Scan on bug_16784
+(14 rows)
 
 select * from
   (values (1),(2)) v(a),

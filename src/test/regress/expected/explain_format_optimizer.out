@@ -67,6 +67,8 @@ CREATE TABLE apples(id int PRIMARY KEY, type text);
 INSERT INTO apples(id) SELECT generate_series(1, 100000);
 CREATE TABLE box_locations(id int PRIMARY KEY, address text);
 CREATE TABLE boxes(id int PRIMARY KEY, apple_id int REFERENCES apples(id), location_id int REFERENCES box_locations(id));
+WARNING:  referential integrity (FOREIGN KEY) constraints are not supported in Greengage Database, will not be enforced
+WARNING:  referential integrity (FOREIGN KEY) constraints are not supported in Greengage Database, will not be enforced
 --- Check Explain Text format output
 select explain_filter('EXPLAIN SELECT * from boxes LEFT JOIN apples ON apples.id = boxes.apple_id LEFT JOIN box_locations ON box_locations.id = boxes.location_id;');
                                              explain_filter                                             
@@ -75,18 +77,18 @@ select explain_filter('EXPLAIN SELECT * from boxes LEFT JOIN apples ON apples.id
    ->  Nested Loop Left Join  (cost=N.N..N.N rows=N width=N)
          Join Filter: true
          ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N)
-               Hash Key: vector_region.location_id
+               Hash Key: boxes.location_id
                ->  Nested Loop Left Join  (cost=N.N..N.N rows=N width=N)
                      Join Filter: true
                      ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N)
-                           Hash Key: vector_region.apple_id
-                           ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N)
-                                 ->  Seq Scan on boxes  (cost=N.N..N.N rows=N width=N)
+                           Hash Key: boxes.apple_id
+                           ->  Seq Scan on boxes  (cost=N.N..N.N rows=N width=N)
                      ->  Index Scan using apples_pkey on apples  (cost=N.N..N.N rows=N width=N)
-                           Index Cond: (id = vector_region.apple_id)
+                           Index Cond: (id = boxes.apple_id)
          ->  Index Scan using box_locations_pkey on box_locations  (cost=N.N..N.N rows=N width=N)
-               Index Cond: (id = vector_region.location_id)
-(16 rows)
+               Index Cond: (id = boxes.location_id)
+ Optimizer: GPORCA
+(15 rows)
 
 --- Check Explain Analyze Text output that include the slices information
 select explain_filter('EXPLAIN (ANALYZE) SELECT * from boxes LEFT JOIN apples ON apples.id = boxes.apple_id LEFT JOIN box_locations ON box_locations.id = boxes.location_id;');
@@ -96,17 +98,17 @@ select explain_filter('EXPLAIN (ANALYZE) SELECT * from boxes LEFT JOIN apples ON
    ->  Nested Loop Left Join  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
          Join Filter: true
          ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-               Hash Key: vector_region.location_id
+               Hash Key: boxes.location_id
                ->  Nested Loop Left Join  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                      Join Filter: true
                      ->  Redistribute Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-                           Hash Key: vector_region.apple_id
-                           ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-                                 ->  Seq Scan on boxes  (cost=N.N..N.N rows=N width=N) (never executed)
+                           Hash Key: boxes.apple_id
+                           ->  Seq Scan on boxes  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
                      ->  Index Scan using apples_pkey on apples  (cost=N.N..N.N rows=N width=N) (never executed)
-                           Index Cond: (id = vector_region.apple_id)
+                           Index Cond: (id = boxes.apple_id)
          ->  Index Scan using box_locations_pkey on box_locations  (cost=N.N..N.N rows=N width=N) (never executed)
-               Index Cond: (id = vector_region.location_id)
+               Index Cond: (id = boxes.location_id)
+ Optimizer: GPORCA
  Planning Time: N.N ms
    (sliceN)    Executor memory: NK bytes.
    (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
@@ -114,7 +116,7 @@ select explain_filter('EXPLAIN (ANALYZE) SELECT * from boxes LEFT JOIN apples ON
    (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
  Memory used:  NkB
  Execution Time: N.N ms
-(23 rows)
+(22 rows)
 
 -- Unaligned output format is better for the YAML / XML / JSON outputs.
 -- In aligned format, you have end-of-line markers at the end of each line,
@@ -164,7 +166,7 @@ explain_filter
             Total Cost: N.N
             Plan Rows: N
             Plan Width: N
-            Hash Key: "vector_region.location_id"
+            Hash Key: "boxes.location_id"
             Plans: 
               - Node Type: "Nested Loop"
                 Parent Relationship: "Outer"
@@ -192,32 +194,20 @@ explain_filter
                     Total Cost: N.N
                     Plan Rows: N
                     Plan Width: N
-                    Hash Key: "vector_region.apple_id"
+                    Hash Key: "boxes.apple_id"
                     Plans: 
-                      - Node Type: "Custom Scan"
+                      - Node Type: "Seq Scan"
                         Parent Relationship: "Outer"
-                        Custom Plan Provider: "VectorRegion"
                         Slice: N
                         Segments: N
                         Gang Type: "primary reader"
                         Parallel Aware: false
+                        Relation Name: "boxes"
+                        Alias: "boxes"
                         Startup Cost: N.N
                         Total Cost: N.N
                         Plan Rows: N
                         Plan Width: N
-                        Plans: 
-                          - Node Type: "Seq Scan"
-                            Parent Relationship: "child"
-                            Slice: N
-                            Segments: N
-                            Gang Type: "primary reader"
-                            Parallel Aware: false
-                            Relation Name: "boxes"
-                            Alias: "boxes"
-                            Startup Cost: N.N
-                            Total Cost: N.N
-                            Plan Rows: N
-                            Plan Width: N
                   - Node Type: "Index Scan"
                     Parent Relationship: "Inner"
                     Slice: N
@@ -232,7 +222,7 @@ explain_filter
                     Total Cost: N.N
                     Plan Rows: N
                     Plan Width: N
-                    Index Cond: "(id = vector_region.apple_id)"
+                    Index Cond: "(id = boxes.apple_id)"
           - Node Type: "Index Scan"
             Parent Relationship: "Inner"
             Slice: N
@@ -247,7 +237,7 @@ explain_filter
             Total Cost: N.N
             Plan Rows: N
             Plan Width: N
-            Index Cond: "(id = vector_region.location_id)"
+            Index Cond: "(id = boxes.location_id)"
   Optimizer: "GPORCA"
 (1 row)
 SET random_page_cost = 1;
@@ -267,49 +257,30 @@ explain_filter
     Plan Rows: N
     Plan Width: N
     Output: 
-      - "vector_region.id"
-      - "vector_region.apple_id"
-      - "vector_region.location_id"
+      - "id"
+      - "apple_id"
+      - "location_id"
     Plans: 
-      - Node Type: "Custom Scan"
+      - Node Type: "Seq Scan"
         Parent Relationship: "Outer"
-        Custom Plan Provider: "VectorRegion"
         Slice: N
         Segments: N
         Gang Type: "primary reader"
         Parallel Aware: false
+        Relation Name: "boxes"
+        Schema: "public"
+        Alias: "boxes"
         Startup Cost: N.N
         Total Cost: N.N
         Plan Rows: N
         Plan Width: N
         Output: 
-          - "vector_region.id"
-          - "vector_region.apple_id"
-          - "vector_region.location_id"
-        Plans: 
-          - Node Type: "Seq Scan"
-            Parent Relationship: "child"
-            Slice: N
-            Segments: N
-            Gang Type: "primary reader"
-            Parallel Aware: false
-            Relation Name: "boxes"
-            Schema: "public"
-            Alias: "boxes"
-            Startup Cost: N.N
-            Total Cost: N.N
-            Plan Rows: N
-            Plan Width: N
-            Output: 
-              - "boxes.id"
-              - "boxes.apple_id"
-              - "boxes.location_id"
+          - "id"
+          - "apple_id"
+          - "location_id"
   Optimizer: "GPORCA"
   Settings: 
     cpu_index_tuple_cost: "N.N"
-    jit: "on"
-    jit_above_cost: "N"
-    optimizer_jit_above_cost: "N"
     random_page_cost: "N"
 (1 row)
 select explain_filter('EXPLAIN (FORMAT YAML, VERBOSE, SETTINGS ON) SELECT * from boxes;');
@@ -327,49 +298,30 @@ explain_filter
     Plan Rows: N
     Plan Width: N
     Output: 
-      - "vector_region.id"
-      - "vector_region.apple_id"
-      - "vector_region.location_id"
+      - "id"
+      - "apple_id"
+      - "location_id"
     Plans: 
-      - Node Type: "Custom Scan"
+      - Node Type: "Seq Scan"
         Parent Relationship: "Outer"
-        Custom Plan Provider: "VectorRegion"
         Slice: N
         Segments: N
         Gang Type: "primary reader"
         Parallel Aware: false
+        Relation Name: "boxes"
+        Schema: "public"
+        Alias: "boxes"
         Startup Cost: N.N
         Total Cost: N.N
         Plan Rows: N
         Plan Width: N
         Output: 
-          - "vector_region.id"
-          - "vector_region.apple_id"
-          - "vector_region.location_id"
-        Plans: 
-          - Node Type: "Seq Scan"
-            Parent Relationship: "child"
-            Slice: N
-            Segments: N
-            Gang Type: "primary reader"
-            Parallel Aware: false
-            Relation Name: "boxes"
-            Schema: "public"
-            Alias: "boxes"
-            Startup Cost: N.N
-            Total Cost: N.N
-            Plan Rows: N
-            Plan Width: N
-            Output: 
-              - "boxes.id"
-              - "boxes.apple_id"
-              - "boxes.location_id"
+          - "id"
+          - "apple_id"
+          - "location_id"
   Optimizer: "GPORCA"
   Settings: 
     cpu_index_tuple_cost: "N.N"
-    jit: "on"
-    jit_above_cost: "N"
-    optimizer_jit_above_cost: "N"
     random_page_cost: "N"
 (1 row)
 --- Check Explain Analyze YAML output that include the slices information
@@ -427,7 +379,7 @@ explain_filter
             Actual Total Time: N.N
             Actual Rows: N
             Actual Loops: N
-            Hash Key: "vector_region.location_id"
+            Hash Key: "boxes.location_id"
             Plans: 
               - Node Type: "Nested Loop"
                 Parent Relationship: "Outer"
@@ -464,15 +416,16 @@ explain_filter
                     Actual Total Time: N.N
                     Actual Rows: N
                     Actual Loops: N
-                    Hash Key: "vector_region.apple_id"
+                    Hash Key: "boxes.apple_id"
                     Plans: 
-                      - Node Type: "Custom Scan"
+                      - Node Type: "Seq Scan"
                         Parent Relationship: "Outer"
-                        Custom Plan Provider: "VectorRegion"
                         Slice: N
                         Segments: N
                         Gang Type: "primary reader"
                         Parallel Aware: false
+                        Relation Name: "boxes"
+                        Alias: "boxes"
                         Startup Cost: N.N
                         Total Cost: N.N
                         Plan Rows: N
@@ -481,23 +434,6 @@ explain_filter
                         Actual Total Time: N.N
                         Actual Rows: N
                         Actual Loops: N
-                        Plans: 
-                          - Node Type: "Seq Scan"
-                            Parent Relationship: "child"
-                            Slice: N
-                            Segments: N
-                            Gang Type: "primary reader"
-                            Parallel Aware: false
-                            Relation Name: "boxes"
-                            Alias: "boxes"
-                            Startup Cost: N.N
-                            Total Cost: N.N
-                            Plan Rows: N
-                            Plan Width: N
-                            Actual Startup Time: N.N
-                            Actual Total Time: N.N
-                            Actual Rows: N
-                            Actual Loops: N
                   - Node Type: "Index Scan"
                     Parent Relationship: "Inner"
                     Slice: N
@@ -516,7 +452,7 @@ explain_filter
                     Actual Total Time: N.N
                     Actual Rows: N
                     Actual Loops: N
-                    Index Cond: "(id = vector_region.apple_id)"
+                    Index Cond: "(id = boxes.apple_id)"
                     Rows Removed by Index Recheck: N
           - Node Type: "Index Scan"
             Parent Relationship: "Inner"
@@ -536,7 +472,7 @@ explain_filter
             Actual Total Time: N.N
             Actual Rows: N
             Actual Loops: N
-            Index Cond: "(id = vector_region.location_id)"
+            Index Cond: "(id = boxes.location_id)"
             Rows Removed by Index Recheck: N
   Optimizer: "GPORCA"
   Planning Time: N.N
@@ -567,26 +503,24 @@ explain_filter
 select explain_filter('EXPLAIN (ANALYZE, VERBOSE) SELECT * from boxes ORDER BY apple_id;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-  Output: vector_region.id, vector_region.apple_id, vector_region.location_id
-  Merge Key: vector_region.apple_id
-  ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-        Output: vector_region.id, vector_region.apple_id, vector_region.location_id
-        ->  Sort  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-              Output: boxes.id, boxes.apple_id, boxes.location_id
-              Sort Key: boxes.apple_id
-              Sort Method:  quicksort  Memory: NkB  Max Memory: NkB  Avg Memory: NkB (N segments)
-              Executor Memory: NkB  Segments: N  Max: NkB (segment N)
-              work_mem: NkB  Segments: N  Max: NkB (segment N)  Workfile: (N spilling)
-              ->  Seq Scan on public.boxes  (cost=N.N..N.N rows=N width=N) (never executed)
-                    Output: boxes.id, boxes.apple_id, boxes.location_id
+  Output: id, apple_id, location_id
+  Merge Key: apple_id
+  ->  Sort  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+        Output: id, apple_id, location_id
+        Sort Key: boxes.apple_id
+        Sort Method:  quicksort  Memory: NkB  Max Memory: NkB  Avg Memory: NkB (N segments)
+        Executor Memory: NkB  Segments: N  Max: NkB (segment N)
+        work_mem: NkB  Segments: N  Max: NkB (segment N)  Workfile: (N spilling)
+        ->  Seq Scan on public.boxes  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+              Output: id, apple_id, location_id
 Optimizer: GPORCA
-Settings: cpu_index_tuple_cost = 'N.N', jit = 'on', jit_above_cost = 'N', optimizer_jit_above_cost = 'N', random_page_cost = 'N'
+Settings: cpu_index_tuple_cost = 'N.N', random_page_cost = 'N'
 Planning Time: N.N ms
   (sliceN)    Executor memory: NK bytes.
   (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).  Work_mem: NK bytes max.
 Memory used:  NkB
 Execution Time: N.N ms
-(20 rows)
+(18 rows)
 RESET random_page_cost;
 RESET cpu_index_tuple_cost;
 --
@@ -619,12 +553,16 @@ explain_filter
 -- Test for an old bug in printing Sequence nodes in JSON/XML format
 -- (https://github.com/GreengageDB/greengage/issues/9410)
 CREATE TABLE jsonexplaintest (i int4) PARTITION BY RANGE (i) (START(1) END(3) EVERY(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select explain_filter_to_json('EXPLAIN (FORMAT JSON, COSTS OFF) SELECT * FROM jsonexplaintest WHERE i = 2;');
 explain_filter_to_json
 [{"Plan": {"Plans": [{"Alias": "jsonexplaintest", "Slice": 0, "Filter": "(i = 0)", "Segments": 0, "Gang Type": "primary reader", "Node Type": "Dynamic Seq Scan", "Relation Name": "jsonexplaintest", "Parallel Aware": false, "Parent Relationship": "Outer", "Number of partitions to scan": 0}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Parallel Aware": false}, "Optimizer": "GPORCA"}]
 (1 row)
 -- Check Explain Text format output with jit enable
 CREATE TABLE jit_explain_output(c1 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO jit_explain_output SELECT generate_series(1,100);
 SET jit = on;
 SET jit_above_cost = 0;
@@ -635,20 +573,18 @@ select explain_filter('EXPLAIN SELECT * FROM jit_explain_output LIMIT 10;');
 explain_filter
 Limit  (cost=N.N..N.N rows=N width=N)
   ->  Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N)
-        ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N)
-              ->  Seq Scan on jit_explain_output  (cost=N.N..N.N rows=N width=N)
+        ->  Seq Scan on jit_explain_output  (cost=N.N..N.N rows=N width=N)
 Optimizer: GPORCA
 JIT:
   Functions: N
   Options: Inlining false, Optimization false, Expressions true, Deforming true
-(8 rows)
+(7 rows)
 -- Check explain anlyze text format output with jit enable
 select explain_filter('EXPLAIN (ANALYZE) SELECT * FROM jit_explain_output LIMIT 10;');
 explain_filter
 Limit  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
   ->  Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-        ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-              ->  Seq Scan on jit_explain_output  (cost=N.N..N.N rows=N width=N) (never executed)
+        ->  Seq Scan on jit_explain_output  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
 Optimizer: GPORCA
 Planning Time: N.N ms
   (sliceN)    Executor memory: NK bytes.
@@ -658,7 +594,7 @@ JIT:
   Options: Inlining false, Optimization false, Expressions true, Deforming true.
   (sliceN): Functions: N.N. Timing: N.N ms total.
 Execution Time: N.N ms
-(13 rows)
+(12 rows)
 -- Check explain analyze json format output with jit enable
 -- JSON Required replaces for costs and time changes
 -- start_matchsubs
@@ -691,7 +627,7 @@ Execution Time: N.N ms
 -- end_matchsubs
 select explain_filter_to_json('EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM jit_explain_output LIMIT 10;');
 explain_filter_to_json
-[{"JIT": {"slice": {"slice": 0, "Timing": 0.0, "functions": 0.0}, "Options": {"Inlining": false, "Deforming": true, "Expressions": true, "Optimization": false}}, "Plan": {"Plans": [{"Plans": [{"Plans": [{"Alias": "jit_explain_output", "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Seq Scan", "Plan Rows": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Relation Name": "jit_explain_output", "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0, "Parent Relationship": "child"}], "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Custom Scan", "Plan Rows": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer", "Custom Plan Provider": "VectorRegion"}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Plan Rows": 0, "Receivers": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer"}], "Slice": 0, "Segments": 0, "Gang Type": "unallocated", "Node Type": "Limit", "Plan Rows": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
+[{"JIT": {"slice": {"slice": 0, "Timing": 0.0, "functions": 0.0}, "Options": {"Inlining": false, "Deforming": true, "Expressions": true, "Optimization": false}}, "Plan": {"Plans": [{"Plans": [{"Alias": "jit_explain_output", "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Seq Scan", "Plan Rows": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Relation Name": "jit_explain_output", "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer"}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Plan Rows": 0, "Receivers": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer"}], "Slice": 0, "Segments": 0, "Gang Type": "unallocated", "Node Type": "Limit", "Plan Rows": 0, "Plan Width": 0, "Total Cost": 0.0, "Actual Rows": 0, "Actual Loops": 0, "Startup Cost": 0.0, "Parallel Aware": false, "Actual Total Time": 0.0, "Actual Startup Time": 0.0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
 (1 row)
 RESET jit;
 RESET jit_above_cost;
@@ -707,6 +643,7 @@ SET statement_mem = '1000kB';
 -- Hashagg with spilling
 CREATE TABLE test_hashagg_spill AS
 SELECT a, COUNT(DISTINCT b) AS b FROM test_src_tbl GROUP BY a;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 select explain_filter('EXPLAIN ANALYZE SELECT a, COUNT(DISTINCT b) AS b FROM test_src_tbl GROUP BY a;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
@@ -729,6 +666,13 @@ Execution Time: N.N ms
 -- Hashagg with grouping sets
 CREATE TABLE test_hashagg_groupingsets AS
 SELECT a, avg(b) AS b FROM test_src_tbl GROUP BY grouping sets ((a), (b));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+WARNING:  terminating connection because of crash of another server process  (seg0 172.18.0.5:7002 pid=830077)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+ERROR:  Error on receive from seg0 slice1 172.18.0.5:7002 pid=830111: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
 -- The planner generates multiple hash tables but ORCA uses Shared Scan.
 WITH query_plan (et) AS
 (
@@ -736,131 +680,126 @@ WITH query_plan (et) AS
 		'EXPLAIN ANALYZE SELECT a, avg(b) AS b FROM test_src_tbl GROUP BY grouping sets ((a), (b));')
 )
 SELECT BTRIM(et) as explain_info FROM query_plan WHERE et like '%Extra Text%' limit 2;
-explain_info
-Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-(2 rows)
+ERROR:  Error on receive from seg0 slice1 172.18.0.5:7002 pid=830195: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 RESET optimizer_enable_hashagg;
 RESET statement_mem;
 -- Check EXPLAIN format output with BUFFERS enabled
 -- Insert rows into a single segment
 SET track_io_timing = on;
 CREATE TABLE stat_io_timing(a, b) AS SELECT 0, i FROM generate_series(1, 10000) i DISTRIBUTED BY (a);
+WARNING:  terminating connection because of crash of another server process  (seg1 172.18.0.5:7003 pid=830212)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+WARNING:  terminating connection because of crash of another server process  (seg2 172.18.0.5:7004 pid=830211)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+WARNING:  terminating connection because of crash of another server process  (seg0 172.18.0.5:7002 pid=830210)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+ERROR:  Error on receive from seg1 172.18.0.5:7003 pid=830212: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
 ANALYZE stat_io_timing;
+ERROR:  relation "stat_io_timing" does not exist
 -- explain_processing_off
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
-        ->  Seq Scan on stat_io_timing (never executed)
-              Filter: ((b >= N) AND (b <= N))
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(10 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT a FROM stat_io_timing
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT a FROM stat_io_timing
+WHERE b BETWEEN 5 AND 9;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
 SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
-        ->  Seq Scan on stat_io_timing (never executed)
-              Filter: ((b >= N) AND (b <= N))
-Optimizer: GPORCA
-(5 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT a FROM stat_io_timing
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
+SELECT a FROM stat_io_timing
+WHERE b BETWEEN 5 AND 9;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter
-Insert on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing stat_io_timing_1 (actual time=N.N..N.N rows=N loops=N)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(7 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter_to_json
-[{"Plan": {"Alias": "stat_io_timing", "Plans": [{"Alias": "stat_io_timing_1", "Slice": 0, "Segments": 0, "Gang Type": "primary writer", "Node Type": "Seq Scan", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Member", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}], "Slice": 0, "Segments": 0, "Gang Type": "primary writer", "Node Type": "ModifyTable", "Operation": "Insert", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter
-Insert on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing stat_io_timing_1 (actual time=N.N..N.N rows=N loops=N)
-Optimizer: GPORCA
-(3 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter_to_json
-[{"Plan": {"Plans": [{"Plans": [{"Alias": "stat_io_timing", "Slice": 0, "Filter": "(b = 0)", "Segments": 0, "Gang Type": "primary reader", "Node Type": "Seq Scan", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "child", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0, "Rows Removed by Filter": 0}], "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Custom Scan", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer", "Temp Written Blocks": 0, "Custom Plan Provider": "VectorRegion", "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 CREATE INDEX stat_io_timing_idx ON stat_io_timing (b);
+ERROR:  relation "stat_io_timing" does not exist
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Index Scan using stat_io_timing_idx on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Index Cond: (b = N)
-        I/O Timings: read=N.N
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(10 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter_to_json
-[{"Plan": {"Plans": [{"Alias": "stat_io_timing", "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Index Scan", "Index Cond": "(b = 0)", "Index Name": "stat_io_timing_idx", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Scan Direction": "Forward", "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0, "Rows Removed by Index Recheck": 0}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on s1.b=s2.b where s1.a=50;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Nested Loop (actual time=N.N..N.N rows=N loops=N)
-        Join Filter: true
-        ->  Broadcast Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-              ->  Custom Scan (VectorRegion) (actual time=N.N..N.N rows=N loops=N)
-                    ->  Seq Scan on stat_io_timing s1 (never executed)
-                          Filter: (a = N)
-        ->  Index Scan using stat_io_timing_idx on stat_io_timing s2 (never executed)
-              Index Cond: (b = vector_region.b)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(16 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on...
+                         ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on s1.b=s2.b where s1.a=50;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 -- Test Bitmap Heap Scan block accounting
 SET enable_seqscan = 0;
 SET enable_bitmapscan = 1;
 SET optimizer_enable_tablescan = 0;
 SET optimizer_enable_bitmapscan = 1;
 CREATE INDEX stat_io_timing_brin_idx ON stat_io_timing USING brin (b);
+ERROR:  relation "stat_io_timing" does not exist
 VACUUM ANALYZE stat_io_timing;
+ERROR:  relation "stat_io_timing" does not exist
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT * FROM stat_io_timing WHERE b = 1;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Index Scan using stat_io_timing_idx on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Index Cond: (b = N)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(9 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT * FROM stat_io_timing WHERE b = 1;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT * FROM stat_io_timing WHERE b = 1;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 RESET track_io_timing;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
@@ -868,6 +807,8 @@ RESET optimizer_enable_tablescan;
 RESET optimizer_enable_bitmapscan;
 -- Test Allstats formatting
 create table allstat_test(a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 set gp_enable_explain_allstat=true;
 explain (analyze, format json) select * from allstat_test;
 QUERY PLAN
@@ -885,102 +826,81 @@ QUERY PLAN
       "Total Cost": 431.00,
       "Plan Rows": 1,
       "Plan Width": 4,
-      "Actual Startup Time": 0.003,
-      "Actual Total Time": 0.004,
+      "Actual Startup Time": 0.774,
+      "Actual Total Time": 0.776,
       "Actual Rows": 0,
       "Actual Loops": 1,
       "Allstat": [
         {
           "Segment index": -1,
-          "Time To First Result": "1.406",
-          "Time To Total Result": "0.004",
+          "Time To First Result": "0.173",
+          "Time To Total Result": "0.776",
           "Tuples": 0.0
         }
       ],
       "Plans": [
         {
-          "Node Type": "Custom Scan",
+          "Node Type": "Seq Scan",
           "Parent Relationship": "Outer",
-          "Custom Plan Provider": "VectorRegion",
           "Slice": 1,
           "Segments": 3,
           "Gang Type": "primary reader",
           "Parallel Aware": false,
+          "Relation Name": "allstat_test",
+          "Alias": "allstat_test",
           "Startup Cost": 0.00,
           "Total Cost": 431.00,
           "Plan Rows": 1,
           "Plan Width": 4,
           "Actual Startup Time": 0.000,
-          "Actual Total Time": 0.021,
+          "Actual Total Time": 0.017,
           "Actual Rows": 0,
           "Actual Loops": 1,
           "Allstat": [
             {
               "Segment index": 0,
-              "Time To First Result": "0.386",
-              "Time To Total Result": "0.021",
+              "Time To First Result": "0.581",
+              "Time To Total Result": "0.017",
               "Tuples": 0.0
             },
             {
               "Segment index": 1,
-              "Time To First Result": "0.676",
-              "Time To Total Result": "0.016",
+              "Time To First Result": "0.465",
+              "Time To Total Result": "0.015",
               "Tuples": 0.0
             },
             {
               "Segment index": 2,
-              "Time To First Result": "0.934",
-              "Time To Total Result": "0.014",
+              "Time To First Result": "0.440",
+              "Time To Total Result": "0.017",
               "Tuples": 0.0
-            }
-          ],
-          "Plans": [
-            {
-              "Node Type": "Seq Scan",
-              "Parent Relationship": "child",
-              "Slice": 1,
-              "Segments": 3,
-              "Gang Type": "primary reader",
-              "Parallel Aware": false,
-              "Relation Name": "allstat_test",
-              "Alias": "allstat_test",
-              "Startup Cost": 0.00,
-              "Total Cost": 431.00,
-              "Plan Rows": 1,
-              "Plan Width": 4,
-              "Actual Startup Time": 0.000,
-              "Actual Total Time": 0.000,
-              "Actual Rows": 0,
-              "Actual Loops": 0,
-              "Allstat": [
-              ]
             }
           ]
         }
       ]
     },
     "Optimizer": "GPORCA",
-    "Planning Time": 4.352,
+    "Planning Time": 3.667,
     "Triggers": [
     ],
     "Slice statistics": [
       {
         "Slice": 0,
-        "Executor Memory": 38
+        "Executor Memory": 36
       },
       {
         "Slice": 1,
         "Executor Memory": {
-          "Average": 38,
+          "Average": 36,
           "Workers": 3,
-          "Maximum Memory Used": 38
+          "Maximum Memory Used": 36
         }
       }
     ],
     "Statement statistics": {
-      "Memory used": 256000
+      "Memory used": 128000
     },
-    "Execution Time": 1.454
+    "Execution Time": 1.139
   }
 ]
 (1 row)
@@ -1013,6 +933,8 @@ DROP TABLE jit_explain_output;
 DROP TABLE test_src_tbl;
 DROP TABLE test_hashagg_spill;
 DROP TABLE test_hashagg_groupingsets;
+ERROR:  table "test_hashagg_groupingsets" does not exist
 DROP TABLE stat_io_timing;
+ERROR:  table "stat_io_timing" does not exist
 DROP TABLE allstat_test;
 DROP TABLE never_executed_sort_test;

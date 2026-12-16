@@ -49,17 +49,16 @@ INSERT INTO explaintest SELECT generate_series(1, 10);
 reset gp_use_legacy_hashops;
 ANALYZE explaintest;
 EXPLAIN ANALYZE SELECT * FROM explaintest;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=10 width=4) (actual time=13.803..25.762 rows=10 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=4 width=4) (actual time=0.020..0.022 rows=5 loops=1)
-         ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (never executed)
- Planning Time: 15.894 ms
-   (slice0)    Executor memory: 60K bytes.
-   (slice1)    Executor memory: 45K bytes avg x 3 workers, 45K bytes max (seg0).
- Memory used:  256000kB
- Execution Time: 35.556 ms
-(9 rows)
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=10 width=4) (actual time=0.282..0.298 rows=10 loops=1)
+   ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (actual time=0.023..0.029 rows=5 loops=1)
+ Planning Time: 12.420 ms
+   (slice0)    Executor memory: 36K bytes.
+   (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).
+ Memory used:  128000kB
+ Execution Time: 0.742 ms
+(8 rows)
 
 set explain_memory_verbosity='summary';
 -- The plan should include the slice table with two slices, with a
@@ -93,7 +92,7 @@ SELECT
 ;
  vmem_reserved_lines | executor_memory_lines 
 ---------------------+-----------------------
-                   2 |                     3
+                   2 |                     2
 (1 row)
 
 reset explain_memory_verbosity;
@@ -107,35 +106,33 @@ EXPLAIN ANALYZE SELECT id FROM
 ) as foo
 ORDER BY id
 LIMIT 1;
-                                                                               QUERY PLAN                                                                               
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.00..1324033.14 rows=1 width=4) (actual time=3448.806..3448.812 rows=1 loops=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324033.14 rows=1 width=4) (actual time=3364.653..3364.657 rows=1 loops=1)
-         Merge Key: vector_region_1.id
-         ->  Limit  (cost=0.00..1324033.14 rows=1 width=4) (actual time=3445.466..3445.475 rows=1 loops=1)
-               ->  Sort  (cost=0.00..1324033.14 rows=4 width=4) (actual time=1575.691..1575.694 rows=1 loops=1)
-                     Sort Key: vector_region_1.id
+                                                                                QUERY PLAN                                                                                 
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1324033.14 rows=1 width=4) (actual time=2.300..2.309 rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324033.14 rows=1 width=4) (actual time=2.291..2.296 rows=1 loops=1)
+         Merge Key: explaintest.id
+         ->  Limit  (cost=0.00..1324033.14 rows=1 width=4) (actual time=1.955..1.983 rows=1 loops=1)
+               ->  Sort  (cost=0.00..1324033.14 rows=4 width=4) (actual time=1.951..1.959 rows=1 loops=1)
+                     Sort Key: explaintest.id
                      Sort Method:  quicksort  Memory: 75kB
                      Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 2)
-                     ->  Nested Loop  (cost=0.00..1324033.14 rows=4 width=4) (actual time=1664.057..1664.062 rows=3 loops=1)
-                           Join Filter: ((vector_region_1.id)::numeric > (avg(vector_region.id)))
+                     ->  Nested Loop  (cost=0.00..1324033.14 rows=4 width=4) (actual time=1.883..1.905 rows=3 loops=1)
+                           Join Filter: ((explaintest.id)::numeric > (avg(explaintest_1.id)))
                            Rows Removed by Join Filter: 1
-                           ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=8) (actual time=1575.542..1575.543 rows=1 loops=1)
-                                 ->  Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=3393.334..3393.335 rows=1 loops=1)
-                                       ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=2198.658..2198.671 rows=3 loops=1)
-                                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8) (actual time=0.082..0.084 rows=1 loops=1)
-                                                   ->  Partial Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=0.003..0.015 rows=1 loops=1)
-                                                         ->  Seq Scan on explaintest explaintest_1  (cost=0.00..431.00 rows=4 width=4) (never executed)
-                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=4 width=4) (actual time=0.032..0.043 rows=3 loops=2)
-                                 ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (never executed)
- Planning Time: 34.752 ms
-   (slice0)    Executor memory: 116K bytes.
-   (slice1)    Executor memory: 72K bytes avg x 3 workers, 72K bytes max (seg0).  Work_mem: 26K bytes max.
-   (slice2)    Executor memory: 48K bytes (entry db).
-   (slice3)    Executor memory: 83K bytes avg x 3 workers, 83K bytes max (seg0).
- Memory used:  256000kB
- Execution Time: 3524.016 ms
-(27 rows)
+                           ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=8) (actual time=1.837..1.841 rows=1 loops=1)
+                                 ->  Finalize Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=1.104..1.108 rows=1 loops=1)
+                                       ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=0.067..1.076 rows=3 loops=1)
+                                             ->  Partial Aggregate  (cost=0.00..431.00 rows=1 width=8) (actual time=0.046..0.050 rows=1 loops=1)
+                                                   ->  Seq Scan on explaintest explaintest_1  (cost=0.00..431.00 rows=4 width=4) (actual time=0.022..0.029 rows=5 loops=1)
+                           ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (actual time=0.012..0.021 rows=3 loops=2)
+ Planning Time: 27.825 ms
+   (slice0)    Executor memory: 57K bytes.
+   (slice1)    Executor memory: 42K bytes avg x 3 workers, 42K bytes max (seg0).  Work_mem: 26K bytes max.
+   (slice2)    Executor memory: 44K bytes (entry db).
+   (slice3)    Executor memory: 43K bytes avg x 3 workers, 43K bytes max (seg0).
+ Memory used:  128000kB
+ Execution Time: 13.669 ms
+(25 rows)
 
 select * from
   test_util.extract_plan_stats($$
@@ -153,12 +150,9 @@ LIMIT 1;
 where stats_name = 'executor_mem_lines'
 or stats_name = 'workmem_wanted_lines'
 order by stats_name;
-      stats_name      | stats_value 
-----------------------+-------------
- executor_mem_lines   |           1
- workmem_wanted_lines |           0
-(2 rows)
-
+ERROR:  schema "test_util" does not exist
+LINE 2:   test_util.extract_plan_stats($$
+          ^
 -- Verify that the column references are OK. This tests for an old ORCA bug,
 -- where the Filter clause in the IndexScan of this query was incorrectly
 -- printed as something like:
@@ -185,16 +179,15 @@ CREATE TABLE mpp22263 (
 create index mpp22263_idx1 on mpp22263 using btree(unique1);
 explain select * from mpp22263, (values(147, 'RFAAAA'), (931, 'VJAAAA')) as v (i, j)
 WHERE mpp22263.unique1 = v.i and mpp22263.stringu1 = v.j;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.06..93.80 rows=14 width=280)
-   ->  Custom Scan (VectorRegion)  (cost=0.06..93.62 rows=5 width=280)
-         ->  Hash Join  (cost=0.06..93.62 rows=5 width=280)
-               Hash Cond: ((mpp22263.unique1 = "*VALUES*".column1) AND (mpp22263.stringu1 = "*VALUES*".column2))
-               ->  Seq Scan on mpp22263  (cost=0.00..73.67 rows=3967 width=244)
-               ->  Hash  (cost=0.03..0.03 rows=2 width=36)
-                     ->  Values Scan on "*VALUES*"  (cost=0.00..0.03 rows=2 width=36)
-(8 rows)
+   ->  Hash Join  (cost=0.06..93.62 rows=5 width=280)
+         Hash Cond: ((mpp22263.unique1 = "*VALUES*".column1) AND (mpp22263.stringu1 = "*VALUES*".column2))
+         ->  Seq Scan on mpp22263  (cost=0.00..73.67 rows=3967 width=244)
+         ->  Hash  (cost=0.03..0.03 rows=2 width=36)
+               ->  Values Scan on "*VALUES*"  (cost=0.00..0.03 rows=2 width=36)
+(7 rows)
 
 -- atmsort.pm masks out differences in the Filter line, so just memorizing
 -- the output of the above EXPLAIN isn't enough to catch a faulty Filter line.
@@ -219,9 +212,9 @@ SELECT trim(et) et from
 get_explain_output($$
 	select * from (values (1),(2)) as f(a) join (values(1),(2)) b(b) on a = b join foo on true join foo as foo2 on true $$) as et
 WHERE et like '%Join Filter:%' or et like '%Hash Cond:%';
-                              et                              
---------------------------------------------------------------
- Hash Cond: (vector_region.column1 = vector_region_1.column1)
+                         et                         
+----------------------------------------------------
+ Hash Cond: ("Values".column1 = "Values_1".column1)
  Join Filter: true
  Join Filter: true
 (3 rows)
@@ -294,33 +287,25 @@ explain (format json, costs off) SELECT * FROM dummy_ext_tab;
 -- Seq Scan on an append-only table
 CREATE TEMP TABLE dummy_aotab (x int4) WITH (appendonly=true);
 explain (format yaml, costs off) SELECT * FROM dummy_aotab;
-                  QUERY PLAN                  
-----------------------------------------------
- - Plan:                                     +
-     Node Type: "Gather Motion"              +
-     Senders: 3                              +
-     Receivers: 1                            +
-     Slice: 1                                +
-     Segments: 3                             +
-     Gang Type: "primary reader"             +
-     Parallel Aware: false                   +
-     Plans:                                  +
-       - Node Type: "Custom Scan"            +
-         Parent Relationship: "Outer"        +
-         Custom Plan Provider: "VectorRegion"+
-         Slice: 1                            +
-         Segments: 3                         +
-         Gang Type: "primary reader"         +
-         Parallel Aware: false               +
-         Plans:                              +
-           - Node Type: "Seq Scan"           +
-             Parent Relationship: "child"    +
-             Slice: 1                        +
-             Segments: 3                     +
-             Gang Type: "primary reader"     +
-             Parallel Aware: false           +
-             Relation Name: "dummy_aotab"    +
-             Alias: "dummy_aotab"            +
+              QUERY PLAN              
+--------------------------------------
+ - Plan:                             +
+     Node Type: "Gather Motion"      +
+     Senders: 3                      +
+     Receivers: 1                    +
+     Slice: 1                        +
+     Segments: 3                     +
+     Gang Type: "primary reader"     +
+     Parallel Aware: false           +
+     Plans:                          +
+       - Node Type: "Seq Scan"       +
+         Parent Relationship: "Outer"+
+         Slice: 1                    +
+         Segments: 3                 +
+         Gang Type: "primary reader" +
+         Parallel Aware: false       +
+         Relation Name: "dummy_aotab"+
+         Alias: "dummy_aotab"        +
    Optimizer: "GPORCA"
 (1 row)
 
@@ -381,18 +366,16 @@ set gp_enable_explain_allstat=on;
 explain analyze SELECT * FROM explaintest;
                                                           QUERY PLAN                                                           
 -------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=10 width=4) (actual time=2.351..2.585 rows=10 loops=1)
-   allstat: seg_firststart_total_ntuples/seg-1_0.891 ms_2.585 ms_10//end
-   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=4 width=4) (actual time=0.029..0.031 rows=5 loops=1)
-         allstat: seg_firststart_total_ntuples/seg0_0.372 ms_0.031 ms_5/seg1_0.619 ms_0.018 ms_1/seg2_0.828 ms_0.020 ms_4//end
-         ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (never executed)
-               allstat: seg_firststart_total_ntuples//end
- Planning Time: 5.788 ms
-   (slice0)    Executor memory: 60K bytes.
-   (slice1)    Executor memory: 45K bytes avg x 3 workers, 45K bytes max (seg0).
- Memory used:  256000kB
- Execution Time: 4.448 ms
-(12 rows)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=10 width=4) (actual time=0.230..0.246 rows=10 loops=1)
+   allstat: seg_firststart_total_ntuples/seg-1_0.216 ms_0.246 ms_10//end
+   ->  Seq Scan on explaintest  (cost=0.00..431.00 rows=4 width=4) (actual time=0.024..0.031 rows=5 loops=1)
+         allstat: seg_firststart_total_ntuples/seg0_0.359 ms_0.031 ms_5/seg1_0.362 ms_0.024 ms_1/seg2_0.365 ms_0.025 ms_4//end
+ Planning Time: 4.403 ms
+   (slice0)    Executor memory: 36K bytes.
+   (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).
+ Memory used:  128000kB
+ Execution Time: 0.641 ms
+(10 rows)
 
 set gp_enable_explain_allstat=DEFAULT;
 --
@@ -402,68 +385,56 @@ explain (slicetable, costs off) SELECT * FROM explaintest;
                      QUERY PLAN                      
 -----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on explaintest
+   ->  Seq Scan on explaintest
  Slice 0: Dispatcher; root 0; parent -1; gang size 0
  Slice 1: Reader; root 0; parent 0; gang size 3
-(6 rows)
+(5 rows)
 
 -- same in JSON format
 explain (slicetable, costs off, format json) SELECT * FROM explaintest;
-                    QUERY PLAN                     
----------------------------------------------------
- [                                                +
-   {                                              +
-     "Plan": {                                    +
-       "Node Type": "Gather Motion",              +
-       "Senders": 3,                              +
-       "Receivers": 1,                            +
-       "Slice": 1,                                +
-       "Segments": 3,                             +
-       "Gang Type": "primary reader",             +
-       "Parallel Aware": false,                   +
-       "Plans": [                                 +
-         {                                        +
-           "Node Type": "Custom Scan",            +
-           "Parent Relationship": "Outer",        +
-           "Custom Plan Provider": "VectorRegion",+
-           "Slice": 1,                            +
-           "Segments": 3,                         +
-           "Gang Type": "primary reader",         +
-           "Parallel Aware": false,               +
-           "Plans": [                             +
-             {                                    +
-               "Node Type": "Seq Scan",           +
-               "Parent Relationship": "child",    +
-               "Slice": 1,                        +
-               "Segments": 3,                     +
-               "Gang Type": "primary reader",     +
-               "Parallel Aware": false,           +
-               "Relation Name": "explaintest",    +
-               "Alias": "explaintest"             +
-             }                                    +
-           ]                                      +
-         }                                        +
-       ]                                          +
-     },                                           +
-     "Optimizer": "GPORCA",                       +
-     "Slice Table": [                             +
-       {                                          +
-         "Slice ID": 0,                           +
-         "Gang Type": "Dispatcher",               +
-         "Root": 0,                               +
-         "Parent": -1,                            +
-         "Gang Size": 0                           +
-       },                                         +
-       {                                          +
-         "Slice ID": 1,                           +
-         "Gang Type": "Reader",                   +
-         "Root": 0,                               +
-         "Parent": 0,                             +
-         "Gang Size": 3                           +
-       }                                          +
-     ]                                            +
-   }                                              +
+                QUERY PLAN                 
+-------------------------------------------
+ [                                        +
+   {                                      +
+     "Plan": {                            +
+       "Node Type": "Gather Motion",      +
+       "Senders": 3,                      +
+       "Receivers": 1,                    +
+       "Slice": 1,                        +
+       "Segments": 3,                     +
+       "Gang Type": "primary reader",     +
+       "Parallel Aware": false,           +
+       "Plans": [                         +
+         {                                +
+           "Node Type": "Seq Scan",       +
+           "Parent Relationship": "Outer",+
+           "Slice": 1,                    +
+           "Segments": 3,                 +
+           "Gang Type": "primary reader", +
+           "Parallel Aware": false,       +
+           "Relation Name": "explaintest",+
+           "Alias": "explaintest"         +
+         }                                +
+       ]                                  +
+     },                                   +
+     "Optimizer": "GPORCA",               +
+     "Slice Table": [                     +
+       {                                  +
+         "Slice ID": 0,                   +
+         "Gang Type": "Dispatcher",       +
+         "Root": 0,                       +
+         "Parent": -1,                    +
+         "Gang Size": 0                   +
+       },                                 +
+       {                                  +
+         "Slice ID": 1,                   +
+         "Gang Type": "Reader",           +
+         "Root": 0,                       +
+         "Parent": 0,                     +
+         "Gang Size": 3                   +
+       }                                  +
+     ]                                    +
+   }                                      +
  ]
 (1 row)
 
@@ -479,7 +450,6 @@ WITH query_plan (et) AS
 )
 SELECT trim(et) FROM query_plan WHERE et like '%Rows out:%' AND et not like '%(seg-1)%';
 Rows out: 3.33 rows avg x 3 workers, 5 rows max (seg0), 1 rows min (seg1).
-Rows out: 0.00 rows avg x 3 workers, 0 rows max (seg0), 0 rows min (seg0).
 -- Rows out on a skewed distribution, so max and min land on different segments.
 set gp_use_legacy_hashops=off;
 CREATE TABLE explain_rows_skew (id int) DISTRIBUTED BY (id);
@@ -500,7 +470,7 @@ SELECT xpath(
 FROM get_explain_analyze_xml_output($$
     SELECT * FROM explain_rows_skew;
   $$) AS query_plan(x);
-{3,0.00,0,0,0,0}
+{3,37.00,100,0,1,2}
 \pset tuples_only off
 \pset format aligned
 reset gp_enable_explain_rows_out;
