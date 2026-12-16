@@ -28,59 +28,53 @@ ANALYZE vector_distinct_heap;
 SET gp_vectorized_execution = force;
 -- plan canary: single DISTINCT aggregate, no GROUP BY
 EXPLAIN (COSTS OFF) SELECT count(DISTINCT v) FROM vector_distinct_col;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region.c1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Streaming HashAggregate
-                                             Group Key: vector_distinct_col.v
-                                             ->  Seq Scan on vector_distinct_col
-(13 rows)
+               ->  HashAggregate
+                     Group Key: v
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: v
+                           ->  Streaming HashAggregate
+                                 Group Key: v
+                                 ->  Seq Scan on vector_distinct_col
+(11 rows)
 
 -- plan canary: grouped DISTINCT aggregate
 EXPLAIN (COSTS OFF) SELECT g, count(DISTINCT v) FROM vector_distinct_col
 GROUP BY g;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
+   ->  HashAggregate
+         Group Key: g
          ->  HashAggregate
-               Group Key: vector_region_1.c1
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region.c1, vector_region.c2
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Streaming HashAggregate
-                                             Group Key: vector_distinct_col.g, vector_distinct_col.v
-                                             ->  Seq Scan on vector_distinct_col
-(14 rows)
+               Group Key: g, v
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: g
+                     ->  Streaming HashAggregate
+                           Group Key: g, v
+                           ->  Seq Scan on vector_distinct_col
+(11 rows)
 
 -- plan canary: several DISTINCT aggregates on different arguments
 EXPLAIN (COSTS OFF) SELECT count(DISTINCT v), count(DISTINCT t)
 FROM vector_distinct_col;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                             QUERY PLAN                              
+---------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c2, (AggExprId)
+                     Hash Key: v, t, (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2
+                           Group Key: AggExprId, v, t
                            ->  TupleSplit
-                                 Split by Col: (vector_region.c1), (vector_region.c2)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on vector_distinct_col
-(12 rows)
+                                 Split by Col: (v), (t)
+                                 ->  Seq Scan on vector_distinct_col
+(11 rows)
 
 -- results under force
 SELECT count(DISTINCT v), count(v), count(*) FROM vector_distinct_col;
