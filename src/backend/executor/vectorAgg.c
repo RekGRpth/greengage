@@ -12,6 +12,7 @@
 #include "postgres.h"
 
 #include "catalog/pg_aggregate.h"
+#include "catalog/pg_operator.h"
 #include "catalog/pg_type_d.h"
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
@@ -138,6 +139,30 @@ struct VectorAggState
 	 */
 	VectorBatch *args_batch;
 	uint32		args_gen;
+	/*
+	 * Columnar group-boundary state for the sorted driver: per-key batch
+	 * column indexes, direct equality comparators built from the plan's
+	 * grpOperators, and the previous row's key values.  The slot-based
+	 * driver (fill_input_slot + ExecQual per row) stays for shapes this
+	 * cannot serve: grouping sets, and phases whose key layout differs.
+	 */
+	bool		sorted_colinear;
+	Agg		   *sorted_init_node;	/* the phase node the state was built for */
+	int			sorted_nkeys;
+	int		   *sorted_keycols;		/* batch column index per key */
+	FmgrInfo   *sorted_eqfn;		/* per-key equality comparator */
+	Oid		   *sorted_collation;
+	Datum	   *sorted_prev;	/* previous row's key datum */
+	bool		   *sorted_prevnull;
+	/*
+	 * Numeric transition fast paths: per transno, what the transition
+	 * function reduces to.  max/min compare the row's decoded numeric
+	 * against the group's stored value; sum/avg accumulate through the
+	 * decoded-mantissa fast accumulators the window machinery shares.
+	 * NONE keeps the generic fmgr bridge.
+	 */
+	int			numfast;
+	unsigned char *fastkind;
 };
 
 bool
@@ -632,6 +657,8 @@ advance_phase(VectorAggState *state)
 	return true;
 }
 
+static void init_numeric_fast(VectorAggState *state);
+
 VectorAggState *
 VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 {
@@ -797,6 +824,7 @@ VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 	state->input_slot = ExecInitExtraTupleSlot(agg->ss.ps.state,
 											   agg->ss.ss_ScanTupleSlot->tts_tupleDescriptor,
 											   &TTSOpsVirtual);
+	init_numeric_fast(state);
 	return state;
 }
 
@@ -2265,6 +2293,190 @@ advance_combine_row(AggState *agg, AggStatePerTrans pertrans,
 							   combine_values, combine_nulls);
 }
 
+/*
+ * What a numeric transition reduces to.  max/min compare the row's
+ * decoded numeric against the group's stored value; sum/avg accumulate
+ * through the decoded-mantissa fast accumulators the window machinery
+ * shares.  NONE keeps the generic fmgr bridge.
+ */
+#define VF_NUMERIC_NONE		0
+#define VF_NUMERIC_MAX		1
+#define VF_NUMERIC_MIN		2
+#define VF_NUMERIC_SUMACC	3
+
+/*
+ * Classify every transition once at create: one non-ordered numeric
+ * argument and one of the three known transition functions.  The same
+ * transition functions serve non-numeric inputs (avg(int4) reaches
+ * numeric_avg_accum over an int8 argument), so the argument's
+ * expression type decides - a non-numeric argument decoded as a
+ * numeric segfaults the decode and poisons the accumulation.  The
+ * function names come from the catalog rather than generated OID
+ * constants, so the classification survives OID renumbering.
+ */
+static void
+init_numeric_fast(VectorAggState *state)
+{
+	AggState   *agg = state->agg;
+	int			transno;
+
+	state->numfast = agg->numtrans;
+	state->fastkind = palloc0(agg->numtrans);
+	if (state->is_combine)
+		return;
+	for (transno = 0; transno < agg->numtrans; transno++)
+	{
+		AggStatePerTrans pertrans = &agg->pertrans[transno];
+		char	   *fname;
+
+		if (pertrans->numTransInputs != 1 || pertrans->numSortCols != 0)
+			continue;
+		if (pertrans->aggref != NULL && pertrans->aggref->aggfilter != NULL)
+			continue;
+		if (pertrans->aggref == NULL ||
+			exprType((Node *) ((TargetEntry *) linitial(pertrans->aggref->args))->expr) != NUMERICOID)
+			continue;
+		fname = get_func_name(pertrans->transfn.fn_oid);
+		if (fname == NULL)
+			continue;
+		if (strcmp(fname, "numeric_larger") == 0)
+			state->fastkind[transno] = VF_NUMERIC_MAX;
+		else if (strcmp(fname, "numeric_smaller") == 0)
+			state->fastkind[transno] = VF_NUMERIC_MIN;
+		else if (strcmp(fname, "numeric_avg_accum") == 0)
+			state->fastkind[transno] = VF_NUMERIC_SUMACC;
+		pfree(fname);
+	}
+}
+
+/*
+ * Advance one numeric transition without the fmgr bridge.  The argument
+ * step's decode ladder runs first - deferred arithmetic results keep no
+ * datum at all (the datum array holds a null placeholder while the value
+ * lives in the step's mantissa arrays), the column cache serves plain
+ * columns, and an undecodable datum is material already.  max/min
+ * materialize the candidate through numeric_build_fast and keep it only
+ * when it improves the group's extreme; sum/avg feed the group's
+ * NumericAggState through the same accumulation ladder the window
+ * machinery runs.  Null arguments leave the state alone once it exists,
+ * mirroring the strict max/min transitions and the non-strict
+ * numeric_avg_accum's null handling.
+ */
+static void
+numeric_fast_advance(VectorAggState *state, AggStatePerGroup pergroup,
+					 AggStatePerTrans pertrans, int transno,
+					 int row, Datum rawval, bool newnull)
+{
+	AggStatePerGroup pergroupstate = &pergroup[transno];
+	MemoryContext aggcontext;
+	int64		mant;
+	int			scale;
+	int			dscale;
+	bool		decoded;
+	Datum		cand;
+
+	(void) AggCheckCallContext(pertrans->transfn_fcinfo, &aggcontext);
+
+	decoded = VectorExprStateNumericArgDecode(state->args[transno][0],
+											  row, state->args_gen,
+											  &mant, &scale, &dscale);
+
+	switch (state->fastkind[transno])
+	{
+		case VF_NUMERIC_MAX:
+		case VF_NUMERIC_MIN:
+			if (newnull)
+				return;
+			/*
+			 * The decode's mantissa aligns to the storage scale
+			 * (base-10000 padding makes it coarser than the display
+			 * scale); rebuild the candidate at the display scale so its
+			 * bytes match the value the row executor would store.  A
+			 * rescale that overflows int64 falls back to the datum,
+			 * which is material on that path.  The sum ladder keeps the
+			 * storage-scale mantissa: its accumulator aligns scales
+			 * itself, and a display-scale mantissa here would lose the
+			 * padding digits.
+			 */
+			if (decoded)
+			{
+				int			lscale = scale;
+				int64		lmant = mant;
+
+				if (!numeric_round_scale_fast(&lmant, lscale, dscale))
+				{
+					decoded = false;
+				}
+				else
+				{
+					cand = PointerGetDatum(numeric_build_fast(lmant, dscale));
+				}
+			}
+			if (!decoded)
+				cand = rawval;	/* undecodable: the datum is material */
+			{
+				bool		better;
+
+				if (pergroupstate->transValueIsNull)
+					better = true;
+				else
+				{
+					int			cmp = cmp_numeric_datums(cand,
+														pergroupstate->transValue);
+
+					better = (state->fastkind[transno] == VF_NUMERIC_MAX) ?
+						cmp > 0 : cmp < 0;
+				}
+				if (better)
+				{
+					Datum		stored;
+					MemoryContext oldctx = MemoryContextSwitchTo(aggcontext);
+
+					if (decoded)
+						stored = cand;	/* built in the current context */
+					else
+						stored = datumCopy(cand, false, -1);
+					if (!pergroupstate->transValueIsNull)
+						pfree(DatumGetPointer(pergroupstate->transValue));
+					MemoryContextSwitchTo(oldctx);
+					pergroupstate->transValue = stored;
+					pergroupstate->transValueIsNull = false;
+				}
+				else if (decoded)
+					pfree(DatumGetPointer(cand));
+			}
+			break;
+
+		case VF_NUMERIC_SUMACC:
+			{
+				NumericAggState *ns;
+				MemoryContext oldctx;
+
+				if (pergroupstate->transValueIsNull)
+				{
+					oldctx = MemoryContextSwitchTo(aggcontext);
+					ns = makeNumericAggStateCurrentContext(false);
+					MemoryContextSwitchTo(oldctx);
+					pergroupstate->transValue = PointerGetDatum(ns);
+					pergroupstate->transValueIsNull = false;
+				}
+				else
+					ns = (NumericAggState *)
+						DatumGetPointer(pergroupstate->transValue);
+				if (newnull)
+					return;
+				if (decoded)
+				{
+					if (!numeric_agg_fast_window_add(ns, mant, scale, dscale))
+						do_numeric_accum_fast(ns, mant, scale, dscale);
+				}
+				else
+					do_numeric_accum_datum(ns, rawval);
+			}
+			break;
+	}
+}
+
 static void
 advance_row(VectorAggState *state, AggStatePerGroup pergroup, int row)
 {
@@ -2312,6 +2524,13 @@ advance_row(VectorAggState *state, AggStatePerGroup pergroup, int row)
 					trans_arg_values[transno][argno][row];
 				trans_nulls[transno][argno] =
 					(trans_arg_nulls[transno][argno][row / 64] >> (row % 64)) & 1;
+			}
+			if (state->fastkind[transno] != VF_NUMERIC_NONE)
+			{
+				numeric_fast_advance(state, pergroup, pertrans, transno,
+									 row, trans_values[transno][0],
+									 trans_nulls[transno][0]);
+				continue;
 			}
 			if (is_combine)
 			{
@@ -2414,6 +2633,8 @@ VectorAggProcessBatch(VectorAggState *state, VectorBatch *batch)
 	/* the group memo's key datums die with the previous batch */
 	state->group_valid = false;
 	eval_arguments(state, batch);
+	state->args_batch = batch;
+	state->args_gen = batch->gen;
 	for (pos = 0; pos < batch->nselected; pos++)
 	{
 		int			row = VectorBatchSelectedRow(batch, pos);
@@ -2523,15 +2744,153 @@ start_sorted_group(VectorAggState *state, VectorBatch *batch, int row)
 	state->group_open = true;
 }
 
+/*
+ * Initialize the columnar boundary state for the driver's current phase:
+ * per-key batch column indexes (the same outer-attno mapping the fast
+ * group table uses) and direct comparators from the plan's grpOperators.
+ * Grouping sets keep the slot-based driver: their boundary logic compares
+ * key subsets, which this state does not model.
+ */
+static void
+sorted_colinear_init(VectorAggState *state)
+{
+	AggState   *agg = state->agg;
+	Agg		   *aggnode = agg->phase->aggnode;
+	MemoryContext oldctx;
+	int			col;
+
+	if (agg->phase->numsets > 1)
+		return;
+	if (agg->phase->numsets == 1 &&
+		agg->phase->gset_lengths[0] != aggnode->numCols)
+		return;
+	if (aggnode->numCols <= 0 || aggnode->grpOperators == NULL)
+		return;
+
+	oldctx = MemoryContextSwitchTo(state->context);
+	state->sorted_nkeys = aggnode->numCols;
+	state->sorted_keycols = palloc(sizeof(int) * aggnode->numCols);
+	state->sorted_eqfn = palloc(sizeof(FmgrInfo) * aggnode->numCols);
+	state->sorted_collation = palloc(sizeof(Oid) * aggnode->numCols);
+	state->sorted_prev = palloc(sizeof(Datum) * aggnode->numCols);
+	state->sorted_prevnull = palloc(sizeof(bool) * aggnode->numCols);
+	for (col = 0; col < aggnode->numCols; col++)
+	{
+		int			inputcol = aggnode->grpColIdx[col] - 1;
+		int			attno;
+
+		if (aggnode->grpColIdx[col] <= 0 ||
+			aggnode->grpColIdx[col] > state->vars.outer_ncols)
+		{
+			MemoryContextSwitchTo(oldctx);
+			return;
+		}
+		attno = state->vars.outer_attnos[inputcol];
+		state->sorted_keycols[col] = attno - 1;
+		fmgr_info(get_opcode(aggnode->grpOperators[col]),
+				 &state->sorted_eqfn[col]);
+		state->sorted_collation[col] = aggnode->grpCollations[col];
+	}
+	MemoryContextSwitchTo(oldctx);
+	state->sorted_init_node = aggnode;
+	state->sorted_colinear = true;
+}
+
+/*
+ * Adopt one batch row as the compare-against row: read the key datums
+ * straight from the batch columns.  By-reference datums stay valid while
+ * the batch lives, and the driver never advances past a batch whose
+ * varlena context could reset.
+ */
+static void
+sorted_adopt_row(VectorAggState *state, VectorBatch *batch, int row)
+{
+	int			col;
+
+	for (col = 0; col < state->sorted_nkeys; col++)
+	{
+		VectorColumn *column = &batch->columns[state->sorted_keycols[col]];
+
+		state->sorted_prevnull[col] =
+			(column->nulls[row / 64] >> (row % 64)) & 1;
+		state->sorted_prev[col] = VectorBatchGetDatum(batch,
+													 state->sorted_keycols[col],
+													 row);
+	}
+}
+
+/*
+ * Compare the batch row against the adopted row with direct per-key
+ * calls: null bits first (grouping treats nulls as equal), then the
+ * plan's equality function per key.  Replaces the per-row
+ * fill_input_slot + ExecQual round trip of the slot-based driver.
+ */
+static bool
+sorted_same_group(VectorAggState *state, VectorBatch *batch, int row)
+{
+	int			col;
+
+	for (col = 0; col < state->sorted_nkeys; col++)
+	{
+		VectorColumn *column = &batch->columns[state->sorted_keycols[col]];
+		bool		isnull;
+		Datum		value;
+
+		isnull = (column->nulls[row / 64] >> (row % 64)) & 1;
+		if (isnull != state->sorted_prevnull[col])
+			return false;
+		if (isnull)
+			continue;
+		value = VectorBatchGetDatum(batch, state->sorted_keycols[col], row);
+		if (!DatumGetBool(FunctionCall2Coll(&state->sorted_eqfn[col],
+											state->sorted_collation[col],
+											value,
+											state->sorted_prev[col])))
+			return false;
+	}
+	return true;
+}
+
+/*
+ * Re-adopt the compare-against values from the stored group row when a
+ * new batch begins mid-group: the previous batch's datums died with its
+ * varlena context, while the group's first row survives in the scan slot.
+ */
+static void
+sorted_adopt_group_row(VectorAggState *state)
+{
+	AggState   *agg = state->agg;
+	Agg		   *aggnode = agg->phase->aggnode;
+	TupleTableSlot *slot = agg->ss.ss_ScanTupleSlot;
+	int			col;
+
+	for (col = 0; col < state->sorted_nkeys; col++)
+		state->sorted_prev[col] = slot_getattr(slot,
+											   aggnode->grpColIdx[col],
+											   &state->sorted_prevnull[col]);
+}
+
 TupleTableSlot *
 VectorAggProcessBatchSorted(VectorAggState *state, VectorBatch *batch,
 							int *position)
 {
 	AggState   *agg = state->agg;
 	int			numsets = Max(agg->phase->numsets, 1);
+	bool		colinear;
 
 	if (batch->nselected == 0)
 		return NULL;
+
+	/*
+	 * The columnar driver serves plain sorted shapes only; a phase change
+	 * re-runs the init against that phase's node and falls back to the
+	 * slot driver when the phase carries grouping sets.
+	 */
+	if (!state->sorted_colinear ||
+		state->sorted_init_node != (Agg *) agg->phase->aggnode)
+		sorted_colinear_init(state);
+	colinear = state->sorted_colinear &&
+		state->sorted_init_node == (Agg *) agg->phase->aggnode;
 
 	spool_next_phase(state, batch);
 	/* Evaluate once per batch content, not once per call: this driver
@@ -2542,6 +2901,8 @@ VectorAggProcessBatchSorted(VectorAggState *state, VectorBatch *batch,
 		eval_arguments(state, batch);
 		state->args_batch = batch;
 		state->args_gen = batch->gen;
+		if (colinear && state->group_open)
+			sorted_adopt_group_row(state);
 	}
 	while (*position < batch->nselected)
 	{
@@ -2551,42 +2912,72 @@ VectorAggProcessBatchSorted(VectorAggState *state, VectorBatch *batch,
 
 		if ((*position & 0xff) == 0)
 			CHECK_FOR_INTERRUPTS();
-		input = fill_input_slot(state, batch, row);
 
-		/*
-		 * A pending row can cross boundaries of several enclosing grouping
-		 * sets.  Project one set per call, leaving the row pending until all
-		 * crossed sets have been emitted.
-		 */
-		if (!state->group_open && state->projected_set >= 0 &&
-			state->projected_set + 1 < numsets)
+		if (colinear)
 		{
-			int			nextSetSize = agg->phase->gset_lengths[state->projected_set + 1];
-
-			if (nextSetSize > 0 &&
-				!VectorAggSameGroup(agg, input, nextSetSize))
+			/*
+			 * A non-boundary row advances without slot machinery: the
+			 * columnar compare reads the batch columns directly.
+			 */
+			if (state->group_open && sorted_same_group(state, batch, row))
 			{
-				state->projected_set++;
+				sorted_adopt_row(state, batch, row);
+				advance_sorted_row(state, row);
+				(*position)++;
+				continue;
+			}
+			if (state->group_open)
+			{
+				/* the compare decided this row opens a new group */
 				result = VectorAggRetrieveGroup(agg, state->projected_set);
+				state->group_open = false;
 				ResetExprContext(agg->tmpcontext);
 				if (result != NULL)
-					return result;
+					return result;	/* resume at this row, the next group's first */
 				continue;
 			}
 		}
-
-		if (state->group_open &&
-			!VectorAggSameGroup(agg, input, agg->phase->aggnode->numCols))
+		else
 		{
-			result = VectorAggRetrieveGroup(agg, state->projected_set);
-			state->group_open = false;
-			ResetExprContext(agg->tmpcontext);
-			if (result != NULL)
-				return result;	/* resume at this row, the next group's first */
-			continue;
+			input = fill_input_slot(state, batch, row);
+
+			/*
+			 * A pending row can cross boundaries of several enclosing grouping
+			 * sets.  Project one set per call, leaving the row pending until all
+			 * crossed sets have been emitted.
+			 */
+			if (!state->group_open && state->projected_set >= 0 &&
+				state->projected_set + 1 < numsets)
+			{
+				int			nextSetSize = agg->phase->gset_lengths[state->projected_set + 1];
+
+				if (nextSetSize > 0 &&
+					!VectorAggSameGroup(agg, input, nextSetSize))
+				{
+					state->projected_set++;
+					result = VectorAggRetrieveGroup(agg, state->projected_set);
+					ResetExprContext(agg->tmpcontext);
+					if (result != NULL)
+						return result;
+					continue;
+				}
+			}
+
+			if (state->group_open &&
+				!VectorAggSameGroup(agg, input, agg->phase->aggnode->numCols))
+			{
+				result = VectorAggRetrieveGroup(agg, state->projected_set);
+				state->group_open = false;
+				ResetExprContext(agg->tmpcontext);
+				if (result != NULL)
+					return result;	/* resume at this row, the next group's first */
+				continue;
+			}
 		}
 		if (!state->group_open)
 			start_sorted_group(state, batch, row);
+		if (colinear)
+			sorted_adopt_row(state, batch, row);
 		advance_sorted_row(state, row);
 		(*position)++;
 	}
