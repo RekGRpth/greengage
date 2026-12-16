@@ -420,6 +420,9 @@ extern double gp_vectorized_cost_op_factor;
 extern double gp_vectorized_cost_margin;
 extern double gp_vectorized_chain_max_growth;
 extern int	gp_vectorized_wide_agg_motion_max;
+extern int	gp_vectorized_join_bar_scale;
+extern int	gp_vectorized_force_join_floor;
+extern double gp_vectorized_force_join_selectivity;
 extern bool gp_vectorized_explain_decisions;
 
 /* Optimizer related gucs */

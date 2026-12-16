@@ -261,6 +261,9 @@ double		gp_vectorized_cost_op_factor = 0.25;
 double		gp_vectorized_cost_margin = 0.25;
 double		gp_vectorized_chain_max_growth = 0.0;
 int			gp_vectorized_wide_agg_motion_max = 1;
+int			gp_vectorized_join_bar_scale = 50;
+int			gp_vectorized_force_join_floor = 2000;
+double		gp_vectorized_force_join_selectivity = 0.002;
 bool		gp_vectorized_explain_decisions = false;
 
 /* Optimizer related gucs */
@@ -3218,6 +3221,27 @@ struct config_int ConfigureNamesInt_gp[] =
 		10000, 0, INT_MAX,
 		NULL, NULL, NULL
 	},
+	{
+		{"gp_vectorized_join_bar_scale", PGC_USERSET, DEVELOPER_OPTIONS,
+			gettext_noop("Sets the join volume bar multiplier for a vectorized join region."),
+			NULL,
+			GUC_NOT_IN_SAMPLE
+		},
+		&gp_vectorized_join_bar_scale,
+		50, 0, INT_MAX,
+		NULL, NULL, NULL
+	},
+
+	{
+		{"gp_vectorized_force_join_floor", PGC_USERSET, DEVELOPER_OPTIONS,
+			gettext_noop("Sets the minimum estimated input rows for a join region under force."),
+			NULL,
+			GUC_NOT_IN_SAMPLE
+		},
+		&gp_vectorized_force_join_floor,
+		2000, 0, INT_MAX,
+		NULL, NULL, NULL
+	},
 
 	{
 		{"statement_mem", PGC_USERSET, RESOURCES_MEM,
@@ -4462,6 +4486,17 @@ struct config_real ConfigureNamesReal_gp[] =
 		},
 		&gp_vectorized_cost_op_factor,
 		0.25, 0.0, 10.0,
+		NULL, NULL, NULL
+	},
+
+	{
+		{"gp_vectorized_force_join_selectivity", PGC_USERSET, DEVELOPER_OPTIONS,
+			gettext_noop("Sets the minimum estimated selectivity for a join region under force."),
+			NULL,
+			GUC_NOT_IN_SAMPLE
+		},
+		&gp_vectorized_force_join_selectivity,
+		0.002, 0.0, 1.0,
 		NULL, NULL, NULL
 	},
 

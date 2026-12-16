@@ -822,23 +822,25 @@ force_join_below_bar(HashJoin *node, const char **why)
 	double		input = input_rows((Plan *) node);
 	double		selectivity;
 
-	if (input >= (double) gp_vectorized_min_rows * 50.0)
+	if (input >= (double) gp_vectorized_min_rows *
+		gp_vectorized_join_bar_scale)
 		return false;
-	if (input < (double) gp_vectorized_min_rows / 5.0)
+	if (input < (double) gp_vectorized_force_join_floor)
 	{
 		*why = psprintf("the join region input is below the join volume "
-						"floor (%.0f < %.0f)", input,
-						(double) gp_vectorized_min_rows / 5.0);
+						"floor (%.0f < %d)", input,
+						gp_vectorized_force_join_floor);
 		return true;
 	}
 	selectivity = input > 0
 		? ((double) node->join.plan.plan_rows) / input
 		: 0;
-	if (selectivity < 0.002)
+	if (selectivity < gp_vectorized_force_join_selectivity)
 	{
 		*why = psprintf("the join region selectivity is inside the loss "
-						"band (%.4f < 0.0020 at %.0f input rows)",
-						selectivity, input);
+						"band (%.4f < %.4f at %.0f input rows)",
+						selectivity, gp_vectorized_force_join_selectivity,
+						input);
 		return true;
 	}
 	return false;
@@ -879,14 +881,16 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 			!optimizer)
 			below = force_join_below_bar((HashJoin *) plan, &why);
 		else
-			below = input_rows(plan) < (double) gp_vectorized_min_rows * 50.0;
+			below = input_rows(plan) < (double) gp_vectorized_min_rows *
+				gp_vectorized_join_bar_scale;
 		if (below)
 		{
 			decision(ctx, plan, why != NULL ? why
 					 : psprintf("the join region input is below the "
 								"join volume bar (%.0f < %.0f)",
 								input_rows(plan),
-								(double) gp_vectorized_min_rows * 50.0));
+								(double) gp_vectorized_min_rows *
+								gp_vectorized_join_bar_scale));
 			return false;
 		}
 	}
