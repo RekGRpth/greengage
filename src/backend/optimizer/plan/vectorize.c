@@ -77,15 +77,6 @@ typedef struct VectorizeContext
 	 */
 	bool		suppress_capture;
 	/*
-	 * Set while the walk runs inside a correlated subplan or initplan:
-	 * the plan re-executes once per outer row, so a region pays its
-	 * init/run boundary cost per invocation and a small subplan's region
-	 * never amortizes it (query41's subplan aggregate region ran 101
-	 * times per scan and cost 15% of the statement).  Subplan regions
-	 * honor the plain volume bar under force too.
-	 */
-	bool		in_subplan;
-	/*
 	 * Set while the walk stays under a join the volume bar declined in
 	 * force mode: capturing anything in the subtree - across motions
 	 * alike - would feed the row join or the row motion senders through
@@ -901,15 +892,19 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	}
 
 	/*
-	 * A subplan region re-executes per outer row: honor the plain volume
-	 * bar under force too, so a small subplan keeps the row executor
-	 * (query41's 6.1K-input subplan regions measured +15% on the statement
-	 * against a 10ms row plan).  min_rows=0 keeps every subplan capture -
-	 * the pin machine sections rely on that.
+	 * The plain volume bar gates every non-join candidate in both modes:
+	 * the region machinery's cost is fixed per statement (per subplan
+	 * invocation for a subplan region), and an input below the bar never
+	 * amortizes it.  query41's 6.1K-input subplan regions measured +15%
+	 * on the statement; query66's branch aggregate regions carried 2.3K
+	 * estimates and cost 13-20%.  The hash join takes its own two-part
+	 * gate above.  min_rows=0 releases every capture - the pin machine
+	 * sections rely on that.
 	 */
-	if (ctx->in_subplan && input_rows(plan) < (double) gp_vectorized_min_rows)
+	if (!IsA(plan, HashJoin) &&
+		input_rows(plan) < (double) gp_vectorized_min_rows)
 	{
-		decision(ctx, plan, psprintf("the subplan region input is below "
+		decision(ctx, plan, psprintf("estimated input rows are below "
 									 "gp_vectorized_min_rows (%.0f < %d)",
 									 input_rows(plan), gp_vectorized_min_rows));
 		return false;
@@ -1839,9 +1834,7 @@ VectorizePlan(PlannedStmt *stmt)
 			{
 				ctx.slice = stmt->subplan_sliceIds ?
 					stmt->subplan_sliceIds[i] : -1;
-				ctx.in_subplan = true;
 				lfirst(lc) = vectorize_mutator((Node *) sub, &ctx);
-				ctx.in_subplan = false;
 			}
 			i++;
 		}

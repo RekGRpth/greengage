@@ -307,26 +307,24 @@ SET gp_vectorized_execution = force;
 EXPLAIN (COSTS OFF)
 SELECT id AS c1, big AS c2, val AS c3, num AS c4, later AS c5
 FROM vector_aoco_test ORDER BY id LIMIT 3;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region.c1
+         Merge Key: id
          ->  Limit
-               ->  Custom Scan (VectorRegion)
-                     ->  Sort
-                           Sort Key: vector_aoco_test.id
-                           ->  Seq Scan on vector_aoco_test
-(9 rows)
+               ->  Sort
+                     Sort Key: id
+                     ->  Seq Scan on vector_aoco_test
+(8 rows)
 
 EXPLAIN (COSTS OFF) SELECT id, val FROM vector_limit_test LIMIT 3;
-                   QUERY PLAN                    
--------------------------------------------------
+                QUERY PLAN                 
+-------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
-   ->  Custom Scan (VectorRegion)
-         ->  Limit
-               ->  Seq Scan on vector_limit_test
-(5 rows)
+   ->  Limit
+         ->  Seq Scan on vector_limit_test
+(4 rows)
 
 SELECT id, val FROM vector_limit_test LIMIT 3;
  id | val 
@@ -1243,13 +1241,13 @@ SELECT n, n + 1, n - 1, n * 3, n + n, n * n FROM vector_numeric_test;
    n   | ?column? | ?column? | ?column? | ?column? | ?column? 
 -------+----------+----------+----------+----------+----------
  -1.20 |    -0.20 |    -2.20 |    -3.60 |    -2.40 |   1.4400
+   2.5 |      3.5 |      1.5 |      7.5 |      5.0 |     6.25
+   NaN |      NaN |      NaN |      NaN |      NaN |      NaN
      0 |        1 |       -1 |        0 |        0 |        0
    1.2 |      2.2 |      0.2 |      3.6 |      2.4 |     1.44
  1.200 |    2.200 |    0.200 |    3.600 |    2.400 | 1.440000
    NaN |      NaN |      NaN |      NaN |      NaN |      NaN
        |          |          |          |          |         
-   2.5 |      3.5 |      1.5 |      7.5 |      5.0 |     6.25
-   NaN |      NaN |      NaN |      NaN |      NaN |      NaN
 (8 rows)
 
 SELECT sum(b) FROM vector_arithmetic_test WHERE id = 4;
@@ -1296,7 +1294,7 @@ GROUP BY f4 ORDER BY f4 NULLS LAST;
     f4     |    min    |    max    
 -----------+-----------+-----------
  -Infinity | -Infinity | -Infinity
-        -0 |        -0 |        -0
+        -0 |         0 |         0
        1.5 |       1.5 |       1.5
   Infinity |  Infinity |  Infinity
        NaN |       NaN |       NaN
@@ -1777,17 +1775,16 @@ SELECT id FROM vector_aoco_test ORDER BY big DESC LIMIT 3;
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT id, big FROM vector_aoco_test ORDER BY id DESC LIMIT 5;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region.id
+         Merge Key: id
          ->  Limit
-               ->  Custom Scan (VectorRegion)
-                     ->  Sort
-                           Sort Key: vector_aoco_test.id DESC
-                           ->  Seq Scan on vector_aoco_test
-(9 rows)
+               ->  Sort
+                     Sort Key: id DESC
+                     ->  Seq Scan on vector_aoco_test
+(8 rows)
 
 SELECT id, big FROM vector_aoco_test ORDER BY id DESC LIMIT 5;
   id  |  big  
@@ -1818,18 +1815,17 @@ ORDER BY val NULLS FIRST, id;
 EXPLAIN (COSTS OFF)
 SELECT DISTINCT ON (grp) id, val FROM vector_unique_test
 WHERE id <= 20 ORDER BY grp, id;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                    QUERY PLAN                    
+--------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c3, vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Unique
-               Group Key: vector_unique_test.grp
-               ->  Sort
-                     Sort Key: vector_unique_test.grp, vector_unique_test.id
-                     ->  Seq Scan on vector_unique_test
-                           Filter: (id <= 20)
-(10 rows)
+   Merge Key: grp, id
+   ->  Unique
+         Group Key: grp
+         ->  Sort
+               Sort Key: grp, id
+               ->  Seq Scan on vector_unique_test
+                     Filter: (id <= 20)
+(9 rows)
 
 SELECT DISTINCT ON (grp) id, val FROM vector_unique_test
 WHERE id <= 20 ORDER BY grp, id;
@@ -1988,18 +1984,17 @@ SELECT id FROM vector_aoco_small WHERE id > (SELECT max(id) FROM vector_aoco_sma
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1
+   Merge Key: vector_aoco_small.id
    InitPlan 1 (returns $0)  (slice2)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice3; segments: 3)
                  ->  Partial Aggregate
                        ->  Seq Scan on vector_aoco_small vector_aoco_small_1
    ->  Sort
-         Sort Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on vector_aoco_small
-                     Filter: (id > ($0 - 2))
-(13 rows)
+         Sort Key: vector_aoco_small.id
+         ->  Seq Scan on vector_aoco_small
+               Filter: (id > ($0 - 2))
+(12 rows)
 
 SELECT id FROM vector_aoco_small WHERE id > (SELECT max(id) FROM vector_aoco_small) - 2 ORDER BY id;
  id 
@@ -2036,26 +2031,23 @@ EXPLAIN (COSTS OFF)
 SELECT count(*) FROM vector_aoco_test l
 JOIN (SELECT id % 10 AS g, count(*) AS c FROM vector_aoco_small GROUP BY 1) r
   ON l.id % 10 = r.g;
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Hash Join
-                           Hash Cond: ((l.id % 10) = r.g)
-                           ->  Seq Scan on vector_aoco_test l
-                           ->  Hash
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Subquery Scan on r
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  HashAggregate
-                                                         Group Key: vector_region.c1
-                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                               Hash Key: vector_region.c1
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on vector_aoco_small
-(18 rows)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     Hash Cond: ((l.id % 10) = r.g)
+                     ->  Seq Scan on vector_aoco_test l
+                     ->  Hash
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                 ->  Subquery Scan on r
+                                       ->  HashAggregate
+                                             Group Key: ((vector_aoco_small.id % 10))
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: ((vector_aoco_small.id % 10))
+                                                   ->  Seq Scan on vector_aoco_small
+(15 rows)
 
 SELECT count(*) FROM vector_aoco_test l
 JOIN (SELECT id % 10 AS g, count(*) AS c FROM vector_aoco_small GROUP BY 1) r
@@ -2164,14 +2156,13 @@ SELECT val, count(*) FROM vector_aoco_small GROUP BY val HAVING count(*) = 0;
 (0 rows)
 
 EXPLAIN (COSTS OFF) SELECT count(DISTINCT id) FROM vector_aoco_small;
-                      QUERY PLAN                       
--------------------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Seq Scan on vector_aoco_small
-(6 rows)
+         ->  Partial Aggregate
+               ->  Seq Scan on vector_aoco_small
+(5 rows)
 
 SELECT count(DISTINCT id), sum(DISTINCT id % 100),
        count(DISTINCT val), sum(DISTINCT num)
@@ -2195,13 +2186,12 @@ SELECT count(DISTINCT id) FROM vector_aoco_small WHERE id < 0;
 
 EXPLAIN (COSTS OFF)
 SELECT string_agg(val, ',' ORDER BY id DESC) FROM vector_aoco_small;
-                   QUERY PLAN                    
--------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on vector_aoco_small
-(5 rows)
+         ->  Seq Scan on vector_aoco_small
+(4 rows)
 
 SELECT string_agg(val, ',' ORDER BY id) FROM vector_aoco_small;
            string_agg           
@@ -2249,20 +2239,18 @@ FROM vector_aoco_test WHERE id < 10;
 EXPLAIN (COSTS OFF)
 SELECT id % 3 AS g, string_agg(val, ',' ORDER BY id)
 FROM vector_aoco_small GROUP BY 1 ORDER BY 1;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.g
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.c1
-               ->  Sort
-                     Sort Key: vector_region.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on vector_aoco_small
-(12 rows)
+   Merge Key: ((id % 3))
+   ->  GroupAggregate
+         Group Key: ((id % 3))
+         ->  Sort
+               Sort Key: ((id % 3))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: ((id % 3))
+                     ->  Seq Scan on vector_aoco_small
+(10 rows)
 
 SELECT id % 3 AS g, count(DISTINCT val), sum(DISTINCT id % 10)
 FROM vector_aoco_test GROUP BY 1 ORDER BY 1;
@@ -2413,25 +2401,24 @@ EXPLAIN (COSTS OFF)
 SELECT id % 20 AS a, id % 10 AS b, GROUPING(id % 20, id % 10) AS g,
        count(*), sum(id)
 FROM vector_numeric_batch_test GROUP BY GROUPING SETS ((a, b), (a), (b), ());
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Finalize GroupAggregate
-   Group Key: vector_region.c1, vector_region.c2, vector_region.c5
+   Group Key: ((id % 20)), ((id % 10)), (GROUPINGSET_ID())
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region.c1, vector_region.c2, vector_region.c5
+         Merge Key: ((id % 20)), ((id % 10)), (GROUPINGSET_ID())
          ->  Sort
-               Sort Key: vector_region.c1, vector_region.c2, vector_region.c5
-               ->  Custom Scan (VectorRegion)
-                     ->  Partial GroupAggregate
-                           Group Key: ((vector_numeric_batch_test.id % 20)), ((vector_numeric_batch_test.id % 10))
-                           Group Key: ((vector_numeric_batch_test.id % 20))
-                           Group Key: ()
-                           Sort Key: ((vector_numeric_batch_test.id % 10))
-                             Group Key: ((vector_numeric_batch_test.id % 10))
-                           ->  Sort
-                                 Sort Key: ((vector_numeric_batch_test.id % 20)), ((vector_numeric_batch_test.id % 10))
-                                 ->  Seq Scan on vector_numeric_batch_test
-(17 rows)
+               Sort Key: ((id % 20)), ((id % 10)), (GROUPINGSET_ID())
+               ->  Partial GroupAggregate
+                     Group Key: ((id % 20)), ((id % 10))
+                     Group Key: ((id % 20))
+                     Group Key: ()
+                     Sort Key: ((id % 10))
+                       Group Key: ((id % 10))
+                     ->  Sort
+                           Sort Key: ((id % 20)), ((id % 10))
+                           ->  Seq Scan on vector_numeric_batch_test
+(16 rows)
 
 SELECT id % 20 AS a, id % 10 AS b, GROUPING(id % 20, id % 10) AS g,
        count(*), sum(id)
@@ -2582,25 +2569,23 @@ EXPLAIN (COSTS OFF)
 SELECT s.id % 3 AS g, count(*), sum(l.id), min(l.num)
 FROM vector_aoco_test l JOIN vector_aoco_small s ON l.id % 10 = s.id - 1
 GROUP BY g ORDER BY g;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Finalize GroupAggregate
-   Group Key: vector_region_1.c1
+   Group Key: ((s.id % 3))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_1.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Partial GroupAggregate
-                     Group Key: ((vector_region.c1 % 3))
-                     ->  Sort
-                           Sort Key: ((vector_region.c1 % 3))
-                           ->  Hash Join
-                                 Hash Cond: ((l.id % 10) = (vector_region.c1 - 1))
-                                 ->  Seq Scan on vector_aoco_test l
-                                 ->  Hash
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on vector_aoco_small s
-(17 rows)
+         Merge Key: ((s.id % 3))
+         ->  Partial GroupAggregate
+               Group Key: ((s.id % 3))
+               ->  Sort
+                     Sort Key: ((s.id % 3))
+                     ->  Hash Join
+                           Hash Cond: ((l.id % 10) = (s.id - 1))
+                           ->  Seq Scan on vector_aoco_test l
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                       ->  Seq Scan on vector_aoco_small s
+(15 rows)
 
 SELECT s.id % 3 AS g, count(*), sum(l.id), min(l.num)
 FROM vector_aoco_test l JOIN vector_aoco_small s ON l.id % 10 = s.id - 1
@@ -2629,24 +2614,22 @@ RESET enable_hashagg;
 EXPLAIN (COSTS OFF)
 SELECT count(*) FROM vector_aoco_test l JOIN vector_aoco_wide w
   ON l.id % 1000 = w.id % 1000;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
+         ->  Partial Aggregate
+               ->  Custom Scan (VectorRegion)
                      ->  Hash Join
-                           Hash Cond: ((vector_region.c1 % 1000) = (vector_region_1.c1 % 1000))
+                           Hash Cond: ((w.id % 1000) = (l.id % 1000))
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: (vector_region.c1 % 1000)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on vector_aoco_wide w
+                                 Hash Key: (w.id % 1000)
+                                 ->  Seq Scan on vector_aoco_wide w
                            ->  Hash
                                  ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                       Hash Key: (vector_region_1.c1 % 1000)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on vector_aoco_test l
-(16 rows)
+                                       Hash Key: (l.id % 1000)
+                                       ->  Seq Scan on vector_aoco_test l
+(14 rows)
 
 SELECT count(*) FROM vector_aoco_test l JOIN vector_aoco_wide w
   ON l.id % 1000 = w.id % 1000;
@@ -2673,33 +2656,29 @@ SELECT cnt, count(*) AS custdist FROM
      ON w.id % 2000 = l.id
    GROUP BY l.id) s
 GROUP BY cnt ORDER BY custdist DESC, cnt DESC;
-                                                     QUERY PLAN                                                      
----------------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_4.c2, vector_region_4.c1
+   Merge Key: (count(*)), (count(vector_region.c2))
    ->  Sort
-         Sort Key: vector_region_4.c2 DESC, vector_region_4.c1 DESC
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region_3.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_3.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Partial HashAggregate
-                                       Group Key: (count(vector_region_2.in2))
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  HashAggregate
-                                                   Group Key: vector_region_1.c1
-                                                   ->  Hash Right Join
-                                                         Hash Cond: ((vector_region.c1 % 2000) = vector_region_1.c1)
-                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                               Hash Key: (vector_region.c1 % 2000)
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on vector_aoco_wide w
-                                                         ->  Hash
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on vector_aoco_test l
-(25 rows)
+         Sort Key: (count(*)) DESC, (count(vector_region.c2)) DESC
+         ->  Finalize HashAggregate
+               Group Key: (count(vector_region.c2))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (count(vector_region.c2))
+                     ->  Partial HashAggregate
+                           Group Key: count(vector_region.c2)
+                           ->  HashAggregate
+                                 Group Key: vector_region.c1
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Hash Right Join
+                                             Hash Cond: ((w.id % 2000) = l.id)
+                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                   Hash Key: (w.id % 2000)
+                                                   ->  Seq Scan on vector_aoco_wide w
+                                             ->  Hash
+                                                   ->  Seq Scan on vector_aoco_test l
+(21 rows)
 
 SELECT cnt, count(*) AS custdist FROM
   (SELECT l.id AS lk, count(w.id) AS cnt
@@ -3771,13 +3750,12 @@ FROM vector_aoco_test GROUP BY ROLLUP (a) ORDER BY a;
 RESET statement_mem;
 EXPLAIN (COSTS OFF)
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id) FROM vector_aoco_small;
-                   QUERY PLAN                    
--------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on vector_aoco_small
-(5 rows)
+         ->  Seq Scan on vector_aoco_small
+(4 rows)
 
 SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY id),
        percentile_disc(0.5) WITHIN GROUP (ORDER BY id)
@@ -3902,23 +3880,21 @@ EXPLAIN (COSTS OFF)
 SELECT l.id, l.l, r.id, r.r
 FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
 ORDER BY l.id, r.r;
-                           QUERY PLAN                            
------------------------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1, vector_region_1.c4
+   Merge Key: l.id, r.r
    ->  Sort
-         Sort Key: vector_region_1.c1, vector_region_1.c4
-         ->  Custom Scan (VectorRegion)
-               ->  Merge Join
-                     Merge Cond: (l.id = vector_region.c1)
-                     ->  Sort
-                           Sort Key: l.id
-                           ->  Seq Scan on vector_join_l l
-                     ->  Custom Scan (VectorRegion)
-                           ->  Sort
-                                 Sort Key: r.id
-                                 ->  Seq Scan on vector_join_r r
-(15 rows)
+         Sort Key: l.id, r.r
+         ->  Merge Join
+               Merge Cond: (l.id = r.id)
+               ->  Sort
+                     Sort Key: l.id
+                     ->  Seq Scan on vector_join_l l
+               ->  Sort
+                     Sort Key: r.id
+                     ->  Seq Scan on vector_join_r r
+(13 rows)
 
 SELECT l.id, l.l, r.id, r.r
 FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
@@ -4010,20 +3986,18 @@ EXPLAIN (COSTS OFF)
 SELECT l.id, l.l, r.id, r.r
 FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
 ORDER BY l.id, r.r;
-                           QUERY PLAN                            
------------------------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c1, vector_region_1.c4
+   Merge Key: l.id, r.r
    ->  Sort
-         Sort Key: vector_region_1.c1, vector_region_1.c4
-         ->  Custom Scan (VectorRegion)
-               ->  Nested Loop
-                     Join Filter: (l.id = vector_region.c1)
-                     ->  Seq Scan on vector_join_l l
-                     ->  Custom Scan (VectorRegion)
-                           ->  Materialize
-                                 ->  Seq Scan on vector_join_r r
-(12 rows)
+         Sort Key: l.id, r.r
+         ->  Nested Loop
+               Join Filter: (l.id = r.id)
+               ->  Seq Scan on vector_join_l l
+               ->  Materialize
+                     ->  Seq Scan on vector_join_r r
+(10 rows)
 
 SELECT l.id, l.l, r.id, r.r
 FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
@@ -4185,16 +4159,15 @@ ALTER DATABASE regression RESET statement_mem;
 EXPLAIN (COSTS OFF)
 SELECT id, id * 2 + 1 AS doubled FROM vector_heap_test
 WHERE id % 2000 = 0 ORDER BY id;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
+   Merge Key: id
    ->  Sort
-         Sort Key: vector_region.id
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on vector_heap_test
-                     Filter: ((id % 2000) = 0)
-(8 rows)
+         Sort Key: id
+         ->  Seq Scan on vector_heap_test
+               Filter: ((id % 2000) = 0)
+(7 rows)
 
 SELECT id, id * 2 + 1 AS doubled FROM vector_heap_test
 WHERE id % 2000 = 0 ORDER BY id;
@@ -4215,15 +4188,14 @@ SELECT count(*), sum(big), min(num), max(num), count(val) FROM vector_heap_test;
 
 EXPLAIN (COSTS OFF) SELECT count(*) FROM vector_aoro_test
 WHERE val IS NULL OR num < 10;
-                                 QUERY PLAN                                 
-----------------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Seq Scan on vector_aoro_test
-                           Filter: ((val IS NULL) OR (num < '10'::numeric))
-(7 rows)
+         ->  Partial Aggregate
+               ->  Seq Scan on vector_aoro_test
+                     Filter: ((val IS NULL) OR (num < '10'::numeric))
+(6 rows)
 
 SELECT count(*) FROM vector_aoro_test WHERE val IS NULL OR num < 10;
  count 
@@ -4275,23 +4247,22 @@ FROM vector_append_parent WHERE id % 5 <> 0 GROUP BY g ORDER BY g;
 (3 rows)
 
 EXPLAIN (COSTS OFF) SELECT id, big FROM vector_append_parent WHERE id < 10 ORDER BY id;
-                        QUERY PLAN                        
-----------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.c1
+   Merge Key: vector_append_parent.id
    ->  Sort
-         Sort Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Append
-                     ->  Seq Scan on vector_append_parent
-                           Filter: (id < 10)
-                     ->  Seq Scan on vector_append_child1
-                           Filter: (id < 10)
-                     ->  Seq Scan on vector_append_child2
-                           Filter: (id < 10)
-                     ->  Seq Scan on vector_append_child3
-                           Filter: (id < 10)
-(15 rows)
+         Sort Key: vector_append_parent.id
+         ->  Append
+               ->  Seq Scan on vector_append_parent
+                     Filter: (id < 10)
+               ->  Seq Scan on vector_append_child1
+                     Filter: (id < 10)
+               ->  Seq Scan on vector_append_child2
+                     Filter: (id < 10)
+               ->  Seq Scan on vector_append_child3
+                     Filter: (id < 10)
+(14 rows)
 
 SELECT id, big FROM vector_append_parent WHERE id < 10 ORDER BY id;
  id | big 
@@ -4434,33 +4405,31 @@ EXPLAIN (COSTS OFF)
 SELECT count(*) FROM
 (SELECT id, v FROM vector_union_a UNION ALL SELECT id, v FROM vector_union_b) t
 WHERE t.id < 100 AND (SELECT count(*) FROM vector_aoco_small s WHERE s.id = t.id) > 0;
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Append
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on vector_union_a
-                                 Filter: ((id < 100) AND ((SubPlan 1 (copy 2)) > 0))
-                                 SubPlan 1 (copy 2)
-                                   ->  Aggregate
-                                         ->  Result
-                                               Filter: (s.id = vector_union_a.id)
-                                               ->  Materialize
-                                                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                           ->  Seq Scan on vector_aoco_small s
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on vector_union_b
-                                 Filter: ((id < 100) AND ((SubPlan 1 (copy 3)) > 0))
-                                 SubPlan 1 (copy 3)
-                                   ->  Aggregate
-                                         ->  Result
-                                               Filter: (s_1.id = vector_union_b.id)
-                                               ->  Materialize
-                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                           ->  Seq Scan on vector_aoco_small s_1
-(25 rows)
+                     ->  Seq Scan on vector_union_a
+                           Filter: ((id < 100) AND ((SubPlan 1 (copy 2)) > 0))
+                           SubPlan 1 (copy 2)
+                             ->  Aggregate
+                                   ->  Result
+                                         Filter: (s.id = vector_union_a.id)
+                                         ->  Materialize
+                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                                     ->  Seq Scan on vector_aoco_small s
+                     ->  Seq Scan on vector_union_b
+                           Filter: ((id < 100) AND ((SubPlan 1 (copy 3)) > 0))
+                           SubPlan 1 (copy 3)
+                             ->  Aggregate
+                                   ->  Result
+                                         Filter: (s_1.id = vector_union_b.id)
+                                         ->  Materialize
+                                               ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                     ->  Seq Scan on vector_aoco_small s_1
+(23 rows)
 
 SELECT count(*) FROM
 (SELECT id, v FROM vector_union_a UNION ALL SELECT id, v FROM vector_union_b) t
@@ -4474,21 +4443,20 @@ WHERE t.id < 100 AND (SELECT count(*) FROM vector_aoco_small s WHERE s.id = t.id
 EXPLAIN (COSTS OFF)
 SELECT l.id, sum(r.id) FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
 GROUP BY l.id ORDER BY l.id;
-                           QUERY PLAN                            
------------------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: l.id
-               ->  Sort
-                     Sort Key: l.id
-                     ->  Hash Join
-                           Hash Cond: (l.id = r.id)
-                           ->  Seq Scan on vector_join_l l
-                           ->  Hash
-                                 ->  Seq Scan on vector_join_r r
-(13 rows)
+   Merge Key: l.id
+   ->  GroupAggregate
+         Group Key: l.id
+         ->  Sort
+               Sort Key: l.id
+               ->  Hash Join
+                     Hash Cond: (l.id = r.id)
+                     ->  Seq Scan on vector_join_l l
+                     ->  Hash
+                           ->  Seq Scan on vector_join_r r
+(12 rows)
 
 SELECT l.id, sum(r.id) FROM vector_join_l l JOIN vector_join_r r ON l.id = r.id
 GROUP BY l.id ORDER BY l.id;
@@ -5499,24 +5467,22 @@ GROUP BY g ORDER BY g;
                                      QUERY PLAN                                      
 -------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.g
+   Merge Key: ((vector_nl_prefetch.a % 7))
    InitPlan 1 (returns $0)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  ->  Custom Scan (VectorRegion)
                        ->  Partial Aggregate
                              ->  Seq Scan on vector_nl_prefetch vector_nl_prefetch_1
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.c1
-               ->  Sort
-                     Sort Key: vector_region.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on vector_nl_prefetch
-                                       Filter: ((v > $0) AND ((a % 5) <> 0))
-(19 rows)
+   ->  GroupAggregate
+         Group Key: ((vector_nl_prefetch.a % 7))
+         ->  Sort
+               Sort Key: ((vector_nl_prefetch.a % 7))
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: ((vector_nl_prefetch.a % 7))
+                     ->  Seq Scan on vector_nl_prefetch
+                           Filter: ((v > $0) AND ((a % 5) <> 0))
+(17 rows)
 
 SELECT (a % 7) AS g, count(*) FROM vector_nl_prefetch
 WHERE (a % 5) <> 0 AND v > (SELECT avg(v) FROM vector_nl_prefetch)
@@ -5550,14 +5516,13 @@ SET gp_vectorized_execution = force;
 EXPLAIN (COSTS OFF)
 SELECT count(*) FROM vector_boolnull
 WHERE b = 'Women' AND (a = 30 OR a = 31);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Aggregate
    ->  Gather Motion 1:1  (slice1; segments: 1)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on vector_boolnull
-                     Filter: ((b = 'Women'::bpchar) AND ((a = 30) OR (a = 31)))
-(6 rows)
+         ->  Seq Scan on vector_boolnull
+               Filter: ((b = 'Women'::bpchar) AND ((a = 30) OR (a = 31)))
+(5 rows)
 
 SELECT count(*) FROM vector_boolnull
 WHERE b = 'Women' AND (a = 30 OR a = 31);
@@ -5607,22 +5572,21 @@ EXPLAIN (COSTS OFF)
 SELECT count(*) FROM vector_subplan_lifetime t
 WHERE t.p > 1.2 * (SELECT avg(u.p) FROM vector_subplan_lifetime u
                    WHERE u.cat = t.cat);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Seq Scan on vector_subplan_lifetime t
-                           Filter: (p > (1.2 * (SubPlan 1)))
-                           SubPlan 1
-                             ->  Aggregate
-                                   ->  Result
-                                         Filter: (u.cat = t.cat)
-                                         ->  Materialize
-                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                     ->  Seq Scan on vector_subplan_lifetime u
-(14 rows)
+         ->  Partial Aggregate
+               ->  Seq Scan on vector_subplan_lifetime t
+                     Filter: (p > (1.2 * (SubPlan 1)))
+                     SubPlan 1
+                       ->  Aggregate
+                             ->  Result
+                                   Filter: (u.cat = t.cat)
+                                   ->  Materialize
+                                         ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                               ->  Seq Scan on vector_subplan_lifetime u
+(13 rows)
 
 SELECT count(*) FROM vector_subplan_lifetime t
 WHERE t.p > 1.2 * (SELECT avg(u.p) FROM vector_subplan_lifetime u
@@ -5669,8 +5633,8 @@ SELECT count(*) FROM
   (SELECT avg(v) AS m FROM vector_nl_prefetch_agg WHERE g = 1 GROUP BY g) o,
   (SELECT g, avg(v) AS s FROM vector_nl_prefetch_agg GROUP BY g) i
 WHERE i.s > 0.9 * o.m;
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Nested Loop
@@ -5678,27 +5642,25 @@ WHERE i.s > 0.9 * o.m;
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: 1
                      ->  Subquery Scan on i
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Finalize HashAggregate
-                                       Group Key: vector_region.c1
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                             Hash Key: vector_region.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Partial HashAggregate
-                                                         Group Key: vector_nl_prefetch_agg.g
-                                                         ->  Seq Scan on vector_nl_prefetch_agg
+                           ->  Finalize HashAggregate
+                                 Group Key: vector_region.c1
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                       Hash Key: vector_region.c1
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Partial HashAggregate
+                                                   Group Key: vector_nl_prefetch_agg.g
+                                                   ->  Seq Scan on vector_nl_prefetch_agg
                ->  Materialize
                      ->  Subquery Scan on o
                            ->  Finalize GroupAggregate
-                                 Group Key: vector_region_2.c1
+                                 Group Key: vector_nl_prefetch_agg_1.g
                                  ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                       Hash Key: vector_region_2.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Partial GroupAggregate
-                                                   Group Key: vector_nl_prefetch_agg_1.g
-                                                   ->  Seq Scan on vector_nl_prefetch_agg vector_nl_prefetch_agg_1
-                                                         Filter: (g = 1)
-(28 rows)
+                                       Hash Key: vector_nl_prefetch_agg_1.g
+                                       ->  Partial GroupAggregate
+                                             Group Key: vector_nl_prefetch_agg_1.g
+                                             ->  Seq Scan on vector_nl_prefetch_agg vector_nl_prefetch_agg_1
+                                                   Filter: (g = 1)
+(26 rows)
 
 SELECT count(*) FROM
   (SELECT avg(v) AS m FROM vector_nl_prefetch_agg WHERE g = 1 GROUP BY g) o,
@@ -6325,8 +6287,7 @@ SELECT count(*) FROM (
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Sequence
                ->  Shared Scan (share slice:id 1:0)
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on vector_xshare
+                     ->  Seq Scan on vector_xshare
                ->  Hash Join
                      Hash Cond: (share0_ref3.i1 = share0_ref2.i2)
                      ->  Shared Scan (share slice:id 1:0)
@@ -6335,7 +6296,7 @@ SELECT count(*) FROM (
                                  Hash Key: share0_ref2.i2
                                  ->  Result
                                        ->  Shared Scan (share slice:id 2:0)
-(15 rows)
+(14 rows)
 
 SELECT count(*) FROM (
   WITH cte AS (SELECT * FROM vector_xshare ORDER BY i2)
@@ -8396,33 +8357,32 @@ WHERE p.pk = t.pk AND p.br <> 'b1'
   AND t.q < (SELECT 0.2 * avg(t2.q) FROM vector_jprobe_t t2
              JOIN vector_jprobe_p p2 ON t2.pk = p2.pk
              WHERE p2.br <> 'b1');
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Finalize Aggregate
    InitPlan 1 (returns $0)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  ->  Partial Aggregate
-                       ->  Hash Join
-                             Hash Cond: (t2.pk = p2.pk)
-                             ->  Seq Scan on vector_jprobe_t t2
-                             ->  Hash
-                                   ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                         ->  Seq Scan on vector_jprobe_p p2
-                                               Filter: (br <> 'b1'::text)
+                       ->  Custom Scan (VectorRegion)
+                             ->  Hash Join
+                                   Hash Cond: (t2.pk = p2.pk)
+                                   ->  Seq Scan on vector_jprobe_t t2
+                                   ->  Hash
+                                         ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                               ->  Seq Scan on vector_jprobe_p p2
+                                                     Filter: (br <> 'b1'::text)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Hash Join
-                           Hash Cond: (t.pk = vector_region.c1)
-                           ->  Seq Scan on vector_jprobe_t t
-                                 Filter: ((q)::numeric < $0)
-                           ->  Hash
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on vector_jprobe_p p
-                                                   Filter: (br <> 'b1'::text)
-(25 rows)
+         ->  Partial Aggregate
+               ->  Hash Join
+                     Hash Cond: (t.pk = p.pk)
+                     ->  Seq Scan on vector_jprobe_t t
+                           Filter: ((q)::numeric < $0)
+                     ->  Hash
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                 ->  Seq Scan on vector_jprobe_p p
+                                       Filter: (br <> 'b1'::text)
+(24 rows)
 
 SELECT count(*), sum((t.ep * (1 - t.disc))::numeric(12,2))
 FROM vector_jprobe_t t, vector_jprobe_p p
@@ -8460,18 +8420,17 @@ WHERE r1.i1 = r2.i1 AND r1.s > 3;
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Hash Join
-                     Hash Cond: (vector_region.c1 = r1.i1)
-                     ->  Custom Scan (VectorRegion)
-                           ->  HashAggregate
-                                 Group Key: vector_sshare.i1
-                                 ->  Seq Scan on vector_sshare
+                     Hash Cond: (vector_sshare.i1 = r1.i1)
+                     ->  HashAggregate
+                           Group Key: vector_sshare.i1
+                           ->  Seq Scan on vector_sshare
                      ->  Hash
                            ->  Subquery Scan on r1
                                  ->  HashAggregate
                                        Group Key: vector_sshare_1.i1
                                        Filter: (sum(vector_sshare_1.i3) > 3)
                                        ->  Seq Scan on vector_sshare vector_sshare_1
-(16 rows)
+(15 rows)
 
 SELECT count(*) FROM
   (WITH rev AS (SELECT i1, sum(i3) s FROM vector_sshare GROUP BY i1)
