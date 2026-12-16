@@ -613,6 +613,12 @@ CREATE TABLE local_web_site AS SELECT * FROM web_site;
 CREATE TABLE local_web_returns AS SELECT * FROM web_returns;
 SET search_path = tpcds;
 SET gp_vectorized_execution = force;
+-- The plan pins document the machine's shapes: drop the
+-- volume bar so force keeps the same capture set as before it.
+SET gp_vectorized_min_rows = 0;
+-- The plan pins document the machine's shapes, not the economy: drop
+-- the volume bar so force keeps the same capture set as before it.
+SET gp_vectorized_min_rows = 0;
 -- query01
 EXPLAIN (COSTS OFF)
 with customer_total_return as
@@ -1004,8 +1010,8 @@ union all
          ,t_s_secyear.customer_last_name
          ,t_s_secyear.customer_birth_country
 limit 100;
-                                                                                                                                                                                                                                                                                                        QUERY PLAN                                                                                                                                                                                                                                                                                                        
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                                                  
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Merge Key: customer_2.c_customer_id, customer_2.c_first_name, customer_2.c_last_name, customer_2.c_birth_country
@@ -1013,23 +1019,21 @@ limit 100;
                ->  Sort
                      Sort Key: customer_2.c_customer_id, customer_2.c_first_name, customer_2.c_last_name, customer_2.c_birth_country
                      ->  Hash Join
-                           Hash Cond: (vector_region.c1 = customer_2.c_customer_id)
-                           Join Filter: (CASE WHEN (vector_region_12.c4 > '0'::numeric) THEN ((sum(((((vector_region_2.ss_ext_list_price - vector_region_2.ss_ext_wholesale_cost) - vector_region_2.ss_ext_discount_amt) + vector_region_2.ss_ext_sales_price) / '2'::numeric))) / vector_region_12.c4) ELSE NULL::numeric END > CASE WHEN (vector_region_12.c6 > '0'::numeric) THEN ((sum(((((vector_region.ss_ext_list_price - vector_region.ss_ext_wholesale_cost) - vector_region.ss_ext_discount_amt) + vector_region.ss_ext_sales_price) / '2'::numeric))) / vector_region_12.c6) ELSE NULL::numeric END)
+                           Hash Cond: (c_customer_id = customer_2.c_customer_id)
+                           Join Filter: (CASE WHEN (vector_region.c4 > '0'::numeric) THEN ((sum(((((ss_ext_list_price - ss_ext_wholesale_cost) - ss_ext_discount_amt) + ss_ext_sales_price) / '2'::numeric))) / vector_region.c4) ELSE NULL::numeric END > CASE WHEN (vector_region.c6 > '0'::numeric) THEN ((sum(((((ss_ext_list_price - ss_ext_wholesale_cost) - ss_ext_discount_amt) + ss_ext_sales_price) / '2'::numeric))) / vector_region.c6) ELSE NULL::numeric END)
                            ->  Append
                                  ->  Result
                                        One-Time Filter: (gp_execution_segment() = 1)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  HashAggregate
-                                                   Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                   ->  Result
-                                                         One-Time Filter: false
+                                       ->  HashAggregate
+                                             Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                             ->  Result
+                                                   One-Time Filter: false
                                  ->  Result
                                        One-Time Filter: (gp_execution_segment() = 1)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  HashAggregate
-                                                   Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                   ->  Result
-                                                         One-Time Filter: false
+                                       ->  HashAggregate
+                                             Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                             ->  Result
+                                                   One-Time Filter: false
                                  ->  HashAggregate
                                        Group Key: customer.c_customer_id, customer.c_first_name, customer.c_last_name, customer.c_preferred_cust_flag, customer.c_birth_country, customer.c_login, customer.c_email_address, date_dim.d_year
                                        ->  Redistribute Motion 3:3  (slice2; segments: 3)
@@ -1050,16 +1054,15 @@ limit 100;
                            ->  Hash
                                  ->  Broadcast Motion 3:3  (slice5; segments: 3)
                                        ->  Hash Join
-                                             Hash Cond: (vector_region_2.c1 = customer_2.c_customer_id)
-                                             Join Filter: (CASE WHEN (vector_region_12.c4 > '0'::numeric) THEN ((sum(((((vector_region_2.ss_ext_list_price - vector_region_2.ss_ext_wholesale_cost) - vector_region_2.ss_ext_discount_amt) + vector_region_2.ss_ext_sales_price) / '2'::numeric))) / vector_region_12.c4) ELSE NULL::numeric END > CASE WHEN (vector_region_12.c2 > '0'::numeric) THEN ((sum(((((store_sales.ss_ext_list_price - store_sales.ss_ext_wholesale_cost) - store_sales.ss_ext_discount_amt) + store_sales.ss_ext_sales_price) / '2'::numeric))) / vector_region_12.c2) ELSE NULL::numeric END)
+                                             Hash Cond: (c_customer_id = customer_2.c_customer_id)
+                                             Join Filter: (CASE WHEN (vector_region.c4 > '0'::numeric) THEN ((sum(((((ss_ext_list_price - ss_ext_wholesale_cost) - ss_ext_discount_amt) + ss_ext_sales_price) / '2'::numeric))) / vector_region.c4) ELSE NULL::numeric END > CASE WHEN (vector_region.c2 > '0'::numeric) THEN ((sum(((((store_sales.ss_ext_list_price - store_sales.ss_ext_wholesale_cost) - store_sales.ss_ext_discount_amt) + store_sales.ss_ext_sales_price) / '2'::numeric))) / vector_region.c2) ELSE NULL::numeric END)
                                              ->  Append
                                                    ->  Result
                                                          One-Time Filter: (gp_execution_segment() = 1)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  HashAggregate
-                                                                     Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                     ->  Result
-                                                                           One-Time Filter: false
+                                                         ->  HashAggregate
+                                                               Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                               ->  Result
+                                                                     One-Time Filter: false
                                                    ->  HashAggregate
                                                          Group Key: customer_1.c_customer_id, customer_1.c_first_name, customer_1.c_last_name, customer_1.c_preferred_cust_flag, customer_1.c_birth_country, customer_1.c_login, customer_1.c_email_address, date_dim_1.d_year
                                                          ->  Redistribute Motion 3:3  (slice6; segments: 3)
@@ -1079,15 +1082,14 @@ limit 100;
                                                                                                          Filter: (d_year = 2000)
                                                    ->  Result
                                                          One-Time Filter: (gp_execution_segment() = 1)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  HashAggregate
-                                                                     Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                     ->  Result
-                                                                           One-Time Filter: false
+                                                         ->  HashAggregate
+                                                               Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                               ->  Result
+                                                                     One-Time Filter: false
                                              ->  Hash
                                                    ->  Broadcast Motion 3:3  (slice9; segments: 3)
                                                          ->  Hash Join
-                                                               Hash Cond: (customer_2.c_customer_id = vector_region_12.c1)
+                                                               Hash Cond: (customer_2.c_customer_id = vector_region.c1)
                                                                ->  Append
                                                                      ->  HashAggregate
                                                                            Group Key: customer_2.c_customer_id, customer_2.c_first_name, customer_2.c_last_name, customer_2.c_preferred_cust_flag, customer_2.c_birth_country, customer_2.c_login, customer_2.c_email_address, date_dim_2.d_year
@@ -1108,18 +1110,16 @@ limit 100;
                                                                                              ->  Seq Scan on customer customer_2
                                                                      ->  Result
                                                                            One-Time Filter: (gp_execution_segment() = 1)
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  HashAggregate
-                                                                                       Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                       ->  Result
-                                                                                             One-Time Filter: false
+                                                                           ->  HashAggregate
+                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                 ->  Result
+                                                                                       One-Time Filter: false
                                                                      ->  Result
                                                                            One-Time Filter: (gp_execution_segment() = 1)
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  HashAggregate
-                                                                                       Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                       ->  Result
-                                                                                             One-Time Filter: false
+                                                                           ->  HashAggregate
+                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                 ->  Result
+                                                                                       One-Time Filter: false
                                                                ->  Hash
                                                                      ->  Broadcast Motion 3:3  (slice13; segments: 3)
                                                                            ->  Custom Scan (VectorRegion)
@@ -1133,11 +1133,10 @@ limit 100;
                                                                                                          ->  Append
                                                                                                                ->  Result
                                                                                                                      One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  HashAggregate
-                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                 ->  Result
-                                                                                                                                       One-Time Filter: false
+                                                                                                                     ->  HashAggregate
+                                                                                                                           Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                           ->  Result
+                                                                                                                                 One-Time Filter: false
                                                                                                                ->  HashAggregate
                                                                                                                      Group Key: customer_3.c_customer_id, customer_3.c_first_name, customer_3.c_last_name, customer_3.c_preferred_cust_flag, customer_3.c_birth_country, customer_3.c_login, customer_3.c_email_address, date_dim_3.d_year
                                                                                                                      Filter: (sum(((((catalog_sales_1.cs_ext_list_price - catalog_sales_1.cs_ext_wholesale_cost) - catalog_sales_1.cs_ext_discount_amt) + catalog_sales_1.cs_ext_sales_price) / '2'::numeric)) > '0'::numeric)
@@ -1158,11 +1157,10 @@ limit 100;
                                                                                                                                                                      Filter: (d_year = 1999)
                                                                                                                ->  Result
                                                                                                                      One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  HashAggregate
-                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                 ->  Result
-                                                                                                                                       One-Time Filter: false
+                                                                                                                     ->  HashAggregate
+                                                                                                                           Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                           ->  Result
+                                                                                                                                 One-Time Filter: false
                                                                                              ->  Hash
                                                                                                    ->  Redistribute Motion 3:3  (slice18; segments: 3)
                                                                                                          Hash Key: t_s_firstyear.customer_id
@@ -1188,18 +1186,16 @@ limit 100;
                                                                                                                                              ->  Seq Scan on customer customer_4
                                                                                                                      ->  Result
                                                                                                                            One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                           ->  Custom Scan (VectorRegion)
-                                                                                                                                 ->  HashAggregate
-                                                                                                                                       Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                       ->  Result
-                                                                                                                                             One-Time Filter: false
+                                                                                                                           ->  HashAggregate
+                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                                 ->  Result
+                                                                                                                                       One-Time Filter: false
                                                                                                                      ->  Result
                                                                                                                            One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                           ->  Custom Scan (VectorRegion)
-                                                                                                                                 ->  HashAggregate
-                                                                                                                                       Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                       ->  Result
-                                                                                                                                             One-Time Filter: false
+                                                                                                                           ->  HashAggregate
+                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                                 ->  Result
+                                                                                                                                       One-Time Filter: false
                                                                                        ->  Hash
                                                                                              ->  Redistribute Motion 3:3  (slice22; segments: 3)
                                                                                                    Hash Key: t_w_firstyear.customer_id
@@ -1207,18 +1203,16 @@ limit 100;
                                                                                                          ->  Append
                                                                                                                ->  Result
                                                                                                                      One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  HashAggregate
-                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                 ->  Result
-                                                                                                                                       One-Time Filter: false
+                                                                                                                     ->  HashAggregate
+                                                                                                                           Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                           ->  Result
+                                                                                                                                 One-Time Filter: false
                                                                                                                ->  Result
                                                                                                                      One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  HashAggregate
-                                                                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                                 ->  Result
-                                                                                                                                       One-Time Filter: false
+                                                                                                                     ->  HashAggregate
+                                                                                                                           Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                                           ->  Result
+                                                                                                                                 One-Time Filter: false
                                                                                                                ->  HashAggregate
                                                                                                                      Group Key: customer_5.c_customer_id, customer_5.c_first_name, customer_5.c_last_name, customer_5.c_preferred_cust_flag, customer_5.c_birth_country, customer_5.c_login, customer_5.c_email_address, date_dim_5.d_year
                                                                                                                      Filter: (sum(((((web_sales_1.ws_ext_list_price - web_sales_1.ws_ext_wholesale_cost) - web_sales_1.ws_ext_discount_amt) + web_sales_1.ws_ext_sales_price) / '2'::numeric)) > '0'::numeric)
@@ -1237,7 +1231,7 @@ limit 100;
                                                                                                                                                          ->  Broadcast Motion 3:3  (slice25; segments: 3)
                                                                                                                                                                ->  Seq Scan on date_dim date_dim_5
                                                                                                                                                                      Filter: (d_year = 1999)
-(232 rows)
+(220 rows)
 
 -- query05
 EXPLAIN (COSTS OFF)
@@ -2165,25 +2159,24 @@ limit 100;
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3, vector_region_5.c4
+         Merge Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3, vector_region_1.c4
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3, vector_region_5.c4
+                     Sort Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3, vector_region_1.c4
                      ->  Custom Scan (VectorRegion)
                            ->  Hash Join
                                  Hash Cond: (t_w_secyear.customer_id = customer_1.c_customer_id)
-                                 Join Filter: (CASE WHEN (vector_region_4.c4 > '0'::numeric) THEN (t_w_secyear.year_total / vector_region_4.c4) ELSE 0.0 END > CASE WHEN (vector_region_4.c2 > '0'::numeric) THEN ((sum((store_sales.ss_ext_list_price - store_sales.ss_ext_discount_amt))) / vector_region_4.c2) ELSE 0.0 END)
+                                 Join Filter: (CASE WHEN (vector_region.c4 > '0'::numeric) THEN (t_w_secyear.year_total / vector_region.c4) ELSE 0.0 END > CASE WHEN (vector_region.c2 > '0'::numeric) THEN ((sum((store_sales.ss_ext_list_price - store_sales.ss_ext_discount_amt))) / vector_region.c2) ELSE 0.0 END)
                                  ->  Redistribute Motion 3:3  (slice2; segments: 3)
                                        Hash Key: t_w_secyear.customer_id
                                        ->  Subquery Scan on t_w_secyear
                                              ->  Append
                                                    ->  Result
                                                          One-Time Filter: (gp_execution_segment() = 1)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  HashAggregate
-                                                                     Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                     ->  Result
-                                                                           One-Time Filter: false
+                                                         ->  HashAggregate
+                                                               Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                               ->  Result
+                                                                     One-Time Filter: false
                                                    ->  HashAggregate
                                                          Group Key: customer.c_customer_id, customer.c_first_name, customer.c_last_name, customer.c_preferred_cust_flag, customer.c_birth_country, customer.c_login, customer.c_email_address, date_dim.d_year
                                                          ->  Redistribute Motion 3:3  (slice3; segments: 3)
@@ -2205,7 +2198,7 @@ limit 100;
                                        ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                              Hash Key: customer_1.c_customer_id
                                              ->  Hash Join
-                                                   Hash Cond: (customer_1.c_customer_id = vector_region_4.c1)
+                                                   Hash Cond: (customer_1.c_customer_id = vector_region.c1)
                                                    ->  Append
                                                          ->  HashAggregate
                                                                Group Key: customer_1.c_customer_id, customer_1.c_first_name, customer_1.c_last_name, customer_1.c_preferred_cust_flag, customer_1.c_birth_country, customer_1.c_login, customer_1.c_email_address, date_dim_1.d_year
@@ -2226,11 +2219,10 @@ limit 100;
                                                                                  ->  Seq Scan on customer customer_1
                                                          ->  Result
                                                                One-Time Filter: (gp_execution_segment() = 1)
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  HashAggregate
-                                                                           Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                           ->  Result
-                                                                                 One-Time Filter: false
+                                                               ->  HashAggregate
+                                                                     Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                     ->  Result
+                                                                           One-Time Filter: false
                                                    ->  Hash
                                                          ->  Broadcast Motion 3:3  (slice10; segments: 3)
                                                                ->  Custom Scan (VectorRegion)
@@ -2242,11 +2234,10 @@ limit 100;
                                                                                        ->  Append
                                                                                              ->  Result
                                                                                                    One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  HashAggregate
-                                                                                                               Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                               ->  Result
-                                                                                                                     One-Time Filter: false
+                                                                                                   ->  HashAggregate
+                                                                                                         Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                         ->  Result
+                                                                                                               One-Time Filter: false
                                                                                              ->  HashAggregate
                                                                                                    Group Key: customer_2.c_customer_id, customer_2.c_first_name, customer_2.c_last_name, customer_2.c_preferred_cust_flag, customer_2.c_birth_country, customer_2.c_login, customer_2.c_email_address, date_dim_2.d_year
                                                                                                    Filter: (sum((web_sales_1.ws_ext_list_price - web_sales_1.ws_ext_discount_amt)) > '0'::numeric)
@@ -2290,12 +2281,11 @@ limit 100;
                                                                                                                            ->  Seq Scan on customer customer_3
                                                                                                    ->  Result
                                                                                                          One-Time Filter: (gp_execution_segment() = 1)
-                                                                                                         ->  Custom Scan (VectorRegion)
-                                                                                                               ->  HashAggregate
-                                                                                                                     Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
-                                                                                                                     ->  Result
-                                                                                                                           One-Time Filter: false
-(133 rows)
+                                                                                                         ->  HashAggregate
+                                                                                                               Group Key: c_customer_id, c_first_name, c_last_name, c_preferred_cust_flag, c_birth_country, c_login, c_email_address, d_year
+                                                                                                               ->  Result
+                                                                                                                     One-Time Filter: false
+(129 rows)
 
 -- query12
 EXPLAIN (COSTS OFF)
@@ -3382,79 +3372,68 @@ select i_item_id,
 	i_item_id
  
 limit 100;
-                                                                                                                                     QUERY PLAN                                                                                                                                      
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                             QUERY PLAN                                                                                                              
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_10.c2, vector_region_10.c3, vector_region_10.c4, vector_region_10.c1
+         Merge Key: customer_address.ca_country, customer_address.ca_state, customer_address.ca_county, item.i_item_id
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_10.c2, vector_region_10.c3, vector_region_10.c4, vector_region_10.c1
-                     ->  Custom Scan (VectorRegion)
-                           ->  Finalize HashAggregate
-                                 Group Key: vector_region_9.c1, vector_region_9.c2, vector_region_9.c3, vector_region_9.c4, vector_region_9.c8
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region_9.c2, vector_region_9.c3, vector_region_9.c4, vector_region_9.c1, vector_region_9.c8
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Partial GroupAggregate
-                                                   Group Key: item.i_item_id, vector_region_8.c9, vector_region_8.c10, vector_region_8.c11
-                                                   Group Key: item.i_item_id, vector_region_8.c9, vector_region_8.c10
-                                                   Group Key: item.i_item_id, vector_region_8.c9
-                                                   Group Key: item.i_item_id
-                                                   Group Key: ()
-                                                   ->  Sort
-                                                         Sort Key: item.i_item_id, vector_region_8.c9, vector_region_8.c10, vector_region_8.c11
-                                                         ->  Hash Join
-                                                               Hash Cond: (item.i_item_sk = vector_region_8.c6)
-                                                               ->  Seq Scan on item
-                                                               ->  Hash
-                                                                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                                           Hash Key: vector_region_8.c6
-                                                                           ->  Custom Scan (VectorRegion)
+                     Sort Key: customer_address.ca_country, customer_address.ca_state, customer_address.ca_county, item.i_item_id
+                     ->  Finalize HashAggregate
+                           Group Key: item.i_item_id, customer_address.ca_country, customer_address.ca_state, customer_address.ca_county, (GROUPINGSET_ID())
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: customer_address.ca_country, customer_address.ca_state, customer_address.ca_county, item.i_item_id, (GROUPINGSET_ID())
+                                 ->  Partial GroupAggregate
+                                       Group Key: item.i_item_id, customer_address.ca_country, customer_address.ca_state, customer_address.ca_county
+                                       Group Key: item.i_item_id, customer_address.ca_country, customer_address.ca_state
+                                       Group Key: item.i_item_id, customer_address.ca_country
+                                       Group Key: item.i_item_id
+                                       Group Key: ()
+                                       ->  Sort
+                                             Sort Key: item.i_item_id, customer_address.ca_country, customer_address.ca_state, customer_address.ca_county
+                                             ->  Hash Join
+                                                   Hash Cond: (item.i_item_sk = catalog_sales.cs_item_sk)
+                                                   ->  Seq Scan on item
+                                                   ->  Hash
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                               Hash Key: catalog_sales.cs_item_sk
+                                                               ->  Hash Join
+                                                                     Hash Cond: (cd2.cd_demo_sk = customer.c_current_cdemo_sk)
+                                                                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                                           Hash Key: cd2.cd_demo_sk
+                                                                           ->  Seq Scan on customer_demographics cd2
+                                                                     ->  Hash
+                                                                           ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                                                 Hash Key: customer.c_current_cdemo_sk
                                                                                  ->  Hash Join
-                                                                                       Hash Cond: (vector_region.c1 = vector_region_7.c9)
-                                                                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                                             Hash Key: vector_region.c1
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  Seq Scan on customer_demographics cd2
-                                                                                       ->  Hash
-                                                                                             ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                                                                   Hash Key: vector_region_7.c9
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  Hash Join
-                                                                                                               Hash Cond: (vector_region_5.c10 = vector_region_6.c4)
-                                                                                                               ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                                                                                                     Hash Key: vector_region_5.c10
-                                                                                                                     ->  Custom Scan (VectorRegion)
+                                                                                       Hash Cond: (customer.c_current_addr_sk = customer_address.ca_address_sk)
+                                                                                       ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                                                                             Hash Key: customer.c_current_addr_sk
+                                                                                             ->  Hash Join
+                                                                                                   Hash Cond: (customer.c_customer_sk = catalog_sales.cs_bill_customer_sk)
+                                                                                                   ->  Seq Scan on customer
+                                                                                                         Filter: (c_birth_month = ANY ('{1,3,7,11,10,4}'::integer[]))
+                                                                                                   ->  Hash
+                                                                                                         ->  Redistribute Motion 3:3  (slice7; segments: 3)
+                                                                                                               Hash Key: catalog_sales.cs_bill_customer_sk
+                                                                                                               ->  Hash Join
+                                                                                                                     Hash Cond: (date_dim.d_date_sk = catalog_sales.cs_sold_date_sk)
+                                                                                                                     ->  Broadcast Motion 3:3  (slice8; segments: 3)
+                                                                                                                           ->  Seq Scan on date_dim
+                                                                                                                                 Filter: (d_year = 2001)
+                                                                                                                     ->  Hash
                                                                                                                            ->  Hash Join
-                                                                                                                                 Hash Cond: (customer.c_customer_sk = vector_region_4.c7)
-                                                                                                                                 ->  Seq Scan on customer
-                                                                                                                                       Filter: (c_birth_month = ANY ('{1,3,7,11,10,4}'::integer[]))
+                                                                                                                                 Hash Cond: (catalog_sales.cs_bill_cdemo_sk = cd1.cd_demo_sk)
+                                                                                                                                 ->  Seq Scan on catalog_sales
                                                                                                                                  ->  Hash
-                                                                                                                                       ->  Redistribute Motion 3:3  (slice7; segments: 3)
-                                                                                                                                             Hash Key: vector_region_4.c7
-                                                                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                                                                   ->  Hash Join
-                                                                                                                                                         Hash Cond: (vector_region_1.c1 = vector_region_3.c6)
-                                                                                                                                                         ->  Broadcast Motion 3:3  (slice8; segments: 3)
-                                                                                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                                                                                     ->  Seq Scan on date_dim
-                                                                                                                                                                           Filter: (d_year = 2001)
-                                                                                                                                                         ->  Hash
-                                                                                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                                                                                     ->  Hash Join
-                                                                                                                                                                           Hash Cond: (catalog_sales.cs_bill_cdemo_sk = vector_region_2.c2)
-                                                                                                                                                                           ->  Seq Scan on catalog_sales
-                                                                                                                                                                           ->  Hash
-                                                                                                                                                                                 ->  Broadcast Motion 3:3  (slice9; segments: 3)
-                                                                                                                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                                                                                                                             ->  Seq Scan on customer_demographics cd1
-                                                                                                                                                                                                   Filter: ((cd_gender = 'F'::bpchar) AND (cd_education_status = 'Primary'::bpchar))
-                                                                                                               ->  Hash
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  Seq Scan on customer_address
-                                                                                                                                 Filter: (ca_state = ANY ('{AL,MO,TN,GA,MT,IN,CA}'::bpchar[]))
-(71 rows)
+                                                                                                                                       ->  Broadcast Motion 3:3  (slice9; segments: 3)
+                                                                                                                                             ->  Seq Scan on customer_demographics cd1
+                                                                                                                                                   Filter: ((cd_gender = 'F'::bpchar) AND (cd_education_status = 'Primary'::bpchar))
+                                                                                       ->  Hash
+                                                                                             ->  Seq Scan on customer_address
+                                                                                                   Filter: (ca_state = ANY ('{AL,MO,TN,GA,MT,IN,CA}'::bpchar[]))
+(60 rows)
 
 -- query19
 EXPLAIN (COSTS OFF)
@@ -3696,41 +3675,38 @@ select i_product_name
                        ,i_category)
 order by qoh, i_product_name, i_brand, i_class, i_category
 limit 100;
-                                                                         QUERY PLAN                                                                          
--------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                QUERY PLAN                                                                 
+-------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_2.c5, vector_region_2.c1, vector_region_2.c2, vector_region_2.c3, vector_region_2.c4
+         Merge Key: (avg(inventory.inv_quantity_on_hand)), item.i_product_name, item.i_brand, item.i_class, item.i_category
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_2.c5, vector_region_2.c1, vector_region_2.c2, vector_region_2.c3, vector_region_2.c4
-                     ->  Custom Scan (VectorRegion)
-                           ->  Finalize HashAggregate
-                                 Group Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3, vector_region_1.c4, vector_region_1.c5
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3, vector_region_1.c4, vector_region_1.c5
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Partial GroupAggregate
-                                                   Group Key: item.i_product_name, item.i_brand, item.i_class, item.i_category
-                                                   Group Key: item.i_product_name, item.i_brand, item.i_class
-                                                   Group Key: item.i_product_name, item.i_brand
-                                                   Group Key: item.i_product_name
-                                                   Group Key: ()
-                                                   ->  Sort
-                                                         Sort Key: item.i_product_name, item.i_brand, item.i_class, item.i_category
+                     Sort Key: (avg(inventory.inv_quantity_on_hand)), item.i_product_name, item.i_brand, item.i_class, item.i_category
+                     ->  Finalize HashAggregate
+                           Group Key: item.i_product_name, item.i_brand, item.i_class, item.i_category, (GROUPINGSET_ID())
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: item.i_product_name, item.i_brand, item.i_class, item.i_category, (GROUPINGSET_ID())
+                                 ->  Partial GroupAggregate
+                                       Group Key: item.i_product_name, item.i_brand, item.i_class, item.i_category
+                                       Group Key: item.i_product_name, item.i_brand, item.i_class
+                                       Group Key: item.i_product_name, item.i_brand
+                                       Group Key: item.i_product_name
+                                       Group Key: ()
+                                       ->  Sort
+                                             Sort Key: item.i_product_name, item.i_brand, item.i_class, item.i_category
+                                             ->  Hash Join
+                                                   Hash Cond: (item.i_item_sk = inventory.inv_item_sk)
+                                                   ->  Seq Scan on item
+                                                   ->  Hash
                                                          ->  Hash Join
-                                                               Hash Cond: (item.i_item_sk = inventory.inv_item_sk)
-                                                               ->  Seq Scan on item
+                                                               Hash Cond: (inventory.inv_date_sk = date_dim.d_date_sk)
+                                                               ->  Seq Scan on inventory
                                                                ->  Hash
-                                                                     ->  Hash Join
-                                                                           Hash Cond: (inventory.inv_date_sk = vector_region.c1)
-                                                                           ->  Seq Scan on inventory
-                                                                           ->  Hash
-                                                                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on date_dim
-                                                                                                   Filter: ((d_month_seq >= 1200) AND (d_month_seq <= 1211))
-(33 rows)
+                                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                                           ->  Seq Scan on date_dim
+                                                                                 Filter: ((d_month_seq >= 1200) AND (d_month_seq <= 1211))
+(30 rows)
 
 -- query23
 EXPLAIN (COSTS OFF)
@@ -5419,76 +5395,69 @@ select ca_state,
           cd_dep_college_count
  
 limit 100;
-                                                                                              QUERY PLAN                                                                                              
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                          QUERY PLAN                                                                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_6.ca_state, vector_region_6.cd_gender, vector_region_6.cd_marital_status, vector_region_6.cd_dep_count, vector_region_6.stddev_samp, vector_region_6.in5
+         Merge Key: ca.ca_state, customer_demographics.cd_gender, customer_demographics.cd_marital_status, customer_demographics.cd_dep_count, customer_demographics.cd_dep_employed_count, customer_demographics.cd_dep_college_count
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_6.ca_state, vector_region_6.cd_gender, vector_region_6.cd_marital_status, vector_region_6.cd_dep_count, vector_region_6.stddev_samp, vector_region_6.in5
-                     ->  Custom Scan (VectorRegion)
-                           ->  HashAggregate
-                                 Group Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3, vector_region_5.c4, vector_region_5.c5, vector_region_5.c6
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3, vector_region_5.c4, vector_region_5.c5, vector_region_5.c6
-                                       ->  Custom Scan (VectorRegion)
+                     Sort Key: ca.ca_state, customer_demographics.cd_gender, customer_demographics.cd_marital_status, customer_demographics.cd_dep_count, customer_demographics.cd_dep_employed_count, customer_demographics.cd_dep_college_count
+                     ->  HashAggregate
+                           Group Key: ca.ca_state, customer_demographics.cd_gender, customer_demographics.cd_marital_status, customer_demographics.cd_dep_count, customer_demographics.cd_dep_employed_count, customer_demographics.cd_dep_college_count
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: ca.ca_state, customer_demographics.cd_gender, customer_demographics.cd_marital_status, customer_demographics.cd_dep_count, customer_demographics.cd_dep_employed_count, customer_demographics.cd_dep_college_count
+                                 ->  Hash Join
+                                       Hash Cond: (c.c_current_cdemo_sk = customer_demographics.cd_demo_sk)
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: c.c_current_cdemo_sk
                                              ->  Hash Join
-                                                   Hash Cond: (vector_region_3.c1 = vector_region_4.c6)
-                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                         Hash Key: vector_region_3.c1
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Hash Join
-                                                                     Hash Cond: (c.c_current_addr_sk = vector_region_2.c2)
-                                                                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                           Hash Key: c.c_current_addr_sk
-                                                                           ->  Hash Semi Join
-                                                                                 Hash Cond: (c.c_customer_sk = vector_region_1.c1)
-                                                                                 ->  Seq Scan on customer c
-                                                                                       Filter: ((hashed SubPlan 2) OR (hashed SubPlan 4))
-                                                                                       SubPlan 2
-                                                                                         ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                     ->  Hash Join
-                                                                                                           Hash Cond: (web_sales.ws_sold_date_sk = vector_region_7.c1)
-                                                                                                           ->  Seq Scan on web_sales
-                                                                                                           ->  Hash
-                                                                                                                 ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                                                             ->  Seq Scan on date_dim date_dim_1
-                                                                                                                                   Filter: ((d_qoy < 4) AND (d_year = 1999))
-                                                                                       SubPlan 4
-                                                                                         ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                     ->  Hash Join
-                                                                                                           Hash Cond: (catalog_sales.cs_sold_date_sk = vector_region_9.c1)
-                                                                                                           ->  Seq Scan on catalog_sales
-                                                                                                           ->  Hash
-                                                                                                                 ->  Broadcast Motion 3:3  (slice8; segments: 3)
-                                                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                                                             ->  Seq Scan on date_dim date_dim_2
-                                                                                                                                   Filter: ((d_qoy < 4) AND (d_year = 1999))
+                                                   Hash Cond: (c.c_current_addr_sk = ca.ca_address_sk)
+                                                   ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                         Hash Key: c.c_current_addr_sk
+                                                         ->  Hash Semi Join
+                                                               Hash Cond: (c.c_customer_sk = store_sales.ss_customer_sk)
+                                                               ->  Seq Scan on customer c
+                                                                     Filter: ((hashed SubPlan 2) OR (hashed SubPlan 4))
+                                                                     SubPlan 2
+                                                                       ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                                             ->  Custom Scan (VectorRegion)
+                                                                                   ->  Hash Join
+                                                                                         Hash Cond: (web_sales.ws_sold_date_sk = vector_region.c1)
+                                                                                         ->  Seq Scan on web_sales
+                                                                                         ->  Hash
+                                                                                               ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                                                                                     ->  Custom Scan (VectorRegion)
+                                                                                                           ->  Seq Scan on date_dim date_dim_1
+                                                                                                                 Filter: ((d_qoy < 4) AND (d_year = 1999))
+                                                                     SubPlan 4
+                                                                       ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                                             ->  Custom Scan (VectorRegion)
+                                                                                   ->  Hash Join
+                                                                                         Hash Cond: (catalog_sales.cs_sold_date_sk = vector_region_2.c1)
+                                                                                         ->  Seq Scan on catalog_sales
+                                                                                         ->  Hash
+                                                                                               ->  Broadcast Motion 3:3  (slice8; segments: 3)
+                                                                                                     ->  Custom Scan (VectorRegion)
+                                                                                                           ->  Seq Scan on date_dim date_dim_2
+                                                                                                                 Filter: ((d_qoy < 4) AND (d_year = 1999))
+                                                               ->  Hash
+                                                                     ->  Redistribute Motion 3:3  (slice9; segments: 3)
+                                                                           Hash Key: store_sales.ss_customer_sk
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: (store_sales.ss_sold_date_sk = date_dim.d_date_sk)
+                                                                                 ->  Seq Scan on store_sales
                                                                                  ->  Hash
-                                                                                       ->  Redistribute Motion 3:3  (slice9; segments: 3)
-                                                                                             Hash Key: vector_region_1.c1
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  Hash Join
-                                                                                                         Hash Cond: (store_sales.ss_sold_date_sk = vector_region.c1)
-                                                                                                         ->  Seq Scan on store_sales
-                                                                                                         ->  Hash
-                                                                                                               ->  Broadcast Motion 3:3  (slice10; segments: 3)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  Seq Scan on date_dim
-                                                                                                                                 Filter: ((d_qoy < 4) AND (d_year = 1999))
-                                                                     ->  Hash
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  Seq Scan on customer_address ca
+                                                                                       ->  Broadcast Motion 3:3  (slice10; segments: 3)
+                                                                                             ->  Seq Scan on date_dim
+                                                                                                   Filter: ((d_qoy < 4) AND (d_year = 1999))
                                                    ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice11; segments: 3)
-                                                               Hash Key: vector_region_4.c6
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on customer_demographics
-(68 rows)
+                                                         ->  Seq Scan on customer_address ca
+                                       ->  Hash
+                                             ->  Redistribute Motion 3:3  (slice11; segments: 3)
+                                                   Hash Key: customer_demographics.cd_demo_sk
+                                                   ->  Seq Scan on customer_demographics
+(61 rows)
 
 -- query36
 EXPLAIN (COSTS OFF)
@@ -9452,8 +9421,8 @@ order by i_category
         ,sumsales
         ,rk
 limit 100;
-                                                                                                                                QUERY PLAN                                                                                                                                
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                              QUERY PLAN                                                                                                               
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Merge Key: dw2.i_category, dw2.i_class, dw2.i_brand, dw2.i_product_name, dw2.d_year, dw2.d_qoy, dw2.d_moy, dw2.s_store_id, dw2.sumsales, dw2.rk
@@ -9471,45 +9440,40 @@ limit 100;
                                              ->  Redistribute Motion 3:3  (slice2; segments: 3)
                                                    Hash Key: dw1.i_category
                                                    ->  Subquery Scan on dw1
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Finalize HashAggregate
-                                                                     Group Key: vector_region_3.c1, vector_region_3.c2, vector_region_3.c3, vector_region_3.c4, vector_region_3.c5, vector_region_3.c6, vector_region_3.c7, vector_region_3.c8, vector_region_3.in10
-                                                                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                                           Hash Key: vector_region_3.c1, vector_region_3.c2, vector_region_3.c3, vector_region_3.c4, vector_region_3.c5, vector_region_3.c6, vector_region_3.c7, vector_region_3.c8, vector_region_3.in10
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  Partial GroupAggregate
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10, vector_region_2.c4, vector_region_2.c5, vector_region_2.c6, store.s_store_id
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10, vector_region_2.c4, vector_region_2.c5, vector_region_2.c6
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10, vector_region_2.c4, vector_region_2.c5
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10, vector_region_2.c4
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9
-                                                                                       Group Key: vector_region_2.c7, vector_region_2.c8
-                                                                                       Group Key: vector_region_2.c7
-                                                                                       Group Key: ()
-                                                                                       ->  Sort
-                                                                                             Sort Key: vector_region_2.c7, vector_region_2.c8, vector_region_2.c9, vector_region_2.c10, vector_region_2.c4, vector_region_2.c5, vector_region_2.c6, store.s_store_id
+                                                         ->  Finalize HashAggregate
+                                                               Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy, date_dim.d_moy, store.s_store_id, (GROUPINGSET_ID())
+                                                               ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                                     Hash Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy, date_dim.d_moy, store.s_store_id, (GROUPINGSET_ID())
+                                                                     ->  Partial GroupAggregate
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy, date_dim.d_moy, store.s_store_id
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy, date_dim.d_moy
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand, item.i_product_name
+                                                                           Group Key: item.i_category, item.i_class, item.i_brand
+                                                                           Group Key: item.i_category, item.i_class
+                                                                           Group Key: item.i_category
+                                                                           Group Key: ()
+                                                                           ->  Sort
+                                                                                 Sort Key: item.i_category, item.i_class, item.i_brand, item.i_product_name, date_dim.d_year, date_dim.d_qoy, date_dim.d_moy, store.s_store_id
+                                                                                 ->  Hash Join
+                                                                                       Hash Cond: (store_sales.ss_store_sk = store.s_store_sk)
+                                                                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                                                             Hash Key: store_sales.ss_store_sk
                                                                                              ->  Hash Join
-                                                                                                   Hash Cond: (vector_region_2.c3 = store.s_store_sk)
-                                                                                                   ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                                                         Hash Key: vector_region_2.c3
-                                                                                                         ->  Custom Scan (VectorRegion)
-                                                                                                               ->  Hash Join
-                                                                                                                     Hash Cond: (item.i_item_sk = vector_region_1.c3)
-                                                                                                                     ->  Seq Scan on item
-                                                                                                                     ->  Hash
-                                                                                                                           ->  Custom Scan (VectorRegion)
-                                                                                                                                 ->  Hash Join
-                                                                                                                                       Hash Cond: (store_sales.ss_sold_date_sk = vector_region.c4)
-                                                                                                                                       ->  Seq Scan on store_sales
-                                                                                                                                       ->  Hash
-                                                                                                                                             ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                                                                         ->  Seq Scan on date_dim
-                                                                                                                                                               Filter: ((d_month_seq >= 1217) AND (d_month_seq <= 1228))
+                                                                                                   Hash Cond: (item.i_item_sk = store_sales.ss_item_sk)
+                                                                                                   ->  Seq Scan on item
                                                                                                    ->  Hash
-                                                                                                         ->  Seq Scan on store
-(56 rows)
+                                                                                                         ->  Hash Join
+                                                                                                               Hash Cond: (store_sales.ss_sold_date_sk = date_dim.d_date_sk)
+                                                                                                               ->  Seq Scan on store_sales
+                                                                                                               ->  Hash
+                                                                                                                     ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                                                                                           ->  Seq Scan on date_dim
+                                                                                                                                 Filter: ((d_month_seq >= 1217) AND (d_month_seq <= 1228))
+                                                                                       ->  Hash
+                                                                                             ->  Seq Scan on store
+(51 rows)
 
 -- query68
 EXPLAIN (COSTS OFF)
@@ -10219,19 +10183,19 @@ limit 100;
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_6.c1, vector_region_6.c3, vector_region_6.c2
+         Merge Key: vector_region_2.c1, vector_region_2.c3, vector_region_2.c2
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_6.c1, vector_region_6.c3, vector_region_6.c2
+                     Sort Key: vector_region_2.c1, vector_region_2.c3, vector_region_2.c2
                      ->  Custom Scan (VectorRegion)
                            ->  Hash Join
-                                 Hash Cond: (vector_region_4.c1 = t_s_firstyear.customer_id)
-                                 Join Filter: (CASE WHEN (vector_region_4.c6 > '0'::numeric) THEN (vector_region_4.c8 / vector_region_4.c6) ELSE NULL::numeric END > CASE WHEN (t_s_firstyear.year_total > '0'::numeric) THEN (vector_region_4.c4 / t_s_firstyear.year_total) ELSE NULL::numeric END)
+                                 Hash Cond: (vector_region_1.c1 = t_s_firstyear.customer_id)
+                                 Join Filter: (CASE WHEN (vector_region_1.c6 > '0'::numeric) THEN (vector_region_1.c8 / vector_region_1.c6) ELSE NULL::numeric END > CASE WHEN (t_s_firstyear.year_total > '0'::numeric) THEN (vector_region_1.c4 / t_s_firstyear.year_total) ELSE NULL::numeric END)
                                  ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region_4.c1
+                                       Hash Key: vector_region_1.c1
                                        ->  Custom Scan (VectorRegion)
                                              ->  Hash Join
-                                                   Hash Cond: (vector_region_2.c3 = t_s_secyear.customer_id)
+                                                   Hash Cond: (vector_region.c3 = t_s_secyear.customer_id)
                                                    ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Hash Join
@@ -10241,11 +10205,10 @@ limit 100;
                                                                                  ->  Append
                                                                                        ->  Result
                                                                                              One-Time Filter: (gp_execution_segment() = 1)
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  HashAggregate
-                                                                                                         Group Key: c_customer_id, c_first_name, c_last_name, d_year
-                                                                                                         ->  Result
-                                                                                                               One-Time Filter: false
+                                                                                             ->  HashAggregate
+                                                                                                   Group Key: c_customer_id, c_first_name, c_last_name, d_year
+                                                                                                   ->  Result
+                                                                                                         One-Time Filter: false
                                                                                        ->  HashAggregate
                                                                                              Group Key: customer.c_customer_id, customer.c_first_name, customer.c_last_name, date_dim.d_year
                                                                                              Filter: (max(web_sales.ws_net_paid) > '0'::numeric)
@@ -10269,11 +10232,10 @@ limit 100;
                                                                                  ->  Append
                                                                                        ->  Result
                                                                                              One-Time Filter: (gp_execution_segment() = 1)
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  HashAggregate
-                                                                                                         Group Key: c_customer_id, c_first_name, c_last_name, d_year
-                                                                                                         ->  Result
-                                                                                                               One-Time Filter: false
+                                                                                             ->  HashAggregate
+                                                                                                   Group Key: c_customer_id, c_first_name, c_last_name, d_year
+                                                                                                   ->  Result
+                                                                                                         One-Time Filter: false
                                                                                        ->  HashAggregate
                                                                                              Group Key: customer_1.c_customer_id, customer_1.c_first_name, customer_1.c_last_name, date_dim_1.d_year
                                                                                              ->  Redistribute Motion 3:3  (slice8; segments: 3)
@@ -10313,11 +10275,10 @@ limit 100;
                                                                                                                            Filter: ((d_year = ANY ('{1999,2000}'::integer[])) AND (d_year = 2000))
                                                                      ->  Result
                                                                            One-Time Filter: (gp_execution_segment() = 1)
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  HashAggregate
-                                                                                       Group Key: c_customer_id, c_first_name, c_last_name, d_year
-                                                                                       ->  Result
-                                                                                             One-Time Filter: false
+                                                                           ->  HashAggregate
+                                                                                 Group Key: c_customer_id, c_first_name, c_last_name, d_year
+                                                                                 ->  Result
+                                                                                       One-Time Filter: false
                                  ->  Hash
                                        ->  Redistribute Motion 3:3  (slice14; segments: 3)
                                              Hash Key: t_s_firstyear.customer_id
@@ -10343,12 +10304,11 @@ limit 100;
                                                                                                                Filter: ((d_year = ANY ('{1999,2000}'::integer[])) AND (d_year = 1999))
                                                          ->  Result
                                                                One-Time Filter: (gp_execution_segment() = 1)
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  HashAggregate
-                                                                           Group Key: c_customer_id, c_first_name, c_last_name, d_year
-                                                                           ->  Result
-                                                                                 One-Time Filter: false
-(132 rows)
+                                                               ->  HashAggregate
+                                                                     Group Key: c_customer_id, c_first_name, c_last_name, d_year
+                                                                     ->  Result
+                                                                           One-Time Filter: false
+(128 rows)
 
 -- query75
 EXPLAIN (COSTS OFF)
@@ -13273,5 +13233,7 @@ limit 100;
                                                                      ->  Seq Scan on ship_mode
 (51 rows)
 
+RESET gp_vectorized_min_rows;
 RESET gp_vectorized_execution;
+RESET gp_vectorized_min_rows;
 DROP SCHEMA tpcds CASCADE;

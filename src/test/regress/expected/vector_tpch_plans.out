@@ -279,70 +279,60 @@ ORDER BY
     s_name,
     p_partkey
 LIMIT 100;
-                                                                                         QUERY PLAN                                                                                          
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                               QUERY PLAN                                                                               
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: vector_region_9.s_acctbal, vector_region_9.n_name, vector_region_9.s_name, vector_region_9.p_partkey
+         Merge Key: supplier.s_acctbal, nation.n_name, supplier.s_name, part.p_partkey
          ->  Limit
                ->  Sort
-                     Sort Key: vector_region_9.s_acctbal DESC, vector_region_9.n_name, vector_region_9.s_name, vector_region_9.p_partkey
-                     ->  Custom Scan (VectorRegion)
+                     Sort Key: supplier.s_acctbal DESC, nation.n_name, supplier.s_name, part.p_partkey
+                     ->  Hash Join
+                           Hash Cond: (supplier.s_nationkey = nation.n_nationkey)
                            ->  Hash Join
-                                 Hash Cond: (supplier.s_nationkey = vector_region_8.c2)
-                                 ->  Hash Join
-                                       Hash Cond: (supplier.s_suppkey = vector_region_6.c3)
-                                       ->  Seq Scan on supplier
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                   Hash Key: vector_region_6.c3
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Hash Join
-                                                               Hash Cond: ((vector_region_3.c1 = vector_region_5.c1) AND ((min(vector_region_3.in2)) = vector_region_5.c5))
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  HashAggregate
-                                                                           Group Key: partsupp_1.ps_partkey
-                                                                           ->  Hash Join
-                                                                                 Hash Cond: (partsupp_1.ps_suppkey = vector_region_2.c1)
-                                                                                 ->  Seq Scan on partsupp partsupp_1
-                                                                                 ->  Hash
-                                                                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  Hash Join
-                                                                                                         Hash Cond: (supplier_1.s_nationkey = vector_region_1.c1)
-                                                                                                         ->  Seq Scan on supplier supplier_1
-                                                                                                         ->  Hash
-                                                                                                               ->  Broadcast Motion 3:3  (slice4; segments: 3)
-                                                                                                                     ->  Custom Scan (VectorRegion)
-                                                                                                                           ->  Hash Join
-                                                                                                                                 Hash Cond: (nation_1.n_regionkey = vector_region.c1)
-                                                                                                                                 ->  Seq Scan on nation nation_1
-                                                                                                                                 ->  Hash
-                                                                                                                                       ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                                                                   ->  Seq Scan on region region_1
-                                                                                                                                                         Filter: (r_name = 'EUROPE'::bpchar)
-                                                               ->  Hash
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Hash Join
-                                                                                 Hash Cond: (partsupp.ps_partkey = vector_region_4.c1)
-                                                                                 ->  Seq Scan on partsupp
-                                                                                 ->  Hash
-                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on part
-                                                                                                   Filter: (((p_type)::text ~~ '%BRASS'::text) AND (p_size = 15))
+                                 Hash Cond: (supplier.s_suppkey = partsupp.ps_suppkey)
+                                 ->  Seq Scan on supplier
                                  ->  Hash
-                                       ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Hash Join
-                                                         Hash Cond: (nation.n_regionkey = vector_region_7.c1)
-                                                         ->  Seq Scan on nation
-                                                         ->  Hash
-                                                               ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on region
-                                                                                 Filter: (r_name = 'EUROPE'::bpchar)
-(62 rows)
+                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                             Hash Key: partsupp.ps_suppkey
+                                             ->  Hash Join
+                                                   Hash Cond: ((partsupp_1.ps_partkey = part.p_partkey) AND ((min(partsupp_1.ps_supplycost)) = partsupp.ps_supplycost))
+                                                   ->  HashAggregate
+                                                         Group Key: partsupp_1.ps_partkey
+                                                         ->  Hash Join
+                                                               Hash Cond: (partsupp_1.ps_suppkey = supplier_1.s_suppkey)
+                                                               ->  Seq Scan on partsupp partsupp_1
+                                                               ->  Hash
+                                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: (supplier_1.s_nationkey = nation_1.n_nationkey)
+                                                                                 ->  Seq Scan on supplier supplier_1
+                                                                                 ->  Hash
+                                                                                       ->  Broadcast Motion 3:3  (slice4; segments: 3)
+                                                                                             ->  Hash Join
+                                                                                                   Hash Cond: (nation_1.n_regionkey = region_1.r_regionkey)
+                                                                                                   ->  Seq Scan on nation nation_1
+                                                                                                   ->  Hash
+                                                                                                         ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                                                                               ->  Seq Scan on region region_1
+                                                                                                                     Filter: (r_name = 'EUROPE'::bpchar)
+                                                   ->  Hash
+                                                         ->  Hash Join
+                                                               Hash Cond: (partsupp.ps_partkey = part.p_partkey)
+                                                               ->  Seq Scan on partsupp
+                                                               ->  Hash
+                                                                     ->  Seq Scan on part
+                                                                           Filter: (((p_type)::text ~~ '%BRASS'::text) AND (p_size = 15))
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                       ->  Hash Join
+                                             Hash Cond: (nation.n_regionkey = region.r_regionkey)
+                                             ->  Seq Scan on nation
+                                             ->  Hash
+                                                   ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                         ->  Seq Scan on region
+                                                               Filter: (r_name = 'EUROPE'::bpchar)
+(52 rows)
 
 -- q03
 EXPLAIN (COSTS OFF)
@@ -373,29 +363,28 @@ LIMIT 10;
 -----------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: (sum((vector_region_2.in4 * ('1'::numeric - vector_region_2.in5)))), vector_region_2.in5
+         Merge Key: (sum((vector_region_1.in4 * ('1'::numeric - vector_region_1.in5)))), vector_region_1.in5
          ->  Limit
                ->  Sort
-                     Sort Key: (sum((vector_region_2.in4 * ('1'::numeric - vector_region_2.in5)))) DESC, vector_region_2.in5
+                     Sort Key: (sum((vector_region_1.in4 * ('1'::numeric - vector_region_1.in5)))) DESC, vector_region_1.in5
                      ->  Custom Scan (VectorRegion)
                            ->  HashAggregate
-                                 Group Key: lineitem.l_orderkey, vector_region_1.c1, vector_region_1.c2
+                                 Group Key: lineitem.l_orderkey, orders.o_orderdate, orders.o_shippriority
                                  ->  Hash Join
-                                       Hash Cond: (lineitem.l_orderkey = vector_region_1.c3)
+                                       Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
                                        ->  Seq Scan on lineitem
                                              Filter: (l_shipdate > '03-15-1995'::date)
                                        ->  Hash
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Hash Join
-                                                         Hash Cond: (orders.o_custkey = vector_region.c1)
-                                                         ->  Seq Scan on orders
-                                                               Filter: (o_orderdate < '03-15-1995'::date)
-                                                         ->  Hash
-                                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on customer
-                                                                                 Filter: (c_mktsegment = 'BUILDING'::bpchar)
-(25 rows)
+                                             ->  Hash Join
+                                                   Hash Cond: (orders.o_custkey = vector_region.c1)
+                                                   ->  Seq Scan on orders
+                                                         Filter: (o_orderdate < '03-15-1995'::date)
+                                                   ->  Hash
+                                                         ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                                               ->  Custom Scan (VectorRegion)
+                                                                     ->  Seq Scan on customer
+                                                                           Filter: (c_mktsegment = 'BUILDING'::bpchar)
+(24 rows)
 
 -- q04
 EXPLAIN (COSTS OFF)
@@ -419,34 +408,33 @@ GROUP BY
     o_orderpriority
 ORDER BY
     o_orderpriority;
-                                                                              QUERY PLAN                                                                              
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_3.c1
+   Merge Key: vector_region_2.c1
    ->  Sort
-         Sort Key: vector_region_3.c1
+         Sort Key: vector_region_2.c1
          ->  Custom Scan (VectorRegion)
                ->  Finalize HashAggregate
-                     Group Key: vector_region_2.c1
+                     Group Key: vector_region_1.c1
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_2.c1
+                           Hash Key: vector_region_1.c1
                            ->  Custom Scan (VectorRegion)
                                  ->  Partial HashAggregate
-                                       Group Key: vector_region_1.c1
+                                       Group Key: vector_region.c1
                                        ->  Custom Scan (VectorRegion)
                                              ->  HashAggregate
-                                                   Group Key: vector_region.c2
+                                                   Group Key: (RowIdExpr)
                                                    ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                         Hash Key: vector_region.c2
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Hash Join
-                                                                     Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
-                                                                     ->  Seq Scan on lineitem
-                                                                           Filter: (l_commitdate < l_receiptdate)
-                                                                     ->  Hash
-                                                                           ->  Seq Scan on orders
-                                                                                 Filter: ((o_orderdate >= '07-01-1993'::date) AND (o_orderdate < '10-01-1993'::date))
-(26 rows)
+                                                         Hash Key: (RowIdExpr)
+                                                         ->  Hash Join
+                                                               Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
+                                                               ->  Seq Scan on lineitem
+                                                                     Filter: (l_commitdate < l_receiptdate)
+                                                               ->  Hash
+                                                                     ->  Seq Scan on orders
+                                                                           Filter: ((o_orderdate >= '07-01-1993'::date) AND (o_orderdate < '10-01-1993'::date))
+(25 rows)
 
 -- q05
 EXPLAIN (COSTS OFF)
@@ -474,57 +462,50 @@ GROUP BY
     n_name
 ORDER BY
     revenue DESC;
-                                                                                    QUERY PLAN                                                                                    
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (sum((vector_region_7.in2 * ('1'::numeric - vector_region_7.in3))))
+   Merge Key: (sum((vector_region.in2 * ('1'::numeric - vector_region.in3))))
    ->  Sort
-         Sort Key: (sum((vector_region_7.in2 * ('1'::numeric - vector_region_7.in3)))) DESC
+         Sort Key: (sum((vector_region.in2 * ('1'::numeric - vector_region.in3)))) DESC
          ->  Custom Scan (VectorRegion)
                ->  GroupAggregate
-                     Group Key: vector_region_6.c1
+                     Group Key: nation.n_name
                      ->  Sort
-                           Sort Key: vector_region_6.c1
+                           Sort Key: nation.n_name
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region_6.c1
-                                 ->  Custom Scan (VectorRegion)
+                                 Hash Key: nation.n_name
+                                 ->  Hash Join
+                                       Hash Cond: ((lineitem.l_suppkey = supplier.s_suppkey) AND (customer.c_nationkey = supplier.s_nationkey))
                                        ->  Hash Join
-                                             Hash Cond: ((lineitem.l_suppkey = vector_region_5.c1) AND (vector_region_4.c1 = vector_region_5.c2))
-                                             ->  Hash Join
-                                                   Hash Cond: (lineitem.l_orderkey = vector_region_4.c2)
-                                                   ->  Seq Scan on lineitem
-                                                   ->  Hash
-                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                               Hash Key: vector_region_4.c2
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Hash Join
-                                                                           Hash Cond: (vector_region.c1 = vector_region_3.c1)
-                                                                           ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                                 Hash Key: vector_region.c1
-                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                       ->  Seq Scan on orders
-                                                                                             Filter: ((o_orderdate >= '01-01-1994'::date) AND (o_orderdate < '01-01-1995'::date))
-                                                                           ->  Hash
-                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                       ->  Hash Join
-                                                                                             Hash Cond: (customer.c_nationkey = vector_region_2.c2)
-                                                                                             ->  Seq Scan on customer
-                                                                                             ->  Hash
-                                                                                                   ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                                                         ->  Custom Scan (VectorRegion)
-                                                                                                               ->  Hash Join
-                                                                                                                     Hash Cond: (nation.n_regionkey = vector_region_1.c1)
-                                                                                                                     ->  Seq Scan on nation
-                                                                                                                     ->  Hash
-                                                                                                                           ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                                                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                                                                       ->  Seq Scan on region
-                                                                                                                                             Filter: (r_name = 'ASIA'::bpchar)
+                                             Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
+                                             ->  Seq Scan on lineitem
                                              ->  Hash
-                                                   ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on supplier
-(49 rows)
+                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                         Hash Key: orders.o_orderkey
+                                                         ->  Hash Join
+                                                               Hash Cond: (orders.o_custkey = customer.c_custkey)
+                                                               ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                                     Hash Key: orders.o_custkey
+                                                                     ->  Seq Scan on orders
+                                                                           Filter: ((o_orderdate >= '01-01-1994'::date) AND (o_orderdate < '01-01-1995'::date))
+                                                               ->  Hash
+                                                                     ->  Hash Join
+                                                                           Hash Cond: (customer.c_nationkey = nation.n_nationkey)
+                                                                           ->  Seq Scan on customer
+                                                                           ->  Hash
+                                                                                 ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                                                       ->  Hash Join
+                                                                                             Hash Cond: (nation.n_regionkey = region.r_regionkey)
+                                                                                             ->  Seq Scan on nation
+                                                                                             ->  Hash
+                                                                                                   ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                                                                                         ->  Seq Scan on region
+                                                                                                               Filter: (r_name = 'ASIA'::bpchar)
+                                       ->  Hash
+                                             ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                   ->  Seq Scan on supplier
+(42 rows)
 
 -- q06
 EXPLAIN (COSTS OFF)
@@ -588,53 +569,47 @@ ORDER BY
     supp_nation,
     cust_nation,
     l_year;
-                                                                                                              QUERY PLAN                                                                                                               
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                         QUERY PLAN                                                                                          
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_6.supp_nation, vector_region_6.cust_nation, vector_region_6.l_year
+   Merge Key: vector_region.supp_nation, vector_region.cust_nation, vector_region.l_year
    ->  Custom Scan (VectorRegion)
          ->  GroupAggregate
-               Group Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3
+               Group Key: n1.n_name, n2.n_name, (date_part('year'::text, (lineitem.l_shipdate)::timestamp without time zone))
                ->  Sort
-                     Sort Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3
+                     Sort Key: n1.n_name, n2.n_name, (date_part('year'::text, (lineitem.l_shipdate)::timestamp without time zone))
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_5.c1, vector_region_5.c2, vector_region_5.c3
-                           ->  Custom Scan (VectorRegion)
+                           Hash Key: n1.n_name, n2.n_name, (date_part('year'::text, (lineitem.l_shipdate)::timestamp without time zone))
+                           ->  Hash Join
+                                 Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
+                                 Join Filter: (((n1.n_name = 'FRANCE'::bpchar) AND (n2.n_name = 'GERMANY'::bpchar)) OR ((n1.n_name = 'GERMANY'::bpchar) AND (n2.n_name = 'FRANCE'::bpchar)))
                                  ->  Hash Join
-                                       Hash Cond: (lineitem.l_orderkey = vector_region_4.c1)
-                                       Join Filter: (((vector_region_1.c2 = 'FRANCE'::bpchar) AND (vector_region_4.c2 = 'GERMANY'::bpchar)) OR ((vector_region_1.c2 = 'GERMANY'::bpchar) AND (vector_region_4.c2 = 'FRANCE'::bpchar)))
-                                       ->  Hash Join
-                                             Hash Cond: (lineitem.l_suppkey = vector_region_1.c1)
-                                             ->  Seq Scan on lineitem
-                                                   Filter: ((l_shipdate >= '01-01-1995'::date) AND (l_shipdate <= '12-31-1996'::date))
-                                             ->  Hash
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Hash Join
-                                                                     Hash Cond: (supplier.s_nationkey = vector_region.c2)
-                                                                     ->  Seq Scan on supplier
-                                                                     ->  Hash
-                                                                           ->  Broadcast Motion 3:3  (slice4; segments: 3)
-                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                       ->  Seq Scan on nation n1
-                                                                                             Filter: ((n_name = 'FRANCE'::bpchar) OR (n_name = 'GERMANY'::bpchar))
+                                       Hash Cond: (lineitem.l_suppkey = supplier.s_suppkey)
+                                       ->  Seq Scan on lineitem
+                                             Filter: ((l_shipdate >= '01-01-1995'::date) AND (l_shipdate <= '12-31-1996'::date))
                                        ->  Hash
-                                             ->  Custom Scan (VectorRegion)
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                    ->  Hash Join
-                                                         Hash Cond: (orders.o_custkey = vector_region_3.c1)
-                                                         ->  Seq Scan on orders
+                                                         Hash Cond: (supplier.s_nationkey = n1.n_nationkey)
+                                                         ->  Seq Scan on supplier
                                                          ->  Hash
-                                                               ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Hash Join
-                                                                                 Hash Cond: (customer.c_nationkey = vector_region_2.c2)
-                                                                                 ->  Seq Scan on customer
-                                                                                 ->  Hash
-                                                                                       ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                                                                             ->  Custom Scan (VectorRegion)
-                                                                                                   ->  Seq Scan on nation n2
-                                                                                                         Filter: ((n_name = 'GERMANY'::bpchar) OR (n_name = 'FRANCE'::bpchar))
-(45 rows)
+                                                               ->  Broadcast Motion 3:3  (slice4; segments: 3)
+                                                                     ->  Seq Scan on nation n1
+                                                                           Filter: ((n_name = 'FRANCE'::bpchar) OR (n_name = 'GERMANY'::bpchar))
+                                 ->  Hash
+                                       ->  Hash Join
+                                             Hash Cond: (orders.o_custkey = customer.c_custkey)
+                                             ->  Seq Scan on orders
+                                             ->  Hash
+                                                   ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                         ->  Hash Join
+                                                               Hash Cond: (customer.c_nationkey = n2.n_nationkey)
+                                                               ->  Seq Scan on customer
+                                                               ->  Hash
+                                                                     ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                                                           ->  Seq Scan on nation n2
+                                                                                 Filter: ((n_name = 'GERMANY'::bpchar) OR (n_name = 'FRANCE'::bpchar))
+(39 rows)
 
 -- q08
 EXPLAIN (COSTS OFF)
@@ -676,69 +651,58 @@ GROUP BY
     o_year
 ORDER BY
     o_year;
-                                                                                           QUERY PLAN                                                                                            
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                           QUERY PLAN                                                                            
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_11.o_year
+   Merge Key: vector_region.o_year
    ->  Custom Scan (VectorRegion)
          ->  GroupAggregate
-               Group Key: vector_region_10.c1
+               Group Key: (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone))
                ->  Sort
-                     Sort Key: vector_region_10.c1
+                     Sort Key: (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone))
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_10.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (vector_region_8.c3 = vector_region_9.c2)
-                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                             ->  Custom Scan (VectorRegion)
+                           Hash Key: (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone))
+                           ->  Hash Join
+                                 Hash Cond: (supplier.s_nationkey = n2.n_nationkey)
+                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                       ->  Hash Join
+                                             Hash Cond: (lineitem.l_suppkey = supplier.s_suppkey)
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                   Hash Key: lineitem.l_suppkey
                                                    ->  Hash Join
-                                                         Hash Cond: (vector_region_6.c3 = vector_region_7.c1)
-                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                               Hash Key: vector_region_6.c3
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Hash Join
-                                                                           Hash Cond: (vector_region_2.c5 = vector_region_5.c1)
-                                                                           ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                                                 Hash Key: vector_region_2.c5
-                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                       ->  Hash Join
-                                                                                             Hash Cond: (orders.o_orderkey = vector_region_1.c4)
-                                                                                             ->  Seq Scan on orders
-                                                                                                   Filter: ((o_orderdate >= '01-01-1995'::date) AND (o_orderdate <= '12-31-1996'::date))
-                                                                                             ->  Hash
-                                                                                                   ->  Custom Scan (VectorRegion)
-                                                                                                         ->  Hash Join
-                                                                                                               Hash Cond: (lineitem.l_partkey = vector_region.c1)
-                                                                                                               ->  Seq Scan on lineitem
-                                                                                                               ->  Hash
-                                                                                                                     ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                                                                                                           ->  Custom Scan (VectorRegion)
-                                                                                                                                 ->  Seq Scan on part
-                                                                                                                                       Filter: ((p_type)::text = 'ECONOMY ANODIZED STEEL'::text)
-                                                                           ->  Hash
-                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                       ->  Hash Join
-                                                                                             Hash Cond: (customer.c_nationkey = vector_region_4.c1)
-                                                                                             ->  Seq Scan on customer
-                                                                                             ->  Hash
-                                                                                                   ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                                                         ->  Custom Scan (VectorRegion)
-                                                                                                               ->  Hash Join
-                                                                                                                     Hash Cond: (n1.n_regionkey = vector_region_3.c1)
-                                                                                                                     ->  Seq Scan on nation n1
-                                                                                                                     ->  Hash
-                                                                                                                           ->  Broadcast Motion 3:3  (slice8; segments: 3)
-                                                                                                                                 ->  Custom Scan (VectorRegion)
-                                                                                                                                       ->  Seq Scan on region
-                                                                                                                                             Filter: (r_name = 'AMERICA'::bpchar)
+                                                         Hash Cond: (orders.o_custkey = customer.c_custkey)
+                                                         ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                               Hash Key: orders.o_custkey
+                                                               ->  Hash Join
+                                                                     Hash Cond: (orders.o_orderkey = lineitem.l_orderkey)
+                                                                     ->  Seq Scan on orders
+                                                                           Filter: ((o_orderdate >= '01-01-1995'::date) AND (o_orderdate <= '12-31-1996'::date))
+                                                                     ->  Hash
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: (lineitem.l_partkey = part.p_partkey)
+                                                                                 ->  Seq Scan on lineitem
+                                                                                 ->  Hash
+                                                                                       ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                                                                             ->  Seq Scan on part
+                                                                                                   Filter: ((p_type)::text = 'ECONOMY ANODIZED STEEL'::text)
                                                          ->  Hash
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on supplier
-                                       ->  Hash
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on nation n2
-(61 rows)
+                                                               ->  Hash Join
+                                                                     Hash Cond: (customer.c_nationkey = n1.n_nationkey)
+                                                                     ->  Seq Scan on customer
+                                                                     ->  Hash
+                                                                           ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                                                 ->  Hash Join
+                                                                                       Hash Cond: (n1.n_regionkey = region.r_regionkey)
+                                                                                       ->  Seq Scan on nation n1
+                                                                                       ->  Hash
+                                                                                             ->  Broadcast Motion 3:3  (slice8; segments: 3)
+                                                                                                   ->  Seq Scan on region
+                                                                                                         Filter: (r_name = 'AMERICA'::bpchar)
+                                             ->  Hash
+                                                   ->  Seq Scan on supplier
+                                 ->  Hash
+                                       ->  Seq Scan on nation n2
+(50 rows)
 
 -- q09
 EXPLAIN (COSTS OFF)
@@ -772,56 +736,48 @@ GROUP BY
 ORDER BY
     nation,
     o_year DESC;
-                                                                                                QUERY PLAN                                                                                                
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                    QUERY PLAN                                                                                    
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_8.nation, vector_region_8.o_year
+   Merge Key: vector_region.nation, vector_region.o_year
    ->  Custom Scan (VectorRegion)
          ->  GroupAggregate
-               Group Key: vector_region_7.c1, vector_region_7.c2
+               Group Key: nation.n_name, (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone))
                ->  Sort
-                     Sort Key: vector_region_7.c1, vector_region_7.c2 DESC
+                     Sort Key: nation.n_name, (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone)) DESC
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_7.c1, vector_region_7.c2
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (orders.o_orderkey = vector_region_6.c4)
-                                       ->  Seq Scan on orders
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region_6.c4
-                                                   ->  Custom Scan (VectorRegion)
+                           Hash Key: nation.n_name, (date_part('year'::text, (orders.o_orderdate)::timestamp without time zone))
+                           ->  Hash Join
+                                 Hash Cond: (orders.o_orderkey = lineitem.l_orderkey)
+                                 ->  Seq Scan on orders
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: lineitem.l_orderkey
+                                             ->  Hash Join
+                                                   Hash Cond: (supplier.s_nationkey = nation.n_nationkey)
+                                                   ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                                          ->  Hash Join
-                                                               Hash Cond: (vector_region_4.c5 = vector_region_5.c2)
-                                                               ->  Broadcast Motion 3:3  (slice4; segments: 3)
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Hash Join
-                                                                                 Hash Cond: (vector_region_2.c4 = vector_region_3.c1)
-                                                                                 ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                                                       Hash Key: vector_region_2.c4
-                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                             ->  Hash Join
-                                                                                                   Hash Cond: ((partsupp.ps_suppkey = vector_region_1.c5) AND (partsupp.ps_partkey = vector_region_1.c6))
-                                                                                                   ->  Seq Scan on partsupp
-                                                                                                   ->  Hash
-                                                                                                         ->  Redistribute Motion 3:3  (slice6; segments: 3)
-                                                                                                               Hash Key: vector_region_1.c6
-                                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                                     ->  Hash Join
-                                                                                                                           Hash Cond: (lineitem.l_partkey = vector_region.c1)
-                                                                                                                           ->  Seq Scan on lineitem
-                                                                                                                           ->  Hash
-                                                                                                                                 ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                                                                             ->  Seq Scan on part
-                                                                                                                                                   Filter: ((p_name)::text ~~ '%green%'::text)
-                                                                                 ->  Hash
-                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                             ->  Seq Scan on supplier
+                                                               Hash Cond: (lineitem.l_suppkey = supplier.s_suppkey)
+                                                               ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                                                     Hash Key: lineitem.l_suppkey
+                                                                     ->  Hash Join
+                                                                           Hash Cond: ((partsupp.ps_suppkey = lineitem.l_suppkey) AND (partsupp.ps_partkey = lineitem.l_partkey))
+                                                                           ->  Seq Scan on partsupp
+                                                                           ->  Hash
+                                                                                 ->  Redistribute Motion 3:3  (slice6; segments: 3)
+                                                                                       Hash Key: lineitem.l_partkey
+                                                                                       ->  Hash Join
+                                                                                             Hash Cond: (lineitem.l_partkey = part.p_partkey)
+                                                                                             ->  Seq Scan on lineitem
+                                                                                             ->  Hash
+                                                                                                   ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                                                                         ->  Seq Scan on part
+                                                                                                               Filter: ((p_name)::text ~~ '%green%'::text)
                                                                ->  Hash
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Seq Scan on nation
-(48 rows)
+                                                                     ->  Seq Scan on supplier
+                                                   ->  Hash
+                                                         ->  Seq Scan on nation
+(40 rows)
 
 -- q10
 EXPLAIN (COSTS OFF)
@@ -857,41 +813,39 @@ GROUP BY
 ORDER BY
     revenue DESC
 LIMIT 20;
-                                                                                      QUERY PLAN                                                                                       
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                     QUERY PLAN                                                                                      
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: (sum((vector_region_3.in8 * ('1'::numeric - vector_region_3.in9))))
+         Merge Key: (sum((vector_region_1.in8 * ('1'::numeric - vector_region_1.in9))))
          ->  Limit
                ->  Sort
-                     Sort Key: (sum((vector_region_3.in8 * ('1'::numeric - vector_region_3.in9)))) DESC
+                     Sort Key: (sum((vector_region_1.in8 * ('1'::numeric - vector_region_1.in9)))) DESC
                      ->  Custom Scan (VectorRegion)
                            ->  GroupAggregate
-                                 Group Key: customer.c_custkey, customer.c_name, customer.c_acctbal, customer.c_phone, vector_region_2.c1, customer.c_address, customer.c_comment
+                                 Group Key: customer.c_custkey, customer.c_name, customer.c_acctbal, customer.c_phone, vector_region.c1, customer.c_address, customer.c_comment
                                  ->  Sort
-                                       Sort Key: customer.c_custkey, customer.c_name, customer.c_acctbal, customer.c_phone, vector_region_2.c1, customer.c_address, customer.c_comment
+                                       Sort Key: customer.c_custkey, customer.c_name, customer.c_acctbal, customer.c_phone, vector_region.c1, customer.c_address, customer.c_comment
                                        ->  Hash Join
-                                             Hash Cond: (customer.c_nationkey = vector_region_2.c2)
+                                             Hash Cond: (customer.c_nationkey = vector_region.c2)
                                              ->  Hash Join
-                                                   Hash Cond: (vector_region_1.c1 = customer.c_custkey)
+                                                   Hash Cond: (orders.o_custkey = customer.c_custkey)
                                                    ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                         Hash Key: vector_region_1.c1
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Hash Join
-                                                                     Hash Cond: (lineitem.l_orderkey = vector_region.c2)
-                                                                     ->  Seq Scan on lineitem
-                                                                           Filter: (l_returnflag = 'R'::bpchar)
-                                                                     ->  Hash
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  Seq Scan on orders
-                                                                                       Filter: ((o_orderdate >= '10-01-1993'::date) AND (o_orderdate < '01-01-1994'::date))
+                                                         Hash Key: orders.o_custkey
+                                                         ->  Hash Join
+                                                               Hash Cond: (lineitem.l_orderkey = orders.o_orderkey)
+                                                               ->  Seq Scan on lineitem
+                                                                     Filter: (l_returnflag = 'R'::bpchar)
+                                                               ->  Hash
+                                                                     ->  Seq Scan on orders
+                                                                           Filter: ((o_orderdate >= '10-01-1993'::date) AND (o_orderdate < '01-01-1994'::date))
                                                    ->  Hash
                                                          ->  Seq Scan on customer
                                              ->  Hash
                                                    ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                          ->  Custom Scan (VectorRegion)
                                                                ->  Seq Scan on nation
-(33 rows)
+(31 rows)
 
 -- q11
 EXPLAIN (COSTS OFF)
@@ -922,50 +876,46 @@ HAVING
             AND n_name = 'GERMANY')
 ORDER BY
     value DESC;
-                                                       QUERY PLAN                                                       
-------------------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                   
+----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (sum((vector_region_2.in2 * (vector_region_2.in3)::numeric)))
+   Merge Key: (sum((vector_region.in2 * (vector_region.in3)::numeric)))
    InitPlan 1 (returns $0)  (slice4)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice5; segments: 3)
                  ->  Custom Scan (VectorRegion)
                        ->  Partial Aggregate
                              ->  Hash Join
-                                   Hash Cond: (partsupp_1.ps_suppkey = vector_region_4.c1)
+                                   Hash Cond: (partsupp_1.ps_suppkey = supplier_1.s_suppkey)
                                    ->  Seq Scan on partsupp partsupp_1
                                    ->  Hash
                                          ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                               ->  Custom Scan (VectorRegion)
-                                                     ->  Hash Join
-                                                           Hash Cond: (supplier_1.s_nationkey = vector_region_3.c1)
-                                                           ->  Seq Scan on supplier supplier_1
-                                                           ->  Hash
-                                                                 ->  Broadcast Motion 3:3  (slice7; segments: 3)
-                                                                       ->  Custom Scan (VectorRegion)
-                                                                             ->  Seq Scan on nation nation_1
-                                                                                   Filter: (n_name = 'GERMANY'::bpchar)
+                                               ->  Hash Join
+                                                     Hash Cond: (supplier_1.s_nationkey = nation_1.n_nationkey)
+                                                     ->  Seq Scan on supplier supplier_1
+                                                     ->  Hash
+                                                           ->  Broadcast Motion 3:3  (slice7; segments: 3)
+                                                                 ->  Seq Scan on nation nation_1
+                                                                       Filter: (n_name = 'GERMANY'::bpchar)
    ->  Sort
-         Sort Key: (sum((vector_region_2.in2 * (vector_region_2.in3)::numeric))) DESC
+         Sort Key: (sum((vector_region.in2 * (vector_region.in3)::numeric))) DESC
          ->  Custom Scan (VectorRegion)
                ->  HashAggregate
                      Group Key: partsupp.ps_partkey
                      Filter: (sum((partsupp.ps_supplycost * (partsupp.ps_availqty)::numeric)) > $0)
                      ->  Hash Join
-                           Hash Cond: (partsupp.ps_suppkey = vector_region_1.c1)
+                           Hash Cond: (partsupp.ps_suppkey = supplier.s_suppkey)
                            ->  Seq Scan on partsupp
                            ->  Hash
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Hash Join
-                                                   Hash Cond: (supplier.s_nationkey = vector_region.c1)
-                                                   ->  Seq Scan on supplier
-                                                   ->  Hash
-                                                         ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on nation
-                                                                           Filter: (n_name = 'GERMANY'::bpchar)
-(42 rows)
+                                       ->  Hash Join
+                                             Hash Cond: (supplier.s_nationkey = nation.n_nationkey)
+                                             ->  Seq Scan on supplier
+                                             ->  Hash
+                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                         ->  Seq Scan on nation
+                                                               Filter: (n_name = 'GERMANY'::bpchar)
+(38 rows)
 
 -- q12
 EXPLAIN (COSTS OFF)
@@ -1135,40 +1085,37 @@ WHERE
         FROM revenue)
 ORDER BY
     s_suppkey;
-                                                                    QUERY PLAN                                                                    
---------------------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.c1
+   Merge Key: supplier.s_suppkey
    InitPlan 1 (returns $0)  (slice3)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  ->  Partial Aggregate
                        ->  Custom Scan (VectorRegion)
                              ->  HashAggregate
-                                   Group Key: vector_region_3.c1
+                                   Group Key: vector_region.c1
                                    ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                         Hash Key: vector_region_3.c1
+                                         Hash Key: vector_region.c1
                                          ->  Custom Scan (VectorRegion)
                                                ->  Seq Scan on lineitem lineitem_1
                                                      Filter: ((l_shipdate >= '01-01-1996'::date) AND (l_shipdate < '04-01-1996'::date))
    ->  Sort
-         Sort Key: vector_region_2.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Hash Join
-                     Hash Cond: (supplier.s_suppkey = revenue.supplier_no)
-                     ->  Seq Scan on supplier
-                     ->  Hash
-                           ->  Subquery Scan on revenue
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  HashAggregate
-                                             Group Key: vector_region.c1
-                                             Filter: (sum((vector_region.c2 * ('1'::numeric - vector_region.c3))) = $0)
-                                             ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                                   Hash Key: vector_region.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on lineitem
-                                                               Filter: ((l_shipdate >= '01-01-1996'::date) AND (l_shipdate < '04-01-1996'::date))
-(32 rows)
+         Sort Key: supplier.s_suppkey
+         ->  Hash Join
+               Hash Cond: (supplier.s_suppkey = revenue.supplier_no)
+               ->  Seq Scan on supplier
+               ->  Hash
+                     ->  Subquery Scan on revenue
+                           ->  HashAggregate
+                                 Group Key: lineitem.l_suppkey
+                                 Filter: (sum((lineitem.l_extendedprice * ('1'::numeric - lineitem.l_discount))) = $0)
+                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                       Hash Key: lineitem.l_suppkey
+                                       ->  Seq Scan on lineitem
+                                             Filter: ((l_shipdate >= '01-01-1996'::date) AND (l_shipdate < '04-01-1996'::date))
+(29 rows)
 
 -- q16
 EXPLAIN (COSTS OFF)
@@ -1201,35 +1148,32 @@ ORDER BY
     p_brand,
     p_type,
     p_size;
-                                                                                                     QUERY PLAN                                                                                                      
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                               QUERY PLAN                                                                                                
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: (count(DISTINCT vector_region_3.in4)), vector_region_3.p_brand, vector_region_3.p_type, vector_region_3.p_size
+   Merge Key: (count(DISTINCT vector_region.in4)), vector_region.p_brand, vector_region.p_type, vector_region.p_size
    ->  Sort
-         Sort Key: (count(DISTINCT vector_region_3.in4)) DESC, vector_region_3.p_brand, vector_region_3.p_type, vector_region_3.p_size
+         Sort Key: (count(DISTINCT vector_region.in4)) DESC, vector_region.p_brand, vector_region.p_type, vector_region.p_size
          ->  Custom Scan (VectorRegion)
                ->  GroupAggregate
-                     Group Key: vector_region_2.c1, vector_region_2.c2, vector_region_2.c3
+                     Group Key: part.p_brand, part.p_type, part.p_size
                      ->  Sort
-                           Sort Key: vector_region_2.c1, vector_region_2.c2, vector_region_2.c3
+                           Sort Key: part.p_brand, part.p_type, part.p_size
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region_2.c1, vector_region_2.c2, vector_region_2.c3
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Hash Join
-                                             Hash Cond: (partsupp.ps_partkey = vector_region_1.c4)
-                                             ->  Hash Left Anti Semi (Not-In) Join
-                                                   Hash Cond: (partsupp.ps_suppkey = vector_region.c1)
-                                                   ->  Seq Scan on partsupp
-                                                   ->  Hash
-                                                         ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on supplier
-                                                                           Filter: ((s_comment)::text ~~ '%Customer%Complaints%'::text)
+                                 Hash Key: part.p_brand, part.p_type, part.p_size
+                                 ->  Hash Join
+                                       Hash Cond: (partsupp.ps_partkey = part.p_partkey)
+                                       ->  Hash Left Anti Semi (Not-In) Join
+                                             Hash Cond: (partsupp.ps_suppkey = supplier.s_suppkey)
+                                             ->  Seq Scan on partsupp
                                              ->  Hash
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on part
-                                                               Filter: ((p_brand <> 'Brand#45'::bpchar) AND ((p_type)::text !~~ 'MEDIUM POLISHED%'::text) AND (p_size = ANY ('{49,14,23,45,19,3,36,9}'::integer[])))
-(27 rows)
+                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                         ->  Seq Scan on supplier
+                                                               Filter: ((s_comment)::text ~~ '%Customer%Complaints%'::text)
+                                       ->  Hash
+                                             ->  Seq Scan on part
+                                                   Filter: ((p_brand <> 'Brand#45'::bpchar) AND ((p_type)::text !~~ 'MEDIUM POLISHED%'::text) AND (p_size = ANY ('{49,14,23,45,19,3,36,9}'::integer[])))
+(24 rows)
 
 -- q17
 EXPLAIN (COSTS OFF)
@@ -1249,35 +1193,33 @@ WHERE
             lineitem
         WHERE
             l_partkey = p_partkey);
-                                                                     QUERY PLAN                                                                     
-----------------------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Custom Scan (VectorRegion)
                ->  Partial Aggregate
                      ->  Hash Join
-                           Hash Cond: (lineitem.l_partkey = vector_region_3.c1)
-                           Join Filter: (lineitem.l_quantity < vector_region_3.c2)
+                           Hash Cond: (lineitem.l_partkey = part.p_partkey)
+                           Join Filter: (lineitem.l_quantity < vector_region_1.c2)
                            ->  Seq Scan on lineitem
                            ->  Hash
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Hash Join
-                                                   Hash Cond: (vector_region_1.c1 = vector_region_2.c1)
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Finalize HashAggregate
-                                                               Group Key: vector_region.c1
-                                                               ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                                     Hash Key: vector_region.c1
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  Partial HashAggregate
-                                                                                 Group Key: lineitem_1.l_partkey
-                                                                                 ->  Seq Scan on lineitem lineitem_1
-                                                   ->  Hash
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on part
-                                                                     Filter: ((p_brand = 'Brand#23'::bpchar) AND (p_container = 'MED BOX'::bpchar))
-(27 rows)
+                                       ->  Hash Join
+                                             Hash Cond: (vector_region_1.c1 = part.p_partkey)
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Finalize HashAggregate
+                                                         Group Key: vector_region.c1
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                               Hash Key: vector_region.c1
+                                                               ->  Custom Scan (VectorRegion)
+                                                                     ->  Partial HashAggregate
+                                                                           Group Key: lineitem_1.l_partkey
+                                                                           ->  Seq Scan on lineitem lineitem_1
+                                             ->  Hash
+                                                   ->  Seq Scan on part
+                                                         Filter: ((p_brand = 'Brand#23'::bpchar) AND (p_container = 'MED BOX'::bpchar))
+(25 rows)
 
 -- q18
 EXPLAIN (COSTS OFF)
@@ -1430,50 +1372,43 @@ WHERE
             AND n_name = 'CANADA'
         ORDER BY
             s_name;
-                                                                          QUERY PLAN                                                                          
---------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_6.c1
+   Merge Key: supplier.s_name
    ->  Sort
-         Sort Key: vector_region_6.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Hash Semi Join
-                     Hash Cond: (supplier.s_suppkey = vector_region_5.c2)
-                     ->  Hash Join
-                           Hash Cond: (supplier.s_nationkey = vector_region.c1)
-                           ->  Seq Scan on supplier
-                           ->  Hash
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on nation
-                                                   Filter: (n_name = 'CANADA'::bpchar)
+         Sort Key: supplier.s_name
+         ->  Hash Semi Join
+               Hash Cond: (supplier.s_suppkey = lineitem.l_suppkey)
+               ->  Hash Join
+                     Hash Cond: (supplier.s_nationkey = nation.n_nationkey)
+                     ->  Seq Scan on supplier
                      ->  Hash
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                 Hash Key: vector_region_5.c2
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Hash Join
-                                             Hash Cond: ((vector_region_2.c1 = vector_region_4.c1) AND (vector_region_2.c2 = vector_region_4.c3))
-                                             Join Filter: ((vector_region_4.c2)::numeric > vector_region_2.c3)
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  HashAggregate
-                                                         Group Key: vector_region_1.c1, vector_region_1.c2
-                                                         ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                               Hash Key: vector_region_1.c1, vector_region_1.c2
-                                                               ->  Custom Scan (VectorRegion)
-                                                                     ->  Seq Scan on lineitem
-                                                                           Filter: ((l_shipdate >= '01-01-1994'::date) AND (l_shipdate < '01-01-1995'::date))
-                                             ->  Hash
-                                                   ->  Redistribute Motion 3:3  (slice5; segments: 3)
-                                                         Hash Key: vector_region_4.c1, vector_region_4.c3
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Hash Semi Join
-                                                                     Hash Cond: (partsupp.ps_partkey = vector_region_3.c1)
-                                                                     ->  Seq Scan on partsupp
-                                                                     ->  Hash
-                                                                           ->  Custom Scan (VectorRegion)
-                                                                                 ->  Seq Scan on part
-                                                                                       Filter: ((p_name)::text ~~ 'forest%'::text)
-(42 rows)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                 ->  Seq Scan on nation
+                                       Filter: (n_name = 'CANADA'::bpchar)
+               ->  Hash
+                     ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                           Hash Key: lineitem.l_suppkey
+                           ->  Hash Join
+                                 Hash Cond: ((lineitem.l_partkey = partsupp.ps_partkey) AND (lineitem.l_suppkey = partsupp.ps_suppkey))
+                                 Join Filter: ((partsupp.ps_availqty)::numeric > ((0.5 * sum(lineitem.l_quantity))))
+                                 ->  HashAggregate
+                                       Group Key: lineitem.l_partkey, lineitem.l_suppkey
+                                       ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                             Hash Key: lineitem.l_partkey, lineitem.l_suppkey
+                                             ->  Seq Scan on lineitem
+                                                   Filter: ((l_shipdate >= '01-01-1994'::date) AND (l_shipdate < '01-01-1995'::date))
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice5; segments: 3)
+                                             Hash Key: partsupp.ps_partkey, partsupp.ps_suppkey
+                                             ->  Hash Semi Join
+                                                   Hash Cond: (partsupp.ps_partkey = part.p_partkey)
+                                                   ->  Seq Scan on partsupp
+                                                   ->  Hash
+                                                         ->  Seq Scan on part
+                                                               Filter: ((p_name)::text ~~ 'forest%'::text)
+(35 rows)
 
 -- q21
 EXPLAIN (COSTS OFF)
@@ -1515,64 +1450,57 @@ ORDER BY
     numwait DESC,
     s_name
 LIMIT 100;
-                                                                                                     QUERY PLAN                                                                                                      
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                   QUERY PLAN                                                                                    
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: (count(*)), vector_region_7.s_name
+         Merge Key: (count(*)), vector_region.s_name
          ->  Limit
                ->  Sort
-                     Sort Key: (count(*)) DESC, vector_region_7.s_name
+                     Sort Key: (count(*)) DESC, vector_region.s_name
                      ->  Custom Scan (VectorRegion)
                            ->  GroupAggregate
-                                 Group Key: vector_region_6.c1
+                                 Group Key: supplier.s_name
                                  ->  Sort
-                                       Sort Key: vector_region_6.c1
+                                       Sort Key: supplier.s_name
                                        ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                             Hash Key: vector_region_6.c1
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Hash Join
-                                                         Hash Cond: (orders.o_orderkey = vector_region_5.c2)
-                                                         ->  Seq Scan on orders
-                                                               Filter: (o_orderstatus = 'F'::bpchar)
-                                                         ->  Hash
-                                                               ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                                     Hash Key: vector_region_5.c2
-                                                                     ->  Custom Scan (VectorRegion)
-                                                                           ->  HashAggregate
-                                                                                 Group Key: vector_region_4.c4
-                                                                                 ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                                                       Hash Key: vector_region_4.c4
-                                                                                       ->  Custom Scan (VectorRegion)
+                                             Hash Key: supplier.s_name
+                                             ->  Hash Join
+                                                   Hash Cond: (orders.o_orderkey = l1.l_orderkey)
+                                                   ->  Seq Scan on orders
+                                                         Filter: (o_orderstatus = 'F'::bpchar)
+                                                   ->  Hash
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                                               Hash Key: l1.l_orderkey
+                                                               ->  HashAggregate
+                                                                     Group Key: (RowIdExpr)
+                                                                     ->  Redistribute Motion 3:3  (slice4; segments: 3)
+                                                                           Hash Key: (RowIdExpr)
+                                                                           ->  Hash Join
+                                                                                 Hash Cond: (l2.l_orderkey = l1.l_orderkey)
+                                                                                 Join Filter: (l2.l_suppkey <> l1.l_suppkey)
+                                                                                 ->  Seq Scan on lineitem l2
+                                                                                 ->  Hash
+                                                                                       ->  Hash Anti Join
+                                                                                             Hash Cond: (l1.l_orderkey = l3.l_orderkey)
+                                                                                             Join Filter: (l3.l_suppkey <> l1.l_suppkey)
                                                                                              ->  Hash Join
-                                                                                                   Hash Cond: (l2.l_orderkey = vector_region_3.c3)
-                                                                                                   Join Filter: (l2.l_suppkey <> vector_region_3.c2)
-                                                                                                   ->  Seq Scan on lineitem l2
+                                                                                                   Hash Cond: (l1.l_suppkey = supplier.s_suppkey)
+                                                                                                   ->  Seq Scan on lineitem l1
+                                                                                                         Filter: (l_receiptdate > l_commitdate)
                                                                                                    ->  Hash
-                                                                                                         ->  Custom Scan (VectorRegion)
-                                                                                                               ->  Hash Anti Join
-                                                                                                                     Hash Cond: (l1.l_orderkey = vector_region_2.c1)
-                                                                                                                     Join Filter: (vector_region_2.c2 <> l1.l_suppkey)
-                                                                                                                     ->  Hash Join
-                                                                                                                           Hash Cond: (l1.l_suppkey = vector_region_1.c2)
-                                                                                                                           ->  Seq Scan on lineitem l1
-                                                                                                                                 Filter: (l_receiptdate > l_commitdate)
-                                                                                                                           ->  Hash
-                                                                                                                                 ->  Broadcast Motion 3:3  (slice5; segments: 3)
-                                                                                                                                       ->  Custom Scan (VectorRegion)
-                                                                                                                                             ->  Hash Join
-                                                                                                                                                   Hash Cond: (supplier.s_nationkey = vector_region.c1)
-                                                                                                                                                   ->  Seq Scan on supplier
-                                                                                                                                                   ->  Hash
-                                                                                                                                                         ->  Broadcast Motion 3:3  (slice6; segments: 3)
-                                                                                                                                                               ->  Custom Scan (VectorRegion)
-                                                                                                                                                                     ->  Seq Scan on nation
-                                                                                                                                                                           Filter: (n_name = 'SAUDI ARABIA'::bpchar)
+                                                                                                         ->  Broadcast Motion 3:3  (slice5; segments: 3)
+                                                                                                               ->  Hash Join
+                                                                                                                     Hash Cond: (supplier.s_nationkey = nation.n_nationkey)
+                                                                                                                     ->  Seq Scan on supplier
                                                                                                                      ->  Hash
-                                                                                                                           ->  Custom Scan (VectorRegion)
-                                                                                                                                 ->  Seq Scan on lineitem l3
-                                                                                                                                       Filter: (l_receiptdate > l_commitdate)
-(56 rows)
+                                                                                                                           ->  Broadcast Motion 3:3  (slice6; segments: 3)
+                                                                                                                                 ->  Seq Scan on nation
+                                                                                                                                       Filter: (n_name = 'SAUDI ARABIA'::bpchar)
+                                                                                             ->  Hash
+                                                                                                   ->  Seq Scan on lineitem l3
+                                                                                                         Filter: (l_receiptdate > l_commitdate)
+(49 rows)
 
 -- q22
 EXPLAIN (COSTS OFF)
@@ -1607,10 +1535,10 @@ GROUP BY
     cntrycode
 ORDER BY
     cntrycode;
-                                                                        QUERY PLAN                                                                        
-----------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                     QUERY PLAN                                                                     
+----------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_2.cntrycode
+   Merge Key: vector_region.cntrycode
    InitPlan 1 (returns $0)  (slice4)
      ->  Finalize Aggregate
            ->  Gather Motion 3:1  (slice5; segments: 3)
@@ -1620,22 +1548,20 @@ ORDER BY
                                    Filter: ((c_acctbal > 0.00) AND ("substring"((c_phone)::text, 1, 2) = ANY ('{13,31,23,29,30,18,17}'::text[])))
    ->  Custom Scan (VectorRegion)
          ->  GroupAggregate
-               Group Key: vector_region_1.c1
+               Group Key: ("substring"((customer.c_phone)::text, 1, 2))
                ->  Sort
-                     Sort Key: vector_region_1.c1
+                     Sort Key: ("substring"((customer.c_phone)::text, 1, 2))
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Anti Join
-                                       Hash Cond: (customer.c_custkey = vector_region.c1)
-                                       ->  Seq Scan on customer
-                                             Filter: ((c_acctbal > $0) AND ("substring"((c_phone)::text, 1, 2) = ANY ('{13,31,23,29,30,18,17}'::text[])))
-                                       ->  Hash
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region.c1
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on orders
-(27 rows)
+                           Hash Key: ("substring"((customer.c_phone)::text, 1, 2))
+                           ->  Hash Anti Join
+                                 Hash Cond: (customer.c_custkey = orders.o_custkey)
+                                 ->  Seq Scan on customer
+                                       Filter: ((c_acctbal > $0) AND ("substring"((c_phone)::text, 1, 2) = ANY ('{13,31,23,29,30,18,17}'::text[])))
+                                 ->  Hash
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: orders.o_custkey
+                                             ->  Seq Scan on orders
+(25 rows)
 
 RESET gp_vectorized_execution;
 DROP SCHEMA tpch CASCADE;

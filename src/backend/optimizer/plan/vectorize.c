@@ -70,21 +70,19 @@ typedef struct VectorizeContext
 	 */
 	int			wide_motion_aggs;
 	/*
-	 * Capture-granularity: the plan-node pointers of the capture-shape
-	 * nodes that belong to capture-worthy fragments (whole fragments
-	 * captured, never the per-node mix - the mixed capture maximizes
-	 * region-to-row boundaries and measured 30-40% over the row
-	 * executor on query74's producer fragments, while the whole-
-	 * fragment capture beat row by 10%).
-	 */
-	List	   *capture_nodes;
-	/*
 	 * Set while descending the producer arm of a same-slice share: the
 	 * share's tuplestore feeds its consumers row-wise, so regions in the
 	 * arm pay the batch-to-row conversion at every pull.  TPC-DS q47
 	 * measured a 2x loss from exactly this tax; the arm stays row-wise.
 	 */
 	bool		suppress_capture;
+	/*
+	 * Set while the walk stays under a join the volume bar declined in
+	 * force mode: capturing anything in the subtree - across motions
+	 * alike - would feed the row join or the row motion senders through
+	 * the region boundary per row, costlier than the plain row executor.
+	 */
+	bool		suppress_all;
 } VectorizeContext;
 
 static Node *vectorize_mutator(Node *node, VectorizeContext *ctx);
@@ -803,102 +801,6 @@ region_subtree_has_subplan_and_motion(Plan *plan)
 	return ctx.has_subplan && ctx.motion_count >= 1;
 }
 
-/*
- * Capture-granularity: each Motion's producer fragment is captured
- * whole or stays row whole.  The per-node economics cannot see the
- * capture granularity: the mixed capture (accepted regions next to
- * declined row nodes) maximizes region-to-row boundaries - every
- * boundary converts per row in both directions - and measured 30-40%
- * over the row executor on query74's producer fragments, while the
- * whole-fragment capture beat row by 10% on the same fragments.
- *
- * A fragment is capture-worthy when at least one capture-shape node in
- * it is large enough to be worth vectorizing (input rows at the
- * gp_vectorized_min_rows bar).  Its smaller nodes ride along inside the
- * fragment without any boundary: the fragment's capture-shape nodes
- * hand off batch to batch, and the only boundary is at the fragment's
- * own output edge.  The fragment's capture-shape node pointers are
- * collected: the gates waive their per-node economics for exactly
- * these nodes.  Shares make the plan tree a DAG, so the walk carries a
- * visited set and cuts every repeat.
- */
-typedef struct FragmentScanContext
-{
-	double		max_input_rows;
-	List	   *capture_nodes;
-	List	   *visited;
-} FragmentScanContext;
-
-static void
-fragment_scan_walker(Plan *frag_root, FragmentScanContext *ctx)
-{
-	/*
-	 * Iterative walk of one slice fragment: the capture-shape nodes are
-	 * collected and the largest input volume tracked; Motion nodes are
-	 * not descended (their child subtrees are separate fragments, pushed
-	 * onto the worklist by the caller).  No recursion: the planner's own
-	 * stack is already deep when VectorizePlan runs.
-	 */
-	List	   *stack = lcons(frag_root, NIL);
-
-	while (stack != NIL)
-	{
-		Plan	   *node = lfirst(list_head(stack));
-
-		stack = list_delete_first(stack);
-		if (node == NULL)
-			continue;
-
-		if (IsA(node, Motion))
-		{
-			Plan	   *frag_root = node->lefttree;
-
-			if (frag_root != NULL)
-				stack = lcons(frag_root, stack);
-			continue;
-		}
-
-		if (IsA(node, HashJoin) || IsA(node, Agg))
-		{
-			double		rows = input_rows(node);
-
-			if (rows > ctx->max_input_rows)
-				ctx->max_input_rows = rows;
-			ctx->capture_nodes = lappend(ctx->capture_nodes, node);
-		}
-	}
-}
-
-/*
- * Scan every slice fragment reachable from the plan tree: the tree walk
- * collects the fragment roots (the Motion children) for the worklist.
- */
-static void
-scan_all_fragments(Plan *node, VectorizeContext *ctx, List **worklist)
-{
-	Plan	   *l = node->lefttree;
-	Plan	   *r = node->righttree;
-
-	/*
-	 * A Motion's child subtree is a separate fragment: register its root
-	 * for the fragment scan and stop the descent (the fragment's own
-	 * motions are handled inside that scan).
-	 */
-	if (IsA(node, Motion))
-	{
-		Plan	   *frag_root = node->lefttree;
-
-		if (frag_root != NULL && !list_member_ptr(*worklist, frag_root))
-			*worklist = lcons(frag_root, *worklist);
-		return;
-	}
-
-	if (l != NULL)
-		scan_all_fragments(l, ctx, worklist);
-	if (r != NULL)
-		scan_all_fragments(r, ctx, worklist);
-}
-
 static bool
 auto_allowed(VectorizeContext *ctx, Plan *plan)
 {
@@ -906,10 +808,33 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	double		vector_cost;
 	double		quota;
 
+	elog(DEBUG1, "VBG %s suppress=%d", plan_node_name(plan), ctx->suppress_all);
+	if (ctx->suppress_all)
+		return false;
+
 	if (region_subtree_has_subplan_and_motion(plan))
 	{
 		decision(ctx, plan, "the subtree carries a SubPlan whose motion "
 				 "can gang-deadlock the region");
+		return false;
+	}
+
+	/*
+	 * A join region's vector win scales with its join volume; the small
+	 * joins' regions pay their region-to-row output boundary more than
+	 * the vector hash join saves (query74's 273K-input regions measured
+	 * 1.4x over the row executor while query10's 1.2M-input region won
+	 * 1.85x).  A join region needs fifty times the plain bar.  The bar
+	 * gates both modes: the planner-mode force sweep measured 18 TPC-DS
+	 * losses (query24 2.5x) from sub-bar join regions captured in force.
+	 */
+	if (IsA(plan, HashJoin) &&
+		input_rows(plan) < (double) gp_vectorized_min_rows * 50.0)
+	{
+		decision(ctx, plan, psprintf("the join region input is below the "
+									 "join volume bar (%.0f < %.0f)",
+									 input_rows(plan),
+									 (double) gp_vectorized_min_rows * 50.0));
 		return false;
 	}
 
@@ -957,24 +882,10 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 		return false;
 	}
 	/*
-	 * A join region's vector win scales with its join volume; the small
-	 * joins' regions pay their region-to-row output boundary more than
-	 * the vector hash join saves (query74's 273K-input regions measured
-	 * 1.4x over the row executor while query10's 1.2M-input region won
-	 * 1.85x).  A join region needs fifty times the plain bar.
+	 * The join volume bar lives above the force early return: it gates
+	 * both modes.
 	 */
-	if (IsA(plan, HashJoin) &&
-		input_rows(plan) < (double) gp_vectorized_min_rows * 50.0 &&
-		!list_member_ptr(ctx->capture_nodes, plan))
-	{
-		decision(ctx, plan, psprintf("the join region input is below the "
-									 "join volume bar (%.0f < %.0f)",
-									 input_rows(plan),
-									 (double) gp_vectorized_min_rows * 50.0));
-		return false;
-	}
-	if (input_rows(plan) < (double) gp_vectorized_min_rows &&
-		!list_member_ptr(ctx->capture_nodes, plan))
+	if (input_rows(plan) < (double) gp_vectorized_min_rows)
 	{
 		decision(ctx, plan, psprintf("estimated input rows are below "
 									 "gp_vectorized_min_rows (%.0f < %d)",
@@ -990,8 +901,7 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 
 	pg_cost = plan->total_cost;
 	vector_cost = pg_cost * gp_vectorized_cost_op_factor + conversion_cost(ctx, plan);
-	if (!list_member_ptr(ctx->capture_nodes, plan) &&
-		vector_cost * (1.0 + gp_vectorized_cost_margin) >= pg_cost)
+	if (vector_cost * (1.0 + gp_vectorized_cost_margin) >= pg_cost)
 	{
 		decision(ctx, plan, "the cost gate prefers the standard executor");
 		return false;
@@ -1415,6 +1325,13 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 
 	if (IsA(node, HashJoin))
 	{
+		if (ctx->suppress_all)
+			/*
+			 * The walk re-enters this node from the decline path below:
+			 * copy it and keep descending row-wise, without re-running
+			 * the gates (and without re-capturing).
+			 */
+			return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 		const char *why = slice_runs_on_segments(ctx)
 			? VectorHashJoinPlanDeclineReason((HashJoin *) node)
 			: "the slice does not run on segments";
@@ -1506,6 +1423,33 @@ vectorize_mutator(Node *node, VectorizeContext *ctx)
 			return plan_tree_mutator(node, vectorize_mutator, ctx, false);
 		}
 		hash = innerPlan(node);
+		/*
+		 * Planner-mode force honors the join volume bar before the
+		 * pre-capture walks: a sub-bar join keeps its whole subtree
+		 * row-wise - motions included - since capturing the producer
+		 * fragments would feed the row join through the region boundary
+		 * per row.  The planner's join regions measured 18 TPC-DS force
+		 * losses from sub-bar captures (query24 2.5x).  ORCA-planned
+		 * sub-bar regions measured net-positive (no force losses on the
+		 * same sweep) and keep capturing.
+		 */
+		if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE &&
+			!optimizer &&
+			input_rows((Plan *) node) < (double) gp_vectorized_min_rows * 50.0)
+		{
+			Node	   *result;
+
+			decision(ctx, (Plan *) node, psprintf("the join region input is "
+												  "below the join volume bar "
+												  "(%.0f < %.0f)",
+												  input_rows((Plan *) node),
+												  (double) gp_vectorized_min_rows * 50.0));
+			ctx->suppress_all = true;
+			result = plan_tree_mutator((Node *) node, vectorize_mutator,
+									   ctx, false);
+			ctx->suppress_all = false;
+			return result;
+		}
 		/*
 		 * Capture swallows the whole chain: vectorize the motion producers
 		 * everywhere inside it (build sides and the probe leaf alike)
@@ -1730,29 +1674,7 @@ VectorizePlan(PlannedStmt *stmt)
 	exec_init_plan_tree_base(&ctx.base, stmt);
 	ctx.stmt = stmt;
 	ctx.next_plan_node_id = 1;
-	ctx.capture_nodes = NIL;
 	max_plan_node_id_walker((Node *) stmt->planTree, &ctx);
-
-	/*
-	 * Capture-granularity pre-pass: every Motion's producer fragment is
-	 * registered capture-worthy or not, whole-fragment.  The member
-	 * pointers gate the per-node economics below.
-	 */
-	{
-		FragmentScanContext fctx = {0, NIL};
-		List	   *worklist = NIL;
-
-		scan_all_fragments(stmt->planTree, &ctx, &worklist);
-		while (worklist != NIL)
-		{
-			Plan	   *frag_root = lfirst(list_head(worklist));
-
-			worklist = list_delete_first(worklist);
-			if (list_member_ptr(worklist, frag_root))
-				continue;
-			fragment_scan_walker(frag_root, &fctx);
-		}
-	}
 
 	/*
 	 * The wide-agg-over-motion gate needs the statement-wide count before
