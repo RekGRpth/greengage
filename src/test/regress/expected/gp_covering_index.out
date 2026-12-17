@@ -25,6 +25,8 @@ set optimizer_trace_fallback=on;
 set enable_seqscan=off;
 -- Basic scenario
 CREATE TABLE test_basic_cover_index(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX i_test_basic_index ON test_basic_cover_index(a) INCLUDE (b);
 INSERT INTO test_basic_cover_index SELECT i, i+i, i*i FROM generate_series(1, 100)i;
 VACUUM ANALYZE test_basic_cover_index;
@@ -38,6 +40,7 @@ SELECT b FROM test_basic_cover_index WHERE a>42 AND b>42;
          Index Cond: (a > 42)
          Filter: (b > 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Test CTE with cover indexes
@@ -57,6 +60,7 @@ SELECT b FROM cte WHERE b%2=0;
          Index Cond: (a < 42)
          Filter: ((b % 2) = 0)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- KEYS: [a]    INCLUDED: [b]
@@ -73,6 +77,7 @@ SELECT b FROM cte WHERE a<42;
          ->  Index Only Scan using i_test_basic_index on test_basic_cover_index (actual rows=16 loops=1)
                Index Cond: (a < 42)
                Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Views over cover indexes
@@ -89,6 +94,7 @@ SELECT b FROM view_test_cover_indexes_with_filter;
    ->  Index Only Scan using i_test_basic_index on test_basic_cover_index (actual rows=16 loops=1)
          Index Cond: (a < 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: [b]
@@ -100,6 +106,7 @@ SELECT b FROM view_test_cover_indexes_without_filter WHERE a<42;
    ->  Index Only Scan using i_test_basic_index on test_basic_cover_index (actual rows=16 loops=1)
          Index Cond: (a < 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Various Column Types
@@ -107,6 +114,8 @@ SELECT b FROM view_test_cover_indexes_without_filter WHERE a<42;
 -- Use different column types to check that the scan associates the correct
 -- type to the correct column
 CREATE TABLE test_various_col_types(inttype int, texttype text, decimaltype decimal(10,2));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'inttype' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO test_various_col_types SELECT i, 'texttype'||i, i FROM generate_series(1,9999) i;
 CREATE INDEX i_test_various_col_types ON test_various_col_types(inttype) INCLUDE (texttype);
 VACUUM ANALYZE test_various_col_types;
@@ -118,6 +127,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT texttype FROM test_
    ->  Index Only Scan using i_test_various_col_types on test_various_col_types (actual rows=16 loops=1)
          Index Cond: (inttype < 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 DROP INDEX i_test_various_col_types;
@@ -131,6 +141,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT decimaltype, inttyp
    ->  Index Only Scan using i_test_various_col_types on test_various_col_types (actual rows=16 loops=1)
          Index Cond: (decimaltype < '42'::numeric)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 ALTER TABLE test_various_col_types ADD COLUMN boxtype box;
@@ -145,6 +156,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT decimaltype, boxtyp
    ->  Index Only Scan using i_test_various_col_types on test_various_col_types (actual rows=16 loops=1)
          Index Cond: (decimaltype < '42'::numeric)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Test drop/add columns before and after creation of the index
@@ -152,6 +164,8 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT decimaltype, boxtyp
 -- Alter (add/drop) columns to check that the correct data is read from the
 -- physical scan.
 CREATE TABLE test_add_drop_columns(a int, aa int, b int, bb int, c int, d int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE test_add_drop_columns DROP COLUMN aa;
 INSERT INTO test_add_drop_columns SELECT i, i+i, i*i, i*i*i, i+i+i FROM generate_series(1, 100)i;
 ALTER TABLE test_add_drop_columns DROP COLUMN bb;
@@ -168,6 +182,7 @@ SELECT a, b FROM test_add_drop_columns WHERE a<42 AND b>42;
    ->  Index Only Scan using i_test_add_drop_columns on test_add_drop_columns (actual rows=8 loops=1)
          Index Cond: ((a < 42) AND (b > 42))
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a, b] INCLUDED: [c]
@@ -180,6 +195,7 @@ SELECT a, b FROM test_add_drop_columns WHERE a<42 AND b>42 AND c>42;
          Index Cond: ((a < 42) AND (b > 42))
          Filter: (c > 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- KEYS: [a, b] INCLUDED: [c]
@@ -191,6 +207,7 @@ SELECT a, b, c, d, e FROM test_add_drop_columns WHERE a<42 AND b>42 AND c>42 AND
    ->  Index Scan using i_test_add_drop_columns on test_add_drop_columns (actual rows=8 loops=1)
          Index Cond: ((a < 42) AND (b > 42))
          Filter: ((e IS NULL) AND (c > 42))
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Test various table types (e.g. AO/AOCO/replicated)
@@ -212,6 +229,7 @@ SELECT b FROM test_replicated WHERE a<42 AND b>42;
          Filter: (b > 42)
          Rows Removed by Filter: 21
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- KEYS: [a] INCLUDED: [b]
@@ -224,6 +242,7 @@ SELECT b, c FROM test_replicated WHERE a<42 AND b>42;
          Index Cond: (a < 42)
          Filter: (b > 42)
          Rows Removed by Filter: 21
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Expect Seq Scan because predicate "c" is not in KEYS
@@ -233,15 +252,10 @@ SELECT a, b, c FROM test_replicated WHERE c>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=94 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
-         ->  Seq Scan on test_replicated (never executed)
-               Filter: (c > 42)
-=======
    ->  Seq Scan on test_replicated (actual rows=94 loops=1)
          Filter: (c > 42)
          Rows Removed by Filter: 6
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
 (5 rows)
 
 CREATE TABLE test_ao(a int, b int, c int) WITH (appendonly=true) DISTRIBUTED BY (a);
@@ -259,6 +273,7 @@ SELECT b FROM test_ao WHERE a<42 AND b>42;
          Filter: (b > 42)
          Rows Removed by Filter: 8
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- KEYS: [a] INCLUDED: [b]
@@ -274,6 +289,7 @@ SELECT b, c FROM test_ao WHERE a<42 AND b>42;
          Heap Blocks: exact=1
          ->  Bitmap Index Scan on i_test_ao (actual rows=16 loops=1)
                Index Cond: (a < 42)
+ Optimizer: Postgres-based planner
 (9 rows)
 
 -- KEYS: [a] INCLUDED: [b]
@@ -282,15 +298,10 @@ SELECT a, b, c FROM test_ao WHERE c>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=94 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=38 loops=1)
-         ->  Seq Scan on test_ao (never executed)
-               Filter: (c > 42)
-=======
    ->  Seq Scan on test_ao (actual rows=36 loops=1)
          Filter: (c > 42)
          Rows Removed by Filter: 1
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Test select best covering index
@@ -298,6 +309,8 @@ SELECT a, b, c FROM test_ao WHERE c>42;
 -- Check that the best cover index is chosen for a plan when multiple cover
 -- indexes are available.
 CREATE TABLE test_select_best_cover(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX i_test_select_best_cover_a_bc ON test_select_best_cover(a) INCLUDE (b, c);
 CREATE INDEX i_test_select_best_cover_a_b ON test_select_best_cover(a) INCLUDE (b);
 CREATE INDEX i_test_select_best_cover_a ON test_select_best_cover(a);
@@ -321,6 +334,7 @@ SELECT a FROM test_select_best_cover WHERE a>42;
    ->  Index Only Scan using i_test_select_best_cover_ab on test_select_best_cover (actual rows=25 loops=1)
          Index Cond: (a > 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -337,6 +351,7 @@ SELECT b FROM test_select_best_cover WHERE b>42;
    ->  Index Only Scan using i_test_select_best_cover_b on test_select_best_cover (actual rows=33 loops=1)
          Index Cond: (b > 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -354,6 +369,7 @@ SELECT b FROM test_select_best_cover WHERE a>42 AND b>42;
    ->  Index Only Scan using i_test_select_best_cover_ab on test_select_best_cover (actual rows=25 loops=1)
          Index Cond: ((a > 42) AND (b > 42))
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -371,12 +387,15 @@ SELECT b FROM test_select_best_cover WHERE a>42 AND b>42 AND c>42;
          Index Cond: (a > 42)
          Filter: ((b > 42) AND (c > 42))
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Test DML operations
 --
 -- Check that cover indexes can be used with DML operations
 CREATE TABLE test_dml_using_cover_index(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX i_test_dml_using_cover_index ON test_dml_using_cover_index(a) INCLUDE (b);
 INSERT INTO test_dml_using_cover_index SELECT i, i+i, i*i FROM generate_series(1, 100)i;
 VACUUM ANALYZE test_dml_using_cover_index;
@@ -389,6 +408,7 @@ INSERT INTO test_dml_using_cover_index (SELECT a, a, a FROM test_dml_using_cover
    ->  Index Only Scan using i_test_dml_using_cover_index on test_dml_using_cover_index test_dml_using_cover_index_1 (actual rows=25 loops=1)
          Index Cond: (a > 42)
          Heap Fetches: 24
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Test index scan over partition tables
@@ -425,6 +445,7 @@ SELECT a, b FROM test_cover_index_on_pt WHERE a<10;
          ->  Index Only Scan using test_cover_index_on_pt_1_prt_4_a_b_idx on test_cover_index_on_pt_1_prt_4 (actual rows=1 loops=1)
                Index Cond: (a < 10)
                Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (15 rows)
 
 -- KEYS: [a]    INCLUDED: [b]
@@ -442,28 +463,16 @@ SELECT a, b, c FROM test_cover_index_on_pt WHERE a<10;
                Index Cond: (a < 10)
          ->  Index Scan using test_cover_index_on_pt_1_prt_4_a_b_idx on test_cover_index_on_pt_1_prt_4 (actual rows=1 loops=1)
                Index Cond: (a < 10)
+ Optimizer: Postgres-based planner
 (11 rows)
 
 -- Expect Seq Scan because predicate "b" is not in KEYS
 -- KEYS: [a]    INCLUDED: [b]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b, c FROM test_cover_index_on_pt WHERE b<10;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=10 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-         ->  Append (never executed)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_1 (never executed)
-                     Filter: (b < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_2 (never executed)
-                     Filter: (b < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_3 (never executed)
-                     Filter: (b < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_4 (never executed)
-                     Filter: (b < 10)
-(12 rows)
-=======
    ->  Append (actual rows=5 loops=1)
          ->  Seq Scan on test_cover_index_on_pt_1_prt_1 (actual rows=2 loops=1)
                Filter: (b < 10)
@@ -473,8 +482,8 @@ SELECT a, b, c FROM test_cover_index_on_pt WHERE b<10;
                Filter: (b < 10)
          ->  Seq Scan on test_cover_index_on_pt_1_prt_4 (actual rows=2 loops=1)
                Filter: (b < 10)
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 -- Expect static eliminated partitions due to predicate on column 'b'
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
@@ -486,6 +495,7 @@ SELECT a, b FROM test_cover_index_on_pt WHERE a<10 and b=2;
          Index Cond: (a < 10)
          Filter: (b = 2)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Expect join to perform dynamic index only scan
@@ -506,6 +516,7 @@ SELECT pt.a, pt.b FROM test_cover_index_on_pt AS pt JOIN test_basic_cover_index 
                      Index Cond: (a < 10)
                      Filter: (b = 2)
                      Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (14 rows)
 
 SELECT pt.a, pt.b FROM test_cover_index_on_pt AS pt JOIN test_basic_cover_index AS t ON pt.a=t.a WHERE pt.a<10 and pt.b=2;
@@ -531,6 +542,7 @@ SELECT pt.a, pt.b FROM test_cover_index_on_pt AS pt LEFT JOIN test_basic_cover_i
                      Index Cond: (a < 10)
                      Filter: (b = 2)
                      Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (13 rows)
 
 SELECT pt.a, pt.b FROM test_cover_index_on_pt AS pt LEFT JOIN test_basic_cover_index AS t ON pt.a=t.a WHERE pt.a<10 and pt.b=2;
@@ -563,6 +575,7 @@ SELECT a, b FROM test_cover_index_on_pt WHERE a<10;
          ->  Index Only Scan using test_cover_index_on_pt_1_prt_4_a_b_idx on test_cover_index_on_pt_1_prt_4 (actual rows=1 loops=1)
                Index Cond: (a < 10)
                Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (15 rows)
 
 DROP INDEX i_test_cover_index_scan_on_partition_table;
@@ -572,22 +585,9 @@ VACUUM ANALYZE test_cover_index_on_pt;
 -- ORCA_FEATURE_NOT_SUPPORTED: partial dynamic index scan
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt WHERE a<10;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-         ->  Append (never executed)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_1 (never executed)
-                     Filter: (a < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_2 (never executed)
-                     Filter: (a < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_3 (never executed)
-                     Filter: (a < 10)
-               ->  Seq Scan on test_cover_index_on_pt_1_prt_4 (never executed)
-                     Filter: (a < 10)
-(12 rows)
-=======
    ->  Append (actual rows=3 loops=1)
          ->  Seq Scan on test_cover_index_on_pt_1_prt_1 (actual rows=1 loops=1)
                Filter: (a < 10)
@@ -600,8 +600,8 @@ SELECT a, b FROM test_cover_index_on_pt WHERE a<10;
          ->  Seq Scan on test_cover_index_on_pt_1_prt_4 (actual rows=1 loops=1)
                Filter: (a < 10)
                Rows Removed by Filter: 1
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 -- Test mixed partitioned tables
 --
@@ -612,6 +612,8 @@ CREATE TABLE ao_pt(a bigint) WITH (appendonly=true) PARTITION BY RANGE(a)
   START (11) END (21) WITH (tablename='ao_pt_1_prt_2', appendonly=false),
   START (21) END (31) WITH (tablename='ao_pt_1_prt_3')
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO ao_pt SELECT i FROM generate_series(1,30)i;
 CREATE INDEX idx_ao_pt_a ON ao_pt USING btree (a);
 VACUUM ANALYZE ao_pt;
@@ -622,9 +624,15 @@ EXPLAIN SELECT a FROM ao_pt WHERE a=29;
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.13..4.56 rows=1 width=8)
    ->  Index Only Scan using ao_pt_1_prt_3_a_idx on ao_pt_1_prt_3  (cost=0.13..4.54 rows=1 width=8)
          Index Cond: (a = 29)
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- imitate child partition has GPDB 6 version file via catalog
+-- start_ignore
+SET allow_system_table_mods=on;
+UPDATE pg_appendonly SET version=1 WHERE relid='ao_pt_1_prt_3'::regclass;
+RESET allow_system_table_mods;
+-- end_ignore
 -- Disallow if the table contains child partition with GPDB 6 version
 EXPLAIN SELECT a FROM ao_pt WHERE a=29;
                                        QUERY PLAN                                       
@@ -634,6 +642,7 @@ EXPLAIN SELECT a FROM ao_pt WHERE a=29;
          Recheck Cond: (a = 29)
          ->  Bitmap Index Scan on ao_pt_1_prt_3_a_idx  (cost=0.00..4.14 rows=1 width=0)
                Index Cond: (a = 29)
+ Optimizer: Postgres-based planner
 (6 rows)
 
 DROP TABLE ao_pt;
@@ -644,6 +653,8 @@ CREATE TABLE aocs_pt(a bigint) WITH (appendonly=true, orientation=column) PARTIT
   START (11) END (21) WITH (tablename='aocs_pt_1_prt_2', appendonly=false),
   START (21) END (31) WITH (tablename='aocs_pt_1_prt_3')
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO aocs_pt SELECT i FROM generate_series(1,30)i;
 CREATE INDEX idx_aocs_pt_a ON aocs_pt USING btree (a);
 VACUUM ANALYZE aocs_pt;
@@ -654,9 +665,15 @@ EXPLAIN SELECT a FROM aocs_pt WHERE a=29;
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.13..4.56 rows=1 width=8)
    ->  Index Only Scan using aocs_pt_1_prt_3_a_idx on aocs_pt_1_prt_3  (cost=0.13..4.54 rows=1 width=8)
          Index Cond: (a = 29)
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- imitate child partition has GPDB 6 version file via catalog
+-- start_ignore
+SET allow_system_table_mods=on;
+UPDATE pg_appendonly SET version=1 WHERE relid='aocs_pt_1_prt_3'::regclass;
+RESET allow_system_table_mods;
+-- end_ignore
 -- Disallow if the table contains child partition with GPDB 6 version
 EXPLAIN SELECT a FROM aocs_pt WHERE a=29;
                                         QUERY PLAN                                        
@@ -666,6 +683,7 @@ EXPLAIN SELECT a FROM aocs_pt WHERE a=29;
          Recheck Cond: (a = 29)
          ->  Bitmap Index Scan on aocs_pt_1_prt_3_a_idx  (cost=0.00..4.14 rows=1 width=0)
                Index Cond: (a = 29)
+ Optimizer: Postgres-based planner
 (6 rows)
 
 DROP TABLE aocs_pt;
@@ -688,6 +706,7 @@ SELECT a, b FROM test_index_types WHERE a<@ box '(0,0,3,3)';
    ->  Index Only Scan using i_test_index_types on test_index_types (actual rows=2 loops=1)
          Index Cond: (a <@ '(3,3),(0,0)'::box)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -710,6 +729,7 @@ SELECT count(*) FROM tsvector_table WHERE a @@ 'w:*|q:*';
                      Recheck Cond: (a @@ '''w'':* | ''q'':*'::tsquery)
                      ->  Bitmap Index Scan on a_gist_index (actual rows=1 loops=1)
                            Index Cond: (a @@ '''w'':* | ''q'':*'::tsquery)
+ Optimizer: Postgres-based planner
 (8 rows)
 
 SELECT count(*) FROM tsvector_table WHERE a @@ 'w:*|q:*';
@@ -751,12 +771,15 @@ SELECT a, b_box FROM test_partition_table_with_gist_index WHERE b_box<@ box '(0,
          ->  Index Only Scan using test_partition_table_with_gist_index_1_prt_4_b_box_a_idx on test_partition_table_with_gist_index_1_prt_4 (actual rows=1 loops=1)
                Index Cond: (b_box <@ '(3,3),(0,0)'::box)
                Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (15 rows)
 
 -- 8) Test partial indexes
 --
 -- Check that partial cover indexes may be used
 CREATE TABLE test_partial_index(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX i_test_partial_index ON test_partial_index(a) INCLUDE (b) WHERE a<42;
 INSERT INTO test_partial_index SELECT i, i+i, i*i FROM generate_series(1, 100)i;
 VACUUM ANALYZE test_partial_index;
@@ -767,15 +790,10 @@ SELECT b FROM test_partial_index WHERE a>42 AND b>42;
                             QUERY PLAN                             
 -------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=58 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=25 loops=1)
-         ->  Seq Scan on test_partial_index (never executed)
-               Filter: ((a > 42) AND (b > 42))
-=======
    ->  Seq Scan on test_partial_index (actual rows=25 loops=1)
          Filter: ((a > 42) AND (b > 42))
          Rows Removed by Filter: 12
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- Test backward index scan
@@ -797,6 +815,7 @@ SELECT b FROM test_backward_index_scan WHERE a>42 AND b>42 ORDER BY a DESC;
          Index Cond: (a > 42)
          Filter: (b > 42)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- Test index expressions
@@ -825,6 +844,7 @@ SELECT add_one(b) FROM test_index_expression_scan WHERE add_one(a) < 42;
          Filter: (add_one(a) < 42)
          Rows Removed by Filter: 23
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Test combined indexes
@@ -847,6 +867,7 @@ SELECT b FROM test_combined_index_scan WHERE a < 42 OR b < 42;
          Filter: ((a < 42) OR (b < 42))
          Rows Removed by Filter: 22
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- Test UNIQUE constraint with INCLUDE clause
@@ -870,6 +891,7 @@ SELECT b FROM test_unique_index_include WHERE a > 5;
    ->  Index Only Scan using i_test_unique_index_include_a on test_unique_index_include (actual rows=4 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: [c]
@@ -882,6 +904,7 @@ SELECT c FROM test_unique_index_include WHERE a > 5;
    ->  Index Only Scan using test_unique_index_include_a_c_key on test_unique_index_include (actual rows=4 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 -- KEYS: [a]
@@ -893,11 +916,14 @@ SELECT b, c FROM test_unique_index_include WHERE a > 5;
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=6 loops=1)
    ->  Index Scan using test_unique_index_include_a_c_key on test_unique_index_include (actual rows=4 loops=1)
          Index Cond: (a > 5)
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Test drop behavior
 --
 CREATE TABLE test_cover_index_drop(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX i_test_cover_index_drop ON test_cover_index_drop(a) INCLUDE (b);
 INSERT INTO test_cover_index_drop SELECT i, i+i, i*i FROM generate_series(1, 10)i;
 VACUUM ANALYZE test_cover_index_drop;
@@ -910,6 +936,7 @@ SELECT a FROM test_cover_index_drop WHERE a > 5;
    ->  Index Only Scan using i_test_cover_index_drop on test_cover_index_drop (actual rows=3 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
+ Optimizer: Postgres-based planner
 (5 rows)
 
 ALTER TABLE test_cover_index_drop DROP column b;
@@ -920,15 +947,10 @@ SELECT a FROM test_cover_index_drop WHERE a > 5;
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-         ->  Seq Scan on test_cover_index_drop (never executed)
-               Filter: (a > 5)
-=======
    ->  Seq Scan on test_cover_index_drop (actual rows=3 loops=1)
          Filter: (a > 5)
          Rows Removed by Filter: 1
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
 (5 rows)
 
 reset optimizer_trace_fallback;

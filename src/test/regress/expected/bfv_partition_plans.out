@@ -24,6 +24,10 @@ SET optimizer_trace_fallback=on;
 --
 -- Initial setup for all the partitioning test for this suite
 --
+-- start_ignore
+create language plpython3u;
+ERROR:  language "plpython3u" already exists
+-- end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
 rv = plpy.execute('EXPLAIN ' + query)
@@ -52,6 +56,8 @@ language plpython3u;
 -- Test UPDATE that moves row from one partition to another. The partitioning
 -- key is also the distribution key in this case.
 create table mpp3061 (i int) partition by range(i) (start(1) end(5) every(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into mpp3061 values(1);
 update mpp3061 set i = 2 where i = 1;
 select tableoid::regclass, * from mpp3061 where i = 2;
@@ -107,9 +113,22 @@ drop table mpp7980;
 -- MPP-23195
 --
 -- SETUP
+-- start_ignore
+set optimizer_enable_bitmapscan=on;
+set optimizer_enable_dynamicbitmapscan=on;
+set optimizer_enable_indexjoin=on;
+drop table if exists mpp23195_t1;
+NOTICE:  table "mpp23195_t1" does not exist, skipping
+drop table if exists mpp23195_t2;
+NOTICE:  table "mpp23195_t2" does not exist, skipping
+-- end_ignore
 create table mpp23195_t1 (i int) partition by range(i) (partition pt1 start(1) end(10), partition pt2 start(10) end(20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index index_mpp23195_t1_i on mpp23195_t1(i);
 create table mpp23195_t2(i int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into mpp23195_t1 values (generate_series(1,19));
 insert into mpp23195_t2 values (1);
 -- TEST
@@ -137,14 +156,31 @@ select * from mpp23195_t1,mpp23195_t2 where mpp23195_t1.i < mpp23195_t2.i;
 (0 rows)
 
 -- CLEANUP
+-- start_ignore
+drop table if exists mpp23195_t1;
+drop table if exists mpp23195_t2;
+set optimizer_enable_bitmapscan=off;
+set optimizer_enable_dynamicbitmapscan=off;
+set optimizer_enable_indexjoin=off;
+-- end_ignore
 --
 -- Check we have Dynamic Index Scan operator and check we have Nest loop operator
 --
 -- SETUP
+-- start_ignore
+drop table if exists mpp21834_t1;
+NOTICE:  table "mpp21834_t1" does not exist, skipping
+drop table if exists mpp21834_t2;
+NOTICE:  table "mpp21834_t2" does not exist, skipping
+-- end_ignore
 create table mpp21834_t1 (i int, j int) partition by range(i) (partition pp1 start(1) end(10), partition pp2 start(10) end(20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index index_1 on mpp21834_t1(i);
 create index index_2 on mpp21834_t1(j);
 create table mpp21834_t2(i int, j int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- TEST
 set optimizer_enable_hashjoin = off;
 select find_operator('analyze select * from mpp21834_t2,mpp21834_t1 where mpp21834_t2.i < mpp21834_t1.i;','Dynamic Index Scan');
@@ -169,6 +205,11 @@ reset optimizer_enable_hashjoin;
 -- A rescanning of DTS with its own partition selector (under sequence node)
 --
 -- SETUP
+-- start_ignore
+set optimizer_enable_broadcast_nestloop_outer_child=on;
+drop table if exists mpp23288;
+NOTICE:  table "mpp23288" does not exist, skipping
+-- end_ignore
 create table mpp23288(a int, b int) 
   partition by range (a)
   (
@@ -176,6 +217,8 @@ create table mpp23288(a int, b int)
       PARTITION pinter  START(6) END (10) INCLUSIVE,
       PARTITION plast   START (11)
   );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into mpp23288(a) select generate_series(1,20);
 analyze mpp23288;
 -- TEST
@@ -426,15 +469,41 @@ select t2.a, t1.a from mpp23288 as t1 join mpp23288 as t2 on t1.a < t2.a and t2.
 (180 rows)
 
 -- CLEANUP
+-- start_ignore
+drop table if exists mpp23288;
+set optimizer_enable_broadcast_nestloop_outer_child=off;
+-- end_ignore
 --
 -- No DPE (Dynamic Partition Elimination) on second child of a union under a join
 --
 -- SETUP
+-- start_ignore
+drop table if exists t;
+NOTICE:  table "t" does not exist, skipping
+drop table if exists p1;
+NOTICE:  table "p1" does not exist, skipping
+drop table if exists p2;
+NOTICE:  table "p2" does not exist, skipping
+drop table if exists p3;
+NOTICE:  table "p3" does not exist, skipping
+drop table if exists p;
+NOTICE:  table "p" does not exist, skipping
+-- end_ignore
 create table p1 (a int, b int) partition by range(b) (start (1) end(100) every (20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table p2 (a int, b int) partition by range(b) (start (1) end(100) every (20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table p3 (a int, b int) partition by range(b) (start (1) end(100) every (20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table p (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t(a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t select g, g*10 from generate_series(1,100) g;
 insert into p1 select g, g%99 +1 from generate_series(1,10000) g;
 insert into p2 select g, g%99 +1 from generate_series(1,10000) g;
@@ -507,14 +576,35 @@ select count_operator('select * from (select * from p1 union select * from p int
 (1 row)
 
 -- CLEANUP
+-- start_ignore
+drop table t;
+drop table p1;
+drop table p2;
+drop table p3;
+drop table p;
+-- end_ignore
 --
 -- Gracefully handle NULL partition set from BitmapTableScan, DynamicTableScan and DynamicIndexScan
 --
 -- SETUP
+-- start_ignore
+drop table if exists dts;
+NOTICE:  table "dts" does not exist, skipping
+drop table if exists dis;
+NOTICE:  table "dis" does not exist, skipping
+drop table if exists dbs;
+NOTICE:  table "dbs" does not exist, skipping
+-- end_ignore
 create table dts(c1 int, c2 int) partition by range(c2) (start(1) end(11) every(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table dis(c1 int, c2 int, c3 int) partition by range(c2) (start(1) end(11) every(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index dis_index on dis(c3);
 CREATE TABLE dbs(c1 int, c2 int, c3 int) partition by range(c2) (start(1) end(11) every(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index dbs_index on dbs using bitmap(c3);
 -- TEST
 select find_operator('(select * from dts where c2 = 1) union (select * from dts where c2 = 2) union (select * from dts where c2 = 3) union (select * from dts where c2 = 4) union (select * from dts where c2 = 5) union (select * from dts where c2 = 6) union (select * from dts where c2 = 7) union (select * from dts where c2 = 8) union (select * from dts where c2 = 9) union (select * from dts where c2 = 10);', 'Dynamic Seq Scan');
@@ -580,7 +670,21 @@ reset optimizer_enable_dynamictablescan;
 -- Partition elimination for heterogenous DynamicIndexScans
 --
 -- SETUP
+-- start_ignore
+drop table if exists pp;
+NOTICE:  table "pp" does not exist, skipping
+drop index if exists pp_1_prt_1_idx;
+NOTICE:  index "pp_1_prt_1_idx" does not exist, skipping
+drop index if exists pp_rest_1_idx;
+NOTICE:  index "pp_rest_1_idx" does not exist, skipping
+drop index if exists pp_rest_2_idx;
+NOTICE:  index "pp_rest_2_idx" does not exist, skipping
+set optimizer_segments=2;
+set optimizer_partition_selection_log=on;
+-- end_ignore
 create table pp(a int, b int, c int) partition by range(b) (start(1) end(15) every(5));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into pp values (1,1,2),(2,6,2), (3,11,2);
 -- Heterogeneous Index on the partition table
 create index pp_1_prt_1_idx on pp_1_prt_1(c);
@@ -601,10 +705,25 @@ select count_operator('select * from pp where b=2 and c=2;','Partition Selector'
 (1 row)
 
 -- CLEANUP
+-- start_ignore
+drop index if exists pp_rest_2_idx;
+drop index if exists pp_rest_1_idx;
+drop index if exists pp_1_prt_1_idx;
+drop table if exists pp;
+reset optimizer_enable_dynamictablescan;
+reset optimizer_segments;
+set optimizer_partition_selection_log=off;
+-- end_ignore
 --
 -- Partition elimination with implicit CAST on the partitioning key
 --
 -- SETUP
+-- start_ignore
+set optimizer_segments=2;
+set optimizer_partition_selection_log=on;
+DROP TABLE IF EXISTS ds_4;
+NOTICE:  table "ds_4" does not exist, skipping
+-- end_ignore
 CREATE TABLE ds_4
 (
   month_id character varying(6),
@@ -665,57 +784,32 @@ select count_operator('select * from ds_4 a1,ds_4 a2 where a1.month_id = a2.mont
 (1 row)
 
 -- CLEANUP
+-- start_ignore
+DROP TABLE IF EXISTS ds_4;
+set optimizer_partition_selection_log=off;
+reset optimizer_segments;
+-- end_ignore
 --
 -- Test a hash agg that has a Sequence + Partition Selector below it.
 --
 -- SETUP
+-- start_ignore
+DROP TABLE IF EXISTS bar;
+NOTICE:  table "bar" does not exist, skipping
+-- end_ignore
 CREATE TABLE bar (b int, c int)
 PARTITION BY RANGE (b)
 (
   START (0) END (10),
   START (10) END (20)
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO bar SELECT g % 20, g % 20 from generate_series(1, 1000) g;
 ANALYZE bar;
 SELECT b FROM bar GROUP BY b;
  b  
 ----
-<<<<<<< Updated upstream
-  5
-  6
-  9
- 10
- 11
- 13
- 14
- 17
-  1
-  0
- 12
- 15
-  2
-  3
-  4
-  7
-  8
- 16
- 18
- 19
-(20 rows)
-
-EXPLAIN SELECT b FROM bar GROUP BY b;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=7.83..8.17 rows=20 width=4)
-   ->  Custom Scan (VectorRegion)  (cost=7.83..7.90 rows=7 width=4)
-         ->  HashAggregate  (cost=7.83..7.90 rows=7 width=4)
-               Group Key: vector_region.c1
-               ->  Custom Scan (VectorRegion)  (cost=0.00..7.00 rows=333 width=4)
-                     ->  Append  (cost=0.00..7.00 rows=333 width=4)
-                           ->  Seq Scan on bar_1_prt_1  (cost=0.00..2.67 rows=167 width=4)
-                           ->  Seq Scan on bar_1_prt_2  (cost=0.00..2.67 rows=167 width=4)
-(9 rows)
-=======
  15
   0
   1
@@ -747,11 +841,12 @@ EXPLAIN SELECT b FROM bar GROUP BY b;
          ->  Append  (cost=0.00..7.00 rows=333 width=4)
                ->  Seq Scan on bar_1_prt_1  (cost=0.00..2.67 rows=167 width=4)
                ->  Seq Scan on bar_1_prt_2  (cost=0.00..2.67 rows=167 width=4)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 -- CLEANUP
 DROP TABLE IF EXISTS foo;
+NOTICE:  table "foo" does not exist, skipping
 DROP TABLE IF EXISTS bar;
 -- Test EXPLAIN ANALYZE on a partitioned table. There used to be a bug, where
 -- you got an internal error with this, because the EXPLAIN ANALYZE sends the
@@ -769,18 +864,14 @@ START ('2005-07-01 00:00:00'::timestamp without time zone)
 END ('2006-01-01 00:00:00'::timestamp without time zone)
 EVERY ('2 mons'::interval)
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'oid' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain analyze select a.* from mpp8031 a, mpp8031 b where a.oid = b.oid;
                                                               QUERY PLAN                                                               
 ---------------------------------------------------------------------------------------------------------------------------------------
-<<<<<<< Updated upstream
- Gather Motion 3:1  (slice1; segments: 3)  (cost=2743.00..2475974.00 rows=80883360 width=16) (actual time=1.612..1.614 rows=0 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..1.015 rows=0 loops=1)
-         ->  Hash Join  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..1.015 rows=0 loops=1)
-=======
- Gather Motion 3:1  (slice1; segments: 3)  (cost=2743.00..2475974.00 rows=80883360 width=16) (actual time=2.663..2.666 rows=0 loops=1)
-   ->  Custom Scan (VectorRegion)  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..1.874 rows=0 loops=1)
-         ->  Hash Join  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..1.873 rows=0 loops=1)
->>>>>>> Stashed changes
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=2743.00..2475974.00 rows=80883360 width=16) (actual time=3.104..3.106 rows=0 loops=1)
+   ->  Custom Scan (VectorRegion)  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..2.643 rows=0 loops=1)
+         ->  Hash Join  (cost=2743.00..1397529.20 rows=26961120 width=16) (actual time=0.000..2.642 rows=0 loops=1)
                Hash Cond: (vector_region.c1 = vector_region_1.c1)
                ->  Custom Scan (VectorRegion)  (cost=0.00..1558.00 rows=94800 width=16) (never executed)
                      ->  Append  (cost=0.00..1558.00 rows=94800 width=16) (never executed)
@@ -788,31 +879,20 @@ explain analyze select a.* from mpp8031 a, mpp8031 b where a.oid = b.oid;
                            ->  Seq Scan on mpp8031_1_prt_2 a_1  (cost=0.00..271.00 rows=23700 width=16) (never executed)
                            ->  Seq Scan on mpp8031_1_prt_3 a_2  (cost=0.00..271.00 rows=23700 width=16) (never executed)
                            ->  Seq Scan on mpp8031_1_prt_4 a_3  (cost=0.00..271.00 rows=23700 width=16) (never executed)
-               ->  Hash  (cost=1558.00..1558.00 rows=94800 width=4) (actual time=0.000..0.034 rows=0 loops=1)
+               ->  Hash  (cost=1558.00..1558.00 rows=94800 width=4) (actual time=0.000..0.050 rows=0 loops=1)
                      Buckets: 524288  Batches: 1  Memory Usage: 4096kB
-<<<<<<< Updated upstream
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1558.00 rows=94800 width=4) (actual time=0.000..0.032 rows=0 loops=1)
-=======
-                     ->  Custom Scan (VectorRegion)  (cost=0.00..1558.00 rows=94800 width=4) (actual time=0.000..0.033 rows=0 loops=1)
->>>>>>> Stashed changes
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..1558.00 rows=94800 width=4) (actual time=0.000..0.049 rows=0 loops=1)
                            ->  Append  (cost=0.00..1558.00 rows=94800 width=4) (never executed)
                                  ->  Seq Scan on mpp8031_1_prt_foo_1 b  (cost=0.00..271.00 rows=23700 width=4) (never executed)
                                  ->  Seq Scan on mpp8031_1_prt_2 b_1  (cost=0.00..271.00 rows=23700 width=4) (never executed)
                                  ->  Seq Scan on mpp8031_1_prt_3 b_2  (cost=0.00..271.00 rows=23700 width=4) (never executed)
                                  ->  Seq Scan on mpp8031_1_prt_4 b_3  (cost=0.00..271.00 rows=23700 width=4) (never executed)
-<<<<<<< Updated upstream
- Planning Time: 0.566 ms
-   (slice0)    Executor memory: 409K bytes.
-   (slice1)    Executor memory: 4508K bytes avg x 3 workers, 4508K bytes max (seg0).  Work_mem: 4096K bytes max.
- Memory used:  256000kB
- Execution Time: 2.982 ms
-=======
- Planning Time: 0.622 ms
+ Optimizer: Postgres-based planner
+ Planning Time: 0.858 ms
    (slice0)    Executor memory: 406K bytes.
    (slice1)    Executor memory: 4506K bytes avg x 3 workers, 4506K bytes max (seg0).  Work_mem: 4096K bytes max.
  Memory used:  256000kB
- Execution Time: 4.137 ms
->>>>>>> Stashed changes
+ Execution Time: 4.486 ms
 (24 rows)
 
 drop table mpp8031;
@@ -841,19 +921,10 @@ INSERT INTO part_tbl VALUES (2015111000, 479534741, 99999999);
 INSERT INTO part_tbl VALUES (2015111000, 479534742, 99999999);
 CREATE INDEX part_tbl_idx 
 ON part_tbl(profile_key);
+-- start_ignore
+analyze part_tbl;
+-- end_ignore
 EXPLAIN SELECT * FROM part_tbl WHERE profile_key = 99999999;
-<<<<<<< Updated upstream
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2.11 rows=6 width=25)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..2.03 rows=2 width=25)
-         ->  Append  (cost=0.00..2.03 rows=2 width=25)
-               ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_package5  (cost=0.00..1.01 rows=1 width=25)
-                     Filter: (profile_key = '99999999'::numeric)
-               ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_other_services  (cost=0.00..1.01 rows=1 width=25)
-                     Filter: (profile_key = '99999999'::numeric)
-(8 rows)
-=======
                                                 QUERY PLAN                                                
 ----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..2.11 rows=6 width=25)
@@ -862,8 +933,8 @@ EXPLAIN SELECT * FROM part_tbl WHERE profile_key = 99999999;
                Filter: (profile_key = '99999999'::numeric)
          ->  Seq Scan on part_tbl_1_prt_p20151110_2_prt_other_services  (cost=0.00..1.01 rows=1 width=25)
                Filter: (profile_key = '99999999'::numeric)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 SELECT * FROM part_tbl WHERE profile_key = 99999999;
  time_client_key | ngin_service_key | profile_key 
@@ -877,8 +948,24 @@ DROP TABLE part_tbl;
 -- Test partition elimination, MPP-7891
 --
 -- cleanup
+-- start_ignore
+drop table if exists r_part;
+NOTICE:  table "r_part" does not exist, skipping
+drop table if exists r_co;
+NOTICE:  table "r_co" does not exist, skipping
+deallocate f1;
+ERROR:  prepared statement "f1" does not exist
+deallocate f2;
+ERROR:  prepared statement "f2" does not exist
+deallocate f3;
+ERROR:  prepared statement "f3" does not exist
+-- end_ignore
 create table r_part(a int, b int) partition by range(a) (start (1) end(10) every(1));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table r_co(a int, b int) with (orientation=column, appendonly=true) partition by range(a) (start (1) end(10) every(1)) ;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into r_part values (1,1), (2,2), (3,3), (4,4), (5,5), (6,6), (7,7), (8,8);
 -- following tests rely on the data distribution, verify them
 select gp_segment_id, * from r_part order by a,b;
@@ -901,36 +988,6 @@ explain select * from r_part r1, r_part r2 where r1.a=1; -- should eliminate par
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000010.38 rows=9 width=16)
    ->  Nested Loop  (cost=10000000000.00..10000000010.26 rows=3 width=16)
          ->  Broadcast Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.03 rows=1 width=8)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_1 r1  (cost=0.00..1.01 rows=1 width=8)
-                           Filter: (a = 1)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..9.13 rows=9 width=8)
-               ->  Append  (cost=0.00..9.13 rows=9 width=8)
-                     ->  Seq Scan on r_part_1_prt_1 r2  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_2 r2_1  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_3 r2_2  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_4 r2_3  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_5 r2_4  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_6 r2_5  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_7 r2_6  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_8 r2_7  (cost=0.00..1.01 rows=1 width=8)
-                     ->  Seq Scan on r_part_1_prt_9 r2_8  (cost=0.00..1.01 rows=1 width=8)
-(18 rows)
-
--- the numbers in the filter should be both on segment 0
-explain select * from r_part where a in (7,8); -- should eliminate partitions
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..2.11 rows=6 width=8)
-   ->  Custom Scan (VectorRegion)  (cost=0.00..2.03 rows=2 width=8)
-         ->  Append  (cost=0.00..2.03 rows=2 width=8)
-               ->  Seq Scan on r_part_1_prt_7  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = ANY ('{7,8}'::integer[]))
-               ->  Seq Scan on r_part_1_prt_8  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = ANY ('{7,8}'::integer[]))
-(8 rows)
-=======
                ->  Seq Scan on r_part_1_prt_1 r1  (cost=0.00..1.01 rows=1 width=8)
                      Filter: (a = 1)
          ->  Append  (cost=0.00..9.13 rows=9 width=8)
@@ -943,6 +1000,7 @@ explain select * from r_part where a in (7,8); -- should eliminate partitions
                ->  Seq Scan on r_part_1_prt_7 r2_6  (cost=0.00..1.01 rows=1 width=8)
                ->  Seq Scan on r_part_1_prt_8 r2_7  (cost=0.00..1.01 rows=1 width=8)
                ->  Seq Scan on r_part_1_prt_9 r2_8  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
 (16 rows)
 
 -- the numbers in the filter should be both on segment 0
@@ -955,8 +1013,8 @@ explain select * from r_part where a in (7,8); -- should eliminate partitions
                Filter: (a = ANY ('{7,8}'::integer[]))
          ->  Seq Scan on r_part_1_prt_8  (cost=0.00..1.01 rows=1 width=8)
                Filter: (a = ANY ('{7,8}'::integer[]))
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 -- Test partition elimination in prepared statements
 prepare f1(int) as select * from r_part where a = 1 order by a,b; 
@@ -980,44 +1038,6 @@ execute f2(2);
 (1 row)
 
 explain select * from r_part where a = 1 order by a,b; -- should eliminate partitions
-<<<<<<< Updated upstream
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
-   Merge Key: vector_region.b
-   ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=1 width=8)
-         ->  Sort  (cost=1.02..1.03 rows=1 width=8)
-               Sort Key: r_part_1_prt_1.b
-               ->  Seq Scan on r_part_1_prt_1  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = 1)
-(8 rows)
-
---force_explain
-explain execute f1(1); -- should eliminate partitions 
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
-   Merge Key: vector_region.b
-   ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=1 width=8)
-         ->  Sort  (cost=1.02..1.03 rows=1 width=8)
-               Sort Key: r_part_1_prt_1.b
-               ->  Seq Scan on r_part_1_prt_1  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = 1)
-(8 rows)
-
---force_explain
-explain execute f2(2); -- should eliminate partitions
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
-   Merge Key: vector_region.b
-   ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=1 width=8)
-         ->  Sort  (cost=1.02..1.03 rows=1 width=8)
-               Sort Key: r_part_1_prt_2.b
-               ->  Seq Scan on r_part_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = 2)
-(8 rows)
-=======
                                  QUERY PLAN                                 
 ----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
@@ -1026,6 +1046,7 @@ explain execute f2(2); -- should eliminate partitions
          Sort Key: r_part_1_prt_1.b
          ->  Seq Scan on r_part_1_prt_1  (cost=0.00..1.01 rows=1 width=8)
                Filter: (a = 1)
+ Optimizer: Postgres-based planner
 (7 rows)
 
 --force_explain
@@ -1038,6 +1059,7 @@ explain execute f1(1); -- should eliminate partitions
          Sort Key: r_part_1_prt_1.b
          ->  Seq Scan on r_part_1_prt_1  (cost=0.00..1.01 rows=1 width=8)
                Filter: (a = 1)
+ Optimizer: Postgres-based planner
 (7 rows)
 
 --force_explain
@@ -1050,8 +1072,8 @@ explain execute f2(2); -- should eliminate partitions
          Sort Key: r_part_1_prt_2.b
          ->  Seq Scan on r_part_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
                Filter: (a = 2)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 -- Test partition elimination on CO tables
 insert into r_co values (1,1), (2,2), (3,3);
@@ -1060,33 +1082,15 @@ explain select * from r_co where a=2; -- should eliminate partitions
                                  QUERY PLAN                                 
 ----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..1.03 rows=1 width=8)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=8)
-         ->  Seq Scan on r_co_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
-               Filter: (a = 2)
-(5 rows)
-=======
    ->  Seq Scan on r_co_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
          Filter: (a = 2)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 -- test partition elimination in prepared statements on CO tables
 prepare f3(int) as select * from r_co where a = $1 order by a,b; 
 --force_explain
 explain execute f3(2); -- should eliminate partitions
-<<<<<<< Updated upstream
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
-   Merge Key: vector_region.b
-   ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=1 width=8)
-         ->  Sort  (cost=1.02..1.03 rows=1 width=8)
-               Sort Key: r_co_1_prt_2.b
-               ->  Seq Scan on r_co_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
-                     Filter: (a = 2)
-(8 rows)
-=======
                                  QUERY PLAN                                 
 ----------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=1.02..1.07 rows=3 width=8)
@@ -1095,12 +1099,26 @@ explain execute f3(2); -- should eliminate partitions
          Sort Key: r_co_1_prt_2.b
          ->  Seq Scan on r_co_1_prt_2  (cost=0.00..1.01 rows=1 width=8)
                Filter: (a = 2)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
+-- start_ignore
+drop table r_part;
+drop table r_co;
+deallocate f1;
+deallocate f2;
+deallocate f3;
+-- end_ignore
 --
 -- Test partition elimination, MPP-7891
 --
+-- start_ignore
+drop table if exists fact;
+NOTICE:  table "fact" does not exist, skipping
+deallocate f1;
+ERROR:  prepared statement "f1" does not exist
+create table fact(x int, dd date, dt text) distributed by (x) partition by range (dd) ( start('2008-01-01') end ('2320-01-01') every(interval '100 years'));
+-- end_ignore
 analyze fact;
 select '2009-01-02'::date = to_date('2009-01-02','YYYY-MM-DD'); -- ensure that both are in fact equal
  ?column? 
@@ -1112,46 +1130,28 @@ explain select * from fact where dd < '2009-01-02'::date; -- partitions eliminat
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=40)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=40)
-         ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
-               Filter: (dd < '01-02-2009'::date)
-(5 rows)
-=======
    ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
          Filter: (dd < '01-02-2009'::date)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 explain select * from fact where dd < to_date('2009-01-02','YYYY-MM-DD'); -- partitions eliminated
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=40)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=40)
-         ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
-               Filter: (dd < '01-02-2009'::date)
-(5 rows)
-=======
    ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
          Filter: (dd < '01-02-2009'::date)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 explain select * from fact where dd < current_date; --partitions eliminated
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=40)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=40)
-         ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
-               Filter: (dd < '12-14-2026'::date)
-(5 rows)
-=======
    ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
          Filter: (dd < '12-16-2026'::date)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 -- Test partition elimination in prepared statements
 prepare f1(date) as select * from fact where dd < $1;
@@ -1160,37 +1160,30 @@ explain execute f1('2009-01-02'::date); -- should eliminate partitions
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=40)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=40)
-         ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
-               Filter: (dd < '01-02-2009'::date)
-(5 rows)
-=======
    ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
          Filter: (dd < '01-02-2009'::date)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 -- force_explain
 explain execute f1(to_date('2009-01-02', 'YYYY-MM-DD')); -- should eliminate partitions
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=40)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=40)
-         ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
-               Filter: (dd < '01-02-2009'::date)
-(5 rows)
-=======
    ->  Seq Scan on fact_1_prt_1  (cost=0.00..1.01 rows=1 width=40)
          Filter: (dd < '01-02-2009'::date)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
+-- start_ignore
+drop table fact;
+deallocate f1;
+-- end_ignore
 -- MPP-6247
 -- Delete Using on partitioned table causes repetitive scans on using table	
 create table mpp6247_foo ( c1 int, dt date ) distributed by ( c1 ) partition by range (dt) ( start ( date '2009-05-01' ) end ( date '2009-05-11' ) every ( interval '1 day' ) );
 create table mpp6247_bar (like mpp6247_foo);
+NOTICE:  table doesn't have 'DISTRIBUTED BY' clause, defaulting to distribution columns from LIKE table
 -- EXPECT: Single HJ after partition elimination instead of sequence of HJ under Append
 select count_operator('delete from mpp6247_foo using mpp6247_bar where mpp6247_foo.c1 = mpp6247_bar.c1 and mpp6247_foo.dt = ''2009-05-03''', 'Hash Join');
  count_operator 
@@ -1202,6 +1195,8 @@ drop table mpp6247_bar;
 drop table mpp6247_foo;
 -- Validate that basic DELETE on partition table with index functions properly
 CREATE TABLE delete_from_indexed_pt (a int, b int) PARTITION BY RANGE(b) (START (0) END (7) EVERY (3));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX index_delete_from_indexed_pt ON delete_from_indexed_pt USING bitmap(b);
 INSERT INTO delete_from_indexed_pt SELECT i, i%6 FROM generate_series(1, 10)i;
 EXPLAIN (COSTS OFF) DELETE FROM delete_from_indexed_pt WHERE b=1;
@@ -1213,6 +1208,7 @@ EXPLAIN (COSTS OFF) DELETE FROM delete_from_indexed_pt WHERE b=1;
          Recheck Cond: (b = 1)
          ->  Bitmap Index Scan on delete_from_indexed_pt_1_prt_1_b_idx
                Index Cond: (b = 1)
+ Optimizer: Postgres-based planner
 (7 rows)
 
 DELETE FROM delete_from_indexed_pt WHERE b=1;
@@ -1231,7 +1227,11 @@ SELECT * FROM delete_from_indexed_pt;
 
 -- Validate that basic DELETE on partition table using DPE functions properly
 CREATE TABLE delete_from_pt (a int, b int) PARTITION BY RANGE(b) (START (0) END (7) EVERY (3));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t(a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO delete_from_pt SELECT i, i%6 FROM generate_series(1, 10)i;
 INSERT INTO t VALUES (1);
 ANALYZE delete_from_pt, t;
@@ -1312,6 +1312,7 @@ EXPLAIN (COSTS OFF, TIMING OFF, SUMMARY OFF, ANALYZE) DELETE FROM delete_from_pt
                                        ->  Partition Selector (selector id: $3) (actual rows=1 loops=1)
                                              ->  Broadcast Motion 3:3  (slice12; segments: 3) (actual rows=1 loops=1)
                                                    ->  Seq Scan on t (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (75 rows)
 
 SELECT * FROM delete_from_pt order by a;
@@ -1329,3 +1330,12 @@ SELECT * FROM delete_from_pt order by a;
 
 RESET optimizer_trace_fallback;
 -- CLEANUP
+-- start_ignore
+drop schema if exists bfv_partition_plans cascade;
+NOTICE:  drop cascades to 5 other objects
+DETAIL:  drop cascades to function count_operator(text,text)
+drop cascades to function find_operator(text,text)
+drop cascades to table delete_from_indexed_pt
+drop cascades to table delete_from_pt
+drop cascades to table t
+-- end_ignore

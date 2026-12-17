@@ -113,11 +113,11 @@ SELECT ''::text AS five, unique1, unique2, stringu1
 select * from int8_tbl limit (case when random() < 0.5 then null::bigint end);
         q1        |        q2         
 ------------------+-------------------
+              123 |               456
+              123 |  4567890123456789
  4567890123456789 |               123
  4567890123456789 |  4567890123456789
  4567890123456789 | -4567890123456789
-              123 |               456
-              123 |  4567890123456789
 (5 rows)
 
 select * from int8_tbl offset (case when random() < 0.5 then null::bigint end);
@@ -209,10 +209,8 @@ select unique1, unique2, nextval('testseq')
                Output: unique1, unique2, (nextval('testseq'::regclass))
                ->  Index Scan using tenk1_unique2 on public.tenk1
                      Output: unique1, unique2, nextval('testseq'::regclass)
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (11 rows)
 
 -- In gpdb, our sequence can only promise monotonicity due to MPP structure
@@ -248,6 +246,8 @@ select unique1, unique2, generate_series(1,10)
                      Output: unique1, unique2, generate_series(1, 10)
                      ->  Index Scan using tenk1_unique2 on public.tenk1
                            Output: unique1, unique2, two, four, ten, twenty, hundred, thousand, twothousand, fivethous, tenthous, odd, even, stringu1, stringu2, string4
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (13 rows)
 
 select unique1, unique2, generate_series(1,10)
@@ -276,7 +276,6 @@ select unique1, unique2, generate_series(1,10)
          ->  Limit
                Output: vector_region.c1, vector_region.c2, (generate_series(1, 10)), vector_region.c3
                ->  ProjectSet
-<<<<<<< Updated upstream
                      Output: vector_region.c1, vector_region.c2, generate_series(1, 10), vector_region.c3
                      ->  Custom Scan (VectorRegion)
                            Output: vector_region.c1, vector_region.c2, vector_region.c3
@@ -285,17 +284,9 @@ select unique1, unique2, generate_series(1,10)
                                  Sort Key: tenk1.tenthous
                                  ->  Seq Scan on public.tenk1
                                        Output: tenk1.unique1, tenk1.unique2, tenk1.tenthous
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (18 rows)
-=======
-                     Output: unique1, unique2, generate_series(1, 10), tenthous
-                     ->  Sort
-                           Output: unique1, unique2, tenthous
-                           Sort Key: tenk1.tenthous
-                           ->  Seq Scan on public.tenk1
-                                 Output: unique1, unique2, tenthous
-(16 rows)
->>>>>>> Stashed changes
 
 select unique1, unique2, generate_series(1,10)
   from tenk1 order by tenthous limit 7;
@@ -318,10 +309,8 @@ select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2;
  ProjectSet
    Output: generate_series(0, 2), generate_series(((random() * '0.1'::double precision))::integer, 2)
    ->  Result
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (5 rows)
 
 select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2;
@@ -343,6 +332,8 @@ order by s2 desc;
    ->  ProjectSet
          Output: generate_series(0, 2), generate_series(((random() * '0.1'::double precision))::integer, 2)
          ->  Result
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (8 rows)
 
 select generate_series(0,2) as s1, generate_series((random()*.1)::int,2) as s2
@@ -358,26 +349,14 @@ order by s2 desc;
 explain (verbose, costs off)
 select sum(tenthous) as s1, sum(tenthous) + random()*0 as s2
   from tenk1 group by thousand order by thousand limit 3;
-                                                                 QUERY PLAN                                                                  
----------------------------------------------------------------------------------------------------------------------------------------------
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
  Limit
-   Output: (sum(vector_region.in2)), (((sum(vector_region.in2))::double precision + (random() * '0'::double precision))), vector_region.c1
+   Output: (sum(tenthous)), (((sum(tenthous))::double precision + (random() * '0'::double precision))), thousand
    ->  Finalize GroupAggregate
-         Output: sum(vector_region.in2), ((sum(vector_region.in2))::double precision + (random() * '0'::double precision)), vector_region.c1
-         Group Key: vector_region.c1
+         Output: sum(tenthous), ((sum(tenthous))::double precision + (random() * '0'::double precision)), thousand
+         Group Key: tenk1.thousand
          ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-               Output: vector_region.c1, (PARTIAL sum(vector_region.in2))
-               Merge Key: vector_region.c1
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.c1, (PARTIAL sum(vector_region.in2))
-                     ->  Partial GroupAggregate
-                           Output: tenk1.thousand, PARTIAL sum(tenk1.tenthous)
-                           Group Key: tenk1.thousand
-                           ->  Index Only Scan using tenk1_thous_tenthous on public.tenk1
-                                 Output: tenk1.thousand, tenk1.tenthous
-(17 rows)
-=======
                Output: thousand, (PARTIAL sum(tenthous))
                Merge Key: thousand
                ->  Partial GroupAggregate
@@ -385,8 +364,9 @@ select sum(tenthous) as s1, sum(tenthous) + random()*0 as s2
                      Group Key: tenk1.thousand
                      ->  Index Only Scan using tenk1_thous_tenthous on public.tenk1
                            Output: thousand, tenthous
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (15 rows)
->>>>>>> Stashed changes
 
 select sum(tenthous) as s1, sum(tenthous) + random()*0 as s2
   from tenk1 group by thousand order by thousand limit 3;

@@ -29,14 +29,19 @@
 -- s/\(cost=.*\)//
 -- end_matchsubs
 drop schema if exists dpe_single cascade;
+NOTICE:  schema "dpe_single" does not exist, skipping
 create schema dpe_single;
 set search_path='dpe_single';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 drop table if exists pt;
+NOTICE:  table "pt" does not exist, skipping
 drop table if exists pt1;
+NOTICE:  table "pt1" does not exist, skipping
 drop table if exists t;
+NOTICE:  table "t" does not exist, skipping
 drop table if exists t1;
+NOTICE:  table "t1" does not exist, skipping
 create table pt(dist int, pt1 text, pt2 text, pt3 text, ptid int)
 DISTRIBUTED BY (dist)
 PARTITION BY RANGE(ptid)
@@ -62,12 +67,16 @@ PARTITION BY RANGE(ptid)
           )
 ;
 create table t(dist int, tid int, t1 text, t2 text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index pt1_idx on pt using btree (pt1);
 create index ptid_idx on pt using btree (ptid);
 create index ptid_pt1_idx on pt using btree (ptid, pt1);
 insert into pt select i, 'hello' || i, 'world', 'drop this', i % 6 from generate_series(0,53) i;
 insert into t select i, i % 6, 'hello' || i, 'bar' from generate_series(0,1) i;
 create table t1(dist int, tid int, t1 text, t2 text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 select i, i % 6, 'hello' || i, 'bar' from generate_series(1,2) i;
 insert into pt1 select * from pt;
 insert into pt1 select dist, pt1, pt2, pt3, ptid-100 from pt;
@@ -80,31 +89,9 @@ analyze t1;
 -- Simple positive cases
 --
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid = ptid;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-         ->  Hash Join (actual rows=8 loops=1)
-               Hash Cond: (vector_region.c5 = vector_region_1.c2)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                       ->  Seq Scan on t (never executed)
-(21 rows)
-=======
    ->  Hash Join (actual rows=8 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = t.tid)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
@@ -121,32 +108,22 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (18 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-<<<<<<< Updated upstream
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-=======
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
     0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
     1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
     1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-<<<<<<< Updated upstream
-=======
     0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
@@ -158,30 +135,9 @@ select * from t, pt where tid = ptid;
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid + 1 = ptid;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-         ->  Hash Join (actual rows=0 loops=1)
-               Hash Cond: (vector_region.c5 = (vector_region_1.c2 + 1))
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                       ->  Seq Scan on t (never executed)
-(20 rows)
-=======
    ->  Hash Join (actual rows=8 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = (t.tid + 1))
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
@@ -198,8 +154,8 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (18 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid + 1 = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
@@ -209,14 +165,11 @@ select * from t, pt where tid + 1 = ptid;
     0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |    2 | hello2  | world | drop this |    2
     1 |   1 | hello1 | bar |    8 | hello8  | world | drop this |    2
-<<<<<<< Updated upstream
     0 |   0 | hello0 | bar |   13 | hello13 | world | drop this |    1
     0 |   0 | hello0 | bar |   25 | hello25 | world | drop this |    1
     0 |   0 | hello0 | bar |   43 | hello43 | world | drop this |    1
     1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
     1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
-=======
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    1 | hello1  | world | drop this |    1
     0 |   0 | hello0 | bar |   31 | hello31 | world | drop this |    1
     0 |   0 | hello0 | bar |   49 | hello49 | world | drop this |    1
@@ -225,39 +178,12 @@ select * from t, pt where tid + 1 = ptid;
     1 |   1 | hello1 | bar |   38 | hello38 | world | drop this |    2
     1 |   1 | hello1 | bar |   44 | hello44 | world | drop this |    2
     1 |   1 | hello1 | bar |   50 | hello50 | world | drop this |    2
-    0 |   0 | hello0 | bar |   13 | hello13 | world | drop this |    1
-    0 |   0 | hello0 | bar |   25 | hello25 | world | drop this |    1
-    0 |   0 | hello0 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
-    1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid = ptid and t1 = 'hello' || tid;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-         ->  Hash Join (actual rows=8 loops=1)
-               Hash Cond: (vector_region.c5 = t.tid)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (actual rows=2 loops=1)
-                                       Filter: (t1 = ('hello'::text || (tid)::text))
-(21 rows)
-=======
    ->  Hash Join (actual rows=8 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = t.tid)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
@@ -275,21 +201,12 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid and t1 = 'hello' || tid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-<<<<<<< Updated upstream
-=======
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
@@ -302,43 +219,18 @@ select * from t, pt where tid = ptid and t1 = 'hello' || tid;
     1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-<<<<<<< Updated upstream
     0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
     0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
     1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
     1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-=======
->>>>>>> Stashed changes
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where t1 = pt1 and ptid = tid;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  Hash Join (actual rows=2 loops=1)
-               Hash Cond: ((vector_region.c2 = vector_region_1.c3) AND (vector_region.c5 = vector_region_1.c2))
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                       ->  Seq Scan on t (never executed)
-(21 rows)
-=======
    ->  Hash Join (actual rows=2 loops=1)
          Hash Cond: ((pt_1_prt_2.pt1 = t.t1) AND (pt_1_prt_2.ptid = t.tid))
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
@@ -355,8 +247,8 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (18 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where t1 = pt1 and ptid = tid;
  dist | tid |   t1   | t2  | dist |  pt1   |  pt2  |    pt3    | ptid 
@@ -369,31 +261,9 @@ select * from t, pt where t1 = pt1 and ptid = tid;
 -- in and exists clauses
 --
 explain (costs off, timing off, summary off, analyze) select * from pt where ptid in (select tid from t where t1 = 'hello' || tid);
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-         ->  Hash Semi Join (actual rows=8 loops=1)
-               Hash Cond: (vector_region.c5 = t.tid)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (actual rows=2 loops=1)
-                                       Filter: (t1 = ('hello'::text || (tid)::text))
-(21 rows)
-=======
    ->  Hash Semi Join (actual rows=8 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = t.tid)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 1048576 buckets.
@@ -411,8 +281,8 @@ explain (costs off, timing off, summary off, analyze) select * from pt where pti
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 select * from pt where ptid in (select tid from t where t1 = 'hello' || tid);
  dist |   pt1   |  pt2  |    pt3    | ptid 
@@ -442,43 +312,31 @@ explain (costs off, timing off, summary off, analyze) select ptid from pt where 
 ---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Hash Semi Join (actual rows=1 loops=1)
-<<<<<<< Updated upstream
-         Hash Cond: (vector_region.c1 = t.tid)
-=======
          Hash Cond: (pt_1_prt_2.ptid = t.tid)
->>>>>>> Stashed changes
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 1048576 buckets.
          ->  Append (actual rows=1 loops=1)
                Partition Selectors: $0
-               ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                     ->  Seq Scan on pt_1_prt_2 (never executed)
-                           Filter: (pt1 = 'hello1'::text)
-               ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                     ->  Seq Scan on pt_1_prt_3 (never executed)
-                           Filter: (pt1 = 'hello1'::text)
-               ->  Custom Scan (VectorRegion) (never executed)
-                     ->  Seq Scan on pt_1_prt_4 (never executed)
-                           Filter: (pt1 = 'hello1'::text)
-               ->  Custom Scan (VectorRegion) (never executed)
-                     ->  Seq Scan on pt_1_prt_5 (never executed)
-                           Filter: (pt1 = 'hello1'::text)
-               ->  Custom Scan (VectorRegion) (never executed)
-                     ->  Seq Scan on pt_1_prt_6 (never executed)
-                           Filter: (pt1 = 'hello1'::text)
-               ->  Custom Scan (VectorRegion) (never executed)
-                     ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                           Filter: (pt1 = 'hello1'::text)
+               ->  Seq Scan on pt_1_prt_2 (actual rows=0 loops=1)
+                     Filter: (pt1 = 'hello1'::text)
+               ->  Seq Scan on pt_1_prt_3 (actual rows=1 loops=1)
+                     Filter: (pt1 = 'hello1'::text)
+                     Rows Removed by Filter: 2
+               ->  Seq Scan on pt_1_prt_4 (never executed)
+                     Filter: (pt1 = 'hello1'::text)
+               ->  Seq Scan on pt_1_prt_5 (never executed)
+                     Filter: (pt1 = 'hello1'::text)
+               ->  Seq Scan on pt_1_prt_6 (never executed)
+                     Filter: (pt1 = 'hello1'::text)
+               ->  Seq Scan on pt_1_prt_junk_data (never executed)
+                     Filter: (pt1 = 'hello1'::text)
          ->  Hash (actual rows=2 loops=1)
                Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
-<<<<<<< Updated upstream
-(31 rows)
-=======
+ Optimizer: Postgres-based planner
 (26 rows)
->>>>>>> Stashed changes
 
 select ptid from pt where ptid in (select tid from t where t1 = 'hello' || tid) and pt1 = 'hello1';
  ptid 
@@ -486,6 +344,9 @@ select ptid from pt where ptid in (select tid from t where t1 = 'hello' || tid) 
     1
 (1 row)
 
+-- start_ignore
+-- Known_opt_diff: MPP-21320
+-- end_ignore
 -- Disable 'CXformSelect2DynamicIndexGet' to avoid picking Dynamic Index Scan and use this test
 -- to showcase dpe alternative
 select disable_xform('CXformSelect2DynamicIndexGet');
@@ -495,31 +356,9 @@ select disable_xform('CXformSelect2DynamicIndexGet');
 (1 row)
 
 explain (costs off, timing off, summary off, analyze) select * from pt where exists (select 1 from t where tid = ptid and t1 = 'hello' || tid);
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-         ->  Hash Semi Join (actual rows=8 loops=1)
-               Hash Cond: (vector_region.c5 = t.tid)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (actual rows=2 loops=1)
-                                       Filter: (t1 = ('hello'::text || (tid)::text))
-(21 rows)
-=======
    ->  Hash Semi Join (actual rows=8 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = t.tid)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 1048576 buckets.
@@ -537,21 +376,22 @@ explain (costs off, timing off, summary off, analyze) select * from pt where exi
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 select * from pt where exists (select 1 from t where tid = ptid and t1 = 'hello' || tid);
  dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+---------+-------+-----------+------
-<<<<<<< Updated upstream
-=======
+    6 | hello6  | world | drop this |    0
+   13 | hello13 | world | drop this |    1
+   25 | hello25 | world | drop this |    1
+   43 | hello43 | world | drop this |    1
    18 | hello18 | world | drop this |    0
    24 | hello24 | world | drop this |    0
    42 | hello42 | world | drop this |    0
     7 | hello7  | world | drop this |    1
    19 | hello19 | world | drop this |    1
    37 | hello37 | world | drop this |    1
->>>>>>> Stashed changes
     0 | hello0  | world | drop this |    0
    12 | hello12 | world | drop this |    0
    30 | hello30 | world | drop this |    0
@@ -560,19 +400,6 @@ select * from pt where exists (select 1 from t where tid = ptid and t1 = 'hello'
     1 | hello1  | world | drop this |    1
    31 | hello31 | world | drop this |    1
    49 | hello49 | world | drop this |    1
-    6 | hello6  | world | drop this |    0
-   13 | hello13 | world | drop this |    1
-   25 | hello25 | world | drop this |    1
-   43 | hello43 | world | drop this |    1
-<<<<<<< Updated upstream
-   18 | hello18 | world | drop this |    0
-   24 | hello24 | world | drop this |    0
-   42 | hello42 | world | drop this |    0
-    7 | hello7  | world | drop this |    1
-   19 | hello19 | world | drop this |    1
-   37 | hello37 | world | drop this |    1
-=======
->>>>>>> Stashed changes
 (18 rows)
 
 -- enable xform
@@ -586,33 +413,11 @@ select enable_xform('CXformSelect2DynamicIndexGet');
 -- group-by on top
 --
 explain (costs off, timing off, summary off, analyze) select count(*) from t, pt where tid = ptid;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Partial Aggregate (actual rows=1 loops=1)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                     ->  Hash Join (actual rows=8 loops=1)
-                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on pt_1_prt_2 (never executed)
-                                       ->  Seq Scan on pt_1_prt_3 (never executed)
-                                       ->  Seq Scan on pt_1_prt_4 (never executed)
-                                       ->  Seq Scan on pt_1_prt_5 (never executed)
-                                       ->  Seq Scan on pt_1_prt_6 (never executed)
-                                       ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                           ->  Hash (actual rows=2 loops=1)
-                                 Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                             ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                                   ->  Seq Scan on t (never executed)
-(23 rows)
-=======
                ->  Hash Join (actual rows=8 loops=1)
                      Hash Cond: (pt_1_prt_2.ptid = t.tid)
                      Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 1048576 buckets.
@@ -629,8 +434,8 @@ explain (costs off, timing off, summary off, analyze) select count(*) from t, pt
                            ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                                        ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (20 rows)
->>>>>>> Stashed changes
 
 select count(*) from t, pt where tid = ptid;
  count 
@@ -642,38 +447,16 @@ select count(*) from t, pt where tid = ptid;
 -- window function on top
 --
 explain (costs off, timing off, summary off, analyze) select *, rank() over (order by ptid,pt1) from t, pt where tid = ptid;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  WindowAgg (actual rows=18 loops=1)
-   Order By: vector_region_2.c2, vector_region_2.c1
+   Order By: pt_1_prt_2.ptid, pt_1_prt_2.pt1
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
-         Merge Key: vector_region_2.c2, vector_region_2.c1
+         Merge Key: pt_1_prt_2.ptid, pt_1_prt_2.pt1
          ->  Sort (actual rows=8 loops=1)
-               Sort Key: vector_region_2.c2, vector_region_2.c1
+               Sort Key: pt_1_prt_2.ptid, pt_1_prt_2.pt1
                Sort Method:  quicksort  Memory: 76kB
                Executor Memory: 85kB  Segments: 3  Max: 29kB (segment 1)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                     ->  Hash Join (actual rows=8 loops=1)
-                           Hash Cond: (vector_region.c5 = vector_region_1.c2)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on pt_1_prt_2 (never executed)
-                                       ->  Seq Scan on pt_1_prt_3 (never executed)
-                                       ->  Seq Scan on pt_1_prt_4 (never executed)
-                                       ->  Seq Scan on pt_1_prt_5 (never executed)
-                                       ->  Seq Scan on pt_1_prt_6 (never executed)
-                                       ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                           ->  Hash (actual rows=2 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                             ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                                   ->  Seq Scan on t (never executed)
-(28 rows)
-=======
                ->  Hash Join (actual rows=8 loops=1)
                      Hash Cond: (pt_1_prt_2.ptid = t.tid)
                      Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
@@ -690,8 +473,8 @@ explain (costs off, timing off, summary off, analyze) select *, rank() over (ord
                            ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                                        ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (25 rows)
->>>>>>> Stashed changes
 
 select *, rank() over (order by ptid,pt1) from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid | rank 
@@ -722,50 +505,10 @@ select *, rank() over (order by ptid,pt1) from t, pt where tid = ptid;
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid = ptid
 	  union all
 	  select * from t, pt where tid + 2 = ptid;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=36 loops=1)
    ->  Append (actual rows=14 loops=1)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-               ->  Hash Join (actual rows=8 loops=1)
-                     Hash Cond: (vector_region.c5 = vector_region_1.c2)
-                     Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 131072 buckets.
-                     ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                           ->  Append (never executed)
-                                 Partition Selectors: $0
-                                 ->  Seq Scan on pt_1_prt_2 (never executed)
-                                 ->  Seq Scan on pt_1_prt_3 (never executed)
-                                 ->  Seq Scan on pt_1_prt_4 (never executed)
-                                 ->  Seq Scan on pt_1_prt_5 (never executed)
-                                 ->  Seq Scan on pt_1_prt_6 (never executed)
-                                 ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                     ->  Hash (actual rows=2 loops=1)
-                           Buckets: 131072  Batches: 1  Memory Usage: 1025kB
-                           ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                             ->  Seq Scan on t (never executed)
-         ->  Custom Scan (VectorRegion) (actual rows=7 loops=1)
-               ->  Hash Join (actual rows=0 loops=1)
-                     Hash Cond: (vector_region_3.c5 = (vector_region_4.c2 + 2))
-                     ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                           ->  Append (never executed)
-                                 Partition Selectors: $1
-                                 ->  Seq Scan on pt_1_prt_2 pt_1_prt_2_1 (never executed)
-                                 ->  Seq Scan on pt_1_prt_3 pt_1_prt_3_1 (never executed)
-                                 ->  Seq Scan on pt_1_prt_4 pt_1_prt_4_1 (never executed)
-                                 ->  Seq Scan on pt_1_prt_5 pt_1_prt_5_1 (never executed)
-                                 ->  Seq Scan on pt_1_prt_6 pt_1_prt_6_1 (never executed)
-                                 ->  Seq Scan on pt_1_prt_junk_data pt_1_prt_junk_data_1 (never executed)
-                     ->  Hash (actual rows=2 loops=1)
-                           Buckets: 131072  Batches: 1  Memory Usage: 1025kB
-                           ->  Partition Selector (selector id: $1) (actual rows=2 loops=1)
-                                 ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                             ->  Seq Scan on t t_1 (never executed)
-(40 rows)
-=======
          ->  Hash Join (actual rows=8 loops=1)
                Hash Cond: (pt_1_prt_2.ptid = t.tid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
@@ -798,28 +541,14 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Partition Selector (selector id: $1) (actual rows=2 loops=1)
                            ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
                                  ->  Seq Scan on t t_1 (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (35 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid
 	  union all
 	  select * from t, pt where tid + 2 = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
-    0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
-    0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
-    0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    0 |   0 | hello0 | bar |   20 | hello20 | world | drop this |    2
-    0 |   0 | hello0 | bar |   26 | hello26 | world | drop this |    2
-    0 |   0 | hello0 | bar |   38 | hello38 | world | drop this |    2
-    0 |   0 | hello0 | bar |   44 | hello44 | world | drop this |    2
-    0 |   0 | hello0 | bar |   50 | hello50 | world | drop this |    2
-    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
     0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
@@ -842,6 +571,20 @@ select * from t, pt where tid = ptid
     1 |   1 | hello1 | bar |   39 | hello39 | world | drop this |    3
     1 |   1 | hello1 | bar |   45 | hello45 | world | drop this |    3
     1 |   1 | hello1 | bar |   51 | hello51 | world | drop this |    3
+    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
+    0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
+    0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
+    0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
+    0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |   20 | hello20 | world | drop this |    2
+    0 |   0 | hello0 | bar |   26 | hello26 | world | drop this |    2
+    0 |   0 | hello0 | bar |   38 | hello38 | world | drop this |    2
+    0 |   0 | hello0 | bar |   44 | hello44 | world | drop this |    2
+    0 |   0 | hello0 | bar |   50 | hello50 | world | drop this |    2
+    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
 (36 rows)
 
 --
@@ -852,53 +595,13 @@ explain (costs off, timing off, summary off, analyze) select count(*) from
 	  union all
 	  select * from t, pt where tid + 2 = ptid
 	  ) foo;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                     QUERY PLAN                                                      
+---------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Partial Aggregate (actual rows=1 loops=1)
                ->  Append (actual rows=14 loops=1)
                      ->  Subquery Scan on "*SELECT* 1" (actual rows=8 loops=1)
-<<<<<<< Updated upstream
-                           ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                                 ->  Hash Join (actual rows=0 loops=1)
-                                       Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                             ->  Append (never executed)
-                                                   Partition Selectors: $0
-                                                   ->  Seq Scan on pt_1_prt_2 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_3 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_4 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_5 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_6 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                                       ->  Hash (actual rows=2 loops=1)
-                                             Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                             ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                                                   ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                                         ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                                               ->  Seq Scan on t (never executed)
-                     ->  Subquery Scan on "*SELECT* 2" (actual rows=7 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=7 loops=1)
-                                 ->  Hash Join (actual rows=0 loops=1)
-                                       Hash Cond: (vector_region_3.c1 = (vector_region_4.c1 + 2))
-                                       ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                             ->  Append (never executed)
-                                                   Partition Selectors: $1
-                                                   ->  Seq Scan on pt_1_prt_2 pt_1_prt_2_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_3 pt_1_prt_3_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_4 pt_1_prt_4_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_5 pt_1_prt_5_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_6 pt_1_prt_6_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_junk_data pt_1_prt_junk_data_1 (never executed)
-                                       ->  Hash (actual rows=2 loops=1)
-                                             Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                             ->  Partition Selector (selector id: $1) (actual rows=2 loops=1)
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
-                                                         ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                                               ->  Seq Scan on t t_1 (never executed)
-(43 rows)
-=======
                            ->  Hash Join (actual rows=8 loops=1)
                                  Hash Cond: (pt_1_prt_2.ptid = t.tid)
                                  Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 524288 buckets.
@@ -932,8 +635,8 @@ explain (costs off, timing off, summary off, analyze) select count(*) from
                                        ->  Partition Selector (selector id: $1) (actual rows=2 loops=1)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
                                                    ->  Seq Scan on t t_1 (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (39 rows)
->>>>>>> Stashed changes
 
 select count(*) from
 	( select * from t, pt where tid = ptid
@@ -956,23 +659,11 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
    ->  Nested Loop (actual rows=8 loops=1)
-         Join Filter: (vector_region.c2 = vector_region_1.c5)
+         Join Filter: (t.tid = pt_1_prt_2.ptid)
          Rows Removed by Join Filter: 30
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-               ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                     ->  Seq Scan on t (never executed)
+               ->  Seq Scan on t (actual rows=2 loops=1)
          ->  Materialize (actual rows=20 loops=2)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-(17 rows)
-=======
                ->  Append (actual rows=20 loops=1)
                      ->  Seq Scan on pt_1_prt_2 (actual rows=5 loops=1)
                      ->  Seq Scan on pt_1_prt_3 (actual rows=3 loops=1)
@@ -980,21 +671,12 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Seq Scan on pt_1_prt_5 (actual rows=5 loops=1)
                      ->  Seq Scan on pt_1_prt_6 (actual rows=4 loops=1)
                      ->  Seq Scan on pt_1_prt_junk_data (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (15 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-<<<<<<< Updated upstream
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-=======
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
@@ -1003,19 +685,16 @@ select * from t, pt where tid = ptid;
     1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
     1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
     1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-<<<<<<< Updated upstream
-=======
     0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
     0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
     1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
     1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
->>>>>>> Stashed changes
+    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
+    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
+    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
 (18 rows)
 
 --
@@ -1026,16 +705,18 @@ set enable_seqscan=off;
 set enable_indexscan=on;
 set enable_bitmapscan=off;
 set enable_hashjoin=off;
+-- start_ignore
+-- Known_opt_diff: MPP-21322
+-- end_ignore
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid = ptid and pt1 = 'hello0';
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Nested Loop (actual rows=1 loops=1)
-         Join Filter: (vector_region.c2 = pt_1_prt_2.ptid)
+         Join Filter: (t.tid = pt_1_prt_2.ptid)
          Rows Removed by Join Filter: 1
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-               ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                     ->  Seq Scan on t (never executed)
+               ->  Seq Scan on t (actual rows=2 loops=1)
          ->  Materialize (actual rows=1 loops=2)
                ->  Append (actual rows=1 loops=1)
                      ->  Index Scan using pt_1_prt_2_pt1_idx on pt_1_prt_2 (actual rows=1 loops=1)
@@ -1050,11 +731,8 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                            Index Cond: (pt1 = 'hello0'::text)
                      ->  Index Scan using pt_1_prt_junk_data_pt1_idx on pt_1_prt_junk_data (actual rows=0 loops=1)
                            Index Cond: (pt1 = 'hello0'::text)
-<<<<<<< Updated upstream
-(22 rows)
-=======
+ Optimizer: Postgres-based planner
 (21 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid and pt1 = 'hello0';
  dist | tid |   t1   | t2  | dist |  pt1   |  pt2  |    pt3    | ptid 
@@ -1074,11 +752,10 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
 ------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=18 loops=1)
    ->  Nested Loop (actual rows=8 loops=1)
-         Join Filter: (vector_region.c2 = pt_1_prt_2.ptid)
+         Join Filter: (t.tid = pt_1_prt_2.ptid)
          Rows Removed by Join Filter: 30
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-               ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                     ->  Seq Scan on t (never executed)
+               ->  Seq Scan on t (actual rows=2 loops=1)
          ->  Materialize (actual rows=20 loops=2)
                ->  Append (actual rows=20 loops=1)
                      ->  Index Scan using pt_1_prt_2_ptid_pt1_idx on pt_1_prt_2 (actual rows=5 loops=1)
@@ -1087,11 +764,8 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Index Scan using pt_1_prt_5_ptid_pt1_idx on pt_1_prt_5 (actual rows=5 loops=1)
                      ->  Index Scan using pt_1_prt_6_ptid_pt1_idx on pt_1_prt_6 (actual rows=4 loops=1)
                      ->  Index Scan using pt_1_prt_junk_data_ptid_pt1_idx on pt_1_prt_junk_data (actual rows=3 loops=1)
-<<<<<<< Updated upstream
-(16 rows)
-=======
+ Optimizer: Postgres-based planner
 (15 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
@@ -1102,13 +776,10 @@ select * from t, pt where tid = ptid;
     1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
     1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-<<<<<<< Updated upstream
-=======
     0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
@@ -1117,13 +788,6 @@ select * from t, pt where tid = ptid;
     1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
     1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
     1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-<<<<<<< Updated upstream
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-=======
->>>>>>> Stashed changes
 (18 rows)
 
 --
@@ -1134,29 +798,6 @@ set enable_seqscan=on;
 set enable_hashjoin=on;
 set enable_nestloop=off;
 explain (costs off, timing off, summary off, analyze) select * from t, pt where t1 = pt1;
-<<<<<<< Updated upstream
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  Hash Join (actual rows=2 loops=1)
-               Hash Cond: (vector_region.c2 = vector_region_1.c3)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(19 rows)
-=======
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
@@ -1174,8 +815,8 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                      ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (16 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where t1 = pt1;
  dist | tid |   t1   | t2  | dist |  pt1   |  pt2  |    pt3    | ptid 
@@ -1189,23 +830,11 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=81 loops=1)
    ->  Nested Loop (actual rows=31 loops=1)
-         Join Filter: (vector_region.c2 < vector_region_1.c5)
+         Join Filter: (t.tid < pt_1_prt_2.ptid)
          Rows Removed by Join Filter: 9
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-               ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                     ->  Seq Scan on t (never executed)
+               ->  Seq Scan on t (actual rows=2 loops=1)
          ->  Materialize (actual rows=20 loops=2)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-                           ->  Seq Scan on pt_1_prt_6 (never executed)
-                           ->  Seq Scan on pt_1_prt_junk_data (never executed)
-(17 rows)
-=======
                ->  Append (actual rows=20 loops=1)
                      ->  Seq Scan on pt_1_prt_2 (actual rows=5 loops=1)
                      ->  Seq Scan on pt_1_prt_3 (actual rows=3 loops=1)
@@ -1213,46 +842,12 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Seq Scan on pt_1_prt_5 (actual rows=5 loops=1)
                      ->  Seq Scan on pt_1_prt_6 (actual rows=4 loops=1)
                      ->  Seq Scan on pt_1_prt_junk_data (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (15 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where tid < ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-<<<<<<< Updated upstream
-=======
-    0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
-    0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
-    0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
-    0 |   0 | hello0 | bar |    2 | hello2  | world | drop this |    2
-    0 |   0 | hello0 | bar |    8 | hello8  | world | drop this |    2
-    0 |   0 | hello0 | bar |    3 | hello3  | world | drop this |    3
-    0 |   0 | hello0 | bar |   27 | hello27 | world | drop this |    3
-    0 |   0 | hello0 | bar |   39 | hello39 | world | drop this |    3
-    0 |   0 | hello0 | bar |   45 | hello45 | world | drop this |    3
-    0 |   0 | hello0 | bar |   51 | hello51 | world | drop this |    3
-    0 |   0 | hello0 | bar |    4 | hello4  | world | drop this |    4
-    0 |   0 | hello0 | bar |   16 | hello16 | world | drop this |    4
-    0 |   0 | hello0 | bar |   22 | hello22 | world | drop this |    4
-    0 |   0 | hello0 | bar |   34 | hello34 | world | drop this |    4
-    0 |   0 | hello0 | bar |   29 | hello29 | world | drop this |    5
-    0 |   0 | hello0 | bar |   41 | hello41 | world | drop this |    5
-    0 |   0 | hello0 | bar |   53 | hello53 | world | drop this |    5
-    1 |   1 | hello1 | bar |    2 | hello2  | world | drop this |    2
-    1 |   1 | hello1 | bar |    8 | hello8  | world | drop this |    2
-    1 |   1 | hello1 | bar |    3 | hello3  | world | drop this |    3
-    1 |   1 | hello1 | bar |   27 | hello27 | world | drop this |    3
-    1 |   1 | hello1 | bar |   39 | hello39 | world | drop this |    3
-    1 |   1 | hello1 | bar |   45 | hello45 | world | drop this |    3
-    1 |   1 | hello1 | bar |   51 | hello51 | world | drop this |    3
-    1 |   1 | hello1 | bar |    4 | hello4  | world | drop this |    4
-    1 |   1 | hello1 | bar |   16 | hello16 | world | drop this |    4
-    1 |   1 | hello1 | bar |   22 | hello22 | world | drop this |    4
-    1 |   1 | hello1 | bar |   34 | hello34 | world | drop this |    4
-    1 |   1 | hello1 | bar |   29 | hello29 | world | drop this |    5
-    1 |   1 | hello1 | bar |   41 | hello41 | world | drop this |    5
-    1 |   1 | hello1 | bar |   53 | hello53 | world | drop this |    5
->>>>>>> Stashed changes
     0 |   0 | hello0 | bar |    1 | hello1  | world | drop this |    1
     0 |   0 | hello0 | bar |   31 | hello31 | world | drop this |    1
     0 |   0 | hello0 | bar |   49 | hello49 | world | drop this |    1
@@ -1303,7 +898,6 @@ select * from t, pt where tid < ptid;
     1 |   1 | hello1 | bar |    5 | hello5  | world | drop this |    5
     1 |   1 | hello1 | bar |   11 | hello11 | world | drop this |    5
     1 |   1 | hello1 | bar |   17 | hello17 | world | drop this |    5
-<<<<<<< Updated upstream
     0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
     0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
     0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
@@ -1335,8 +929,6 @@ select * from t, pt where tid < ptid;
     1 |   1 | hello1 | bar |   29 | hello29 | world | drop this |    5
     1 |   1 | hello1 | bar |   41 | hello41 | world | drop this |    5
     1 |   1 | hello1 | bar |   53 | hello53 | world | drop this |    5
-=======
->>>>>>> Stashed changes
 (81 rows)
 
 reset enable_indexscan;
@@ -1348,40 +940,9 @@ reset enable_nestloop;
 --
 -- one of the joined tables can be used for partition elimination, the other can not
 explain (costs off, timing off, summary off, analyze) select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=36 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=16 loops=1)
-         ->  Hash Join (actual rows=16 loops=1)
-               Hash Cond: (vector_region_2.c4 = vector_region_3.c4)
-               Extra Text: (seg1)   Hash chain length 2.0 avg, 2 max, using 1 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                     ->  Hash Join (actual rows=8 loops=1)
-                           Hash Cond: (vector_region.c5 = vector_region_1.c2)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 2 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on pt_1_prt_2 (never executed)
-                                       ->  Seq Scan on pt_1_prt_3 (never executed)
-                                       ->  Seq Scan on pt_1_prt_4 (never executed)
-                                       ->  Seq Scan on pt_1_prt_5 (never executed)
-                                       ->  Seq Scan on pt_1_prt_6 (never executed)
-                                       ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                           ->  Hash (actual rows=2 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
-                                             ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                                   ->  Seq Scan on t1 (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(30 rows)
-=======
    ->  Hash Join (actual rows=16 loops=1)
          Hash Cond: (t1.t2 = t.t2)
          Extra Text: (seg1)   Hash chain length 2.0 avg, 2 max, using 1 of 262144 buckets.
@@ -1405,13 +966,12 @@ explain (costs off, timing off, summary off, analyze) select * from t, t1, pt wh
                Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=2 loops=1)
                      ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (25 rows)
->>>>>>> Stashed changes
 
 select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
  dist | tid |   t1   | t2  | dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+-----+--------+-----+------+---------+-------+-----------+------
-<<<<<<< Updated upstream
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
@@ -1422,8 +982,6 @@ select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
     1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
-=======
->>>>>>> Stashed changes
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
     0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
@@ -1450,19 +1008,6 @@ select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   44 | hello44 | world | drop this |    2
     1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   50 | hello50 | world | drop this |    2
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   50 | hello50 | world | drop this |    2
-<<<<<<< Updated upstream
-=======
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
->>>>>>> Stashed changes
 (36 rows)
 
 -- Both joined tables can be used for partition elimination. Only partitions
@@ -1474,41 +1019,9 @@ insert into t1 select i, -100, 'dummy' from generate_series(1,10) i;
 analyze t;
 analyze t1;
 explain (costs off, timing off, summary off, analyze) select * from t, t1, pt where t1.tid = ptid and t.tid = ptid;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=9 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-         ->  Hash Join (actual rows=3 loops=1)
-               Hash Cond: (vector_region_2.c9 = vector_region_3.c2)
-               Extra Text: (seg0)   Hash chain length 4.0 avg, 10 max, using 3 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                     ->  Hash Join (actual rows=8 loops=1)
-                           Hash Cond: (vector_region.c5 = vector_region_1.c2)
-                           Extra Text: (seg1)   Hash chain length 4.0 avg, 10 max, using 3 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0, $1
-                                       ->  Seq Scan on pt_1_prt_2 (never executed)
-                                       ->  Seq Scan on pt_1_prt_3 (never executed)
-                                       ->  Seq Scan on pt_1_prt_4 (never executed)
-                                       ->  Seq Scan on pt_1_prt_5 (never executed)
-                                       ->  Seq Scan on pt_1_prt_6 (never executed)
-                                       ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                           ->  Hash (actual rows=12 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=12 loops=1)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=12 loops=1)
-                                             ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-                                                   ->  Seq Scan on t (never executed)
-               ->  Hash (actual rows=12 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $1) (actual rows=12 loops=1)
-                           ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=12 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=6 loops=1)
-                                       ->  Seq Scan on t1 (never executed)
-(31 rows)
-=======
    ->  Hash Join (actual rows=3 loops=1)
          Hash Cond: (pt_1_prt_2.ptid = t1.tid)
          Extra Text: (seg0)   Hash chain length 4.0 avg, 10 max, using 3 of 262144 buckets.
@@ -1533,18 +1046,18 @@ explain (costs off, timing off, summary off, analyze) select * from t, t1, pt wh
                ->  Partition Selector (selector id: $1) (actual rows=12 loops=1)
                      ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=12 loops=1)
                            ->  Seq Scan on t1 (actual rows=6 loops=1)
+ Optimizer: Postgres-based planner
 (26 rows)
->>>>>>> Stashed changes
 
 select * from t, t1, pt where t1.tid = ptid and t.tid = ptid;
  dist | tid |   t1   | t2  | dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
@@ -1559,49 +1072,9 @@ begin;
 set local from_collapse_limit = 1;
 set local join_collapse_limit = 1;
 explain (costs off, timing off, summary off, analyze) select * from t1 inner join (select pt1.*, pt2.ptid as ptid2 from pt as pt1, pt as pt2 WHERE pt1.ptid <= pt2.ptid and pt1.dist = pt2.dist ) as ptx ON t1.dist = ptx.dist and t1.tid = ptx.ptid and t1.tid = ptx.ptid2;
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-<<<<<<< Updated upstream
-   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-         ->  Hash Join (actual rows=1 loops=1)
-               Hash Cond: ((vector_region_2.c1 = vector_region_3.c1) AND (vector_region_2.c5 = vector_region_3.c2))
-               Join Filter: ((vector_region_3.c2 <= vector_region_2.c6) AND (vector_region_2.c5 <= vector_region_3.c2))
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                     ->  Hash Join (actual rows=20 loops=1)
-                           Hash Cond: ((vector_region.c1 = vector_region_1.c2) AND (vector_region.c5 = vector_region_1.c1))
-                           Join Filter: (vector_region.c5 <= vector_region_1.c1)
-                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 20 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0, $1
-                                       ->  Seq Scan on pt_1_prt_2 pt1 (never executed)
-                                       ->  Seq Scan on pt_1_prt_3 pt1_1 (never executed)
-                                       ->  Seq Scan on pt_1_prt_4 pt1_2 (never executed)
-                                       ->  Seq Scan on pt_1_prt_5 pt1_3 (never executed)
-                                       ->  Seq Scan on pt_1_prt_6 pt1_4 (never executed)
-                                       ->  Seq Scan on pt_1_prt_junk_data pt1_5 (never executed)
-                           ->  Hash (actual rows=20 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=20 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=20 loops=1)
-                                             ->  Append (never executed)
-                                                   Partition Selectors: $2
-                                                   ->  Seq Scan on pt_1_prt_2 pt2 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_3 pt2_1 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_4 pt2_2 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_5 pt2_3 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_6 pt2_4 (never executed)
-                                                   ->  Seq Scan on pt_1_prt_junk_data pt2_5 (never executed)
-               ->  Hash (actual rows=1 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $2) (actual rows=1 loops=1)
-                           ->  Partition Selector (selector id: $1) (actual rows=1 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                       ->  Seq Scan on t1 (never executed)
-(39 rows)
-=======
    ->  Hash Join (actual rows=1 loops=1)
          Hash Cond: ((pt1.dist = t1.dist) AND (pt1.ptid = t1.tid))
          Join Filter: ((t1.tid <= pt2.ptid) AND (pt1.ptid <= t1.tid))
@@ -1634,8 +1107,8 @@ explain (costs off, timing off, summary off, analyze) select * from t1 inner joi
                ->  Partition Selector (selector id: $2) (actual rows=1 loops=1)
                      ->  Partition Selector (selector id: $1) (actual rows=1 loops=1)
                            ->  Seq Scan on t1 (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (34 rows)
->>>>>>> Stashed changes
 
 rollback;
 --
@@ -1643,48 +1116,14 @@ rollback;
 -- not projection capable.
 --
 explain (costs off, timing off, summary off, analyze) select * from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0' order by pt1.dist;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=9 loops=1)
-   Merge Key: vector_region_2.c6
+   Merge Key: pt1_1_prt_2.dist
    ->  Sort (actual rows=5 loops=1)
-         Sort Key: vector_region_2.c6
+         Sort Key: pt1_1_prt_2.dist
          Sort Method:  quicksort  Memory: 75kB
          Executor Memory: 77kB  Segments: 3  Max: 26kB (segment 1)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-               ->  Hash Join (actual rows=5 loops=1)
-                     Hash Cond: (vector_region.c5 = vector_region_1.c5)
-                     Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
-                     ->  Custom Scan (VectorRegion) (actual rows=40 loops=1)
-                           ->  Append (never executed)
-                                 Partition Selectors: $0
-                                 ->  Seq Scan on pt1_1_prt_2 (never executed)
-                                 ->  Seq Scan on pt1_1_prt_3 (never executed)
-                                 ->  Seq Scan on pt1_1_prt_4 (never executed)
-                                 ->  Seq Scan on pt1_1_prt_5 (never executed)
-                                 ->  Seq Scan on pt1_1_prt_6 (never executed)
-                                 ->  Seq Scan on pt1_1_prt_junk_data (never executed)
-                     ->  Hash (actual rows=1 loops=1)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                           ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                             ->  Append (never executed)
-                                                   ->  Seq Scan on pt_1_prt_2 (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-                                                   ->  Seq Scan on pt_1_prt_3 (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-                                                   ->  Seq Scan on pt_1_prt_4 (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-                                                   ->  Seq Scan on pt_1_prt_5 (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-                                                   ->  Seq Scan on pt_1_prt_6 (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-                                                   ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                                                         Filter: (pt1 = 'hello0'::text)
-(38 rows)
-=======
          ->  Hash Join (actual rows=5 loops=1)
                Hash Cond: (pt1_1_prt_2.ptid = pt_1_prt_2.ptid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 262144 buckets.
@@ -1714,8 +1153,8 @@ explain (costs off, timing off, summary off, analyze) select * from pt, pt1 wher
                                              Filter: (pt1 = 'hello0'::text)
                                        ->  Seq Scan on pt_1_prt_junk_data (actual rows=0 loops=1)
                                              Filter: (pt1 = 'hello0'::text)
+ Optimizer: Postgres-based planner
 (36 rows)
->>>>>>> Stashed changes
 
 select * from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0' order by pt1.dist;
  dist |  pt1   |  pt2  |    pt3    | ptid | dist |   pt1   |  pt2  |    pt3    | ptid 
@@ -1732,50 +1171,11 @@ select * from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0' order by pt
 (9 rows)
 
 explain (costs off, timing off, summary off, analyze) select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
-                                                  QUERY PLAN                                                   
----------------------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Partial Aggregate (actual rows=1 loops=1)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-                     ->  Hash Join (actual rows=5 loops=1)
-                           Hash Cond: (vector_region.c1 = vector_region_1.c1)
-                           Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=40 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on pt1_1_prt_2 (never executed)
-                                       ->  Seq Scan on pt1_1_prt_3 (never executed)
-                                       ->  Seq Scan on pt1_1_prt_4 (never executed)
-                                       ->  Seq Scan on pt1_1_prt_5 (never executed)
-                                       ->  Seq Scan on pt1_1_prt_6 (never executed)
-                                       ->  Seq Scan on pt1_1_prt_junk_data (never executed)
-                           ->  Hash (actual rows=1 loops=1)
-                                 Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                                 ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
-                                       ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
-                                             ->  Append (actual rows=1 loops=1)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_2 (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_3 (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_4 (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_5 (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_6 (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
-                                                         ->  Seq Scan on pt_1_prt_junk_data (never executed)
-                                                               Filter: (pt1 = 'hello0'::text)
-(40 rows)
-=======
                ->  Hash Join (actual rows=5 loops=1)
                      Hash Cond: (pt1_1_prt_2.ptid = pt_1_prt_2.ptid)
                      Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 1048576 buckets.
@@ -1805,8 +1205,8 @@ explain (costs off, timing off, summary off, analyze) select count(*) from pt, p
                                                    Filter: (pt1 = 'hello0'::text)
                                              ->  Seq Scan on pt_1_prt_junk_data (actual rows=0 loops=1)
                                                    Filter: (pt1 = 'hello0'::text)
+ Optimizer: Postgres-based planner
 (33 rows)
->>>>>>> Stashed changes
 
 select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
  count 
@@ -1820,6 +1220,8 @@ select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
 drop table if exists pt;
 drop table if exists t;
 create table t(id int, a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(id int, b int) DISTRIBUTED BY (id) PARTITION BY RANGE(b) (START (0) END (5) EVERY (1));
 insert into t select i, i from generate_series(0,4) i;
 insert into pt select i, i from generate_series(0,4) i;
@@ -1834,30 +1236,19 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
    ->  Nested Loop (actual rows=3 loops=1)
-         Join Filter: (vector_region.c2 = vector_region_1.c2)
+         Join Filter: (t.a = pt_1_prt_1.b)
          Rows Removed by Join Filter: 12
          ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=5 loops=1)
-               ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                     ->  Seq Scan on t (never executed)
+               ->  Seq Scan on t (actual rows=3 loops=1)
          ->  Materialize (actual rows=3 loops=5)
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on pt_1_prt_1 (never executed)
-                           ->  Seq Scan on pt_1_prt_2 (never executed)
-                           ->  Seq Scan on pt_1_prt_3 (never executed)
-                           ->  Seq Scan on pt_1_prt_4 (never executed)
-                           ->  Seq Scan on pt_1_prt_5 (never executed)
-(16 rows)
-=======
                ->  Append (actual rows=3 loops=1)
                      ->  Seq Scan on pt_1_prt_1 (actual rows=1 loops=1)
                      ->  Seq Scan on pt_1_prt_2 (actual rows=1 loops=1)
                      ->  Seq Scan on pt_1_prt_3 (actual rows=1 loops=1)
                      ->  Seq Scan on pt_1_prt_4 (actual rows=1 loops=1)
                      ->  Seq Scan on pt_1_prt_5 (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where a = b;
  id | a | id | b 
@@ -1876,6 +1267,8 @@ rollback;
 drop table if exists t;
 drop table if exists pt;
 create table t(a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(b int) DISTRIBUTED BY (b) PARTITION BY RANGE(b)
 (START (0) END (5) EVERY (1));
 begin;
@@ -1897,25 +1290,19 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
 --------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
    ->  Nested Loop (actual rows=0 loops=1)
-         Join Filter: (vector_region_1.c1 = vector_region.c1)
-         ->  Custom Scan (VectorRegion) (actual rows=1002 loops=1)
-               ->  Append (never executed)
-                     Partition Selectors: $0
-                     ->  Seq Scan on pt_1_prt_1 (never executed)
-                     ->  Seq Scan on pt_1_prt_2 (never executed)
-                     ->  Seq Scan on pt_1_prt_3 (never executed)
-                     ->  Seq Scan on pt_1_prt_4 (never executed)
-                     ->  Seq Scan on pt_1_prt_5 (never executed)
-         ->  Materialize (actual rows=3 loops=4)
+         Join Filter: (t.a = pt_1_prt_1.b)
+         ->  Append (actual rows=0 loops=1)
+               Partition Selectors: $0
+               ->  Seq Scan on pt_1_prt_1 (never executed)
+               ->  Seq Scan on pt_1_prt_2 (never executed)
+               ->  Seq Scan on pt_1_prt_3 (never executed)
+               ->  Seq Scan on pt_1_prt_4 (never executed)
+               ->  Seq Scan on pt_1_prt_5 (never executed)
+         ->  Materialize (actual rows=1 loops=1)
                ->  Partition Selector (selector id: $0) (actual rows=4 loops=1)
-<<<<<<< Updated upstream
-                     ->  Custom Scan (VectorRegion) (actual rows=4 loops=1)
-                           ->  Seq Scan on t (never executed)
-(16 rows)
-=======
                      ->  Seq Scan on t (actual rows=4 loops=1)
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 select * from t, pt where a = b;
  a | b 
@@ -1927,11 +1314,14 @@ rollback;
 -- Multi-level partitions
 --
 drop schema if exists dpe_multi cascade;
+NOTICE:  schema "dpe_multi" does not exist, skipping
 create schema dpe_multi;
 set search_path='dpe_multi';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 create table dim1(dist int, pid int, code text, t1 text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dim1 values (1, 0, 'OH', 'world1');
 insert into dim1 values (1, 1, 'OH', 'world2');
 insert into dim1 values (1, 100, 'GA', 'world2'); -- should not have a match at all
@@ -1950,6 +1340,8 @@ subpartition template
  end (4)
  every (1)
 );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into fact1 select 1, i % 4 , 'OH', i from generate_series (1,100) i;
 insert into fact1 select 1, i % 4 , 'CA', i + 10000 from generate_series (1,100) i;
 --
@@ -1957,39 +1349,6 @@ insert into fact1 select 1, i % 4 , 'CA', i + 10000 from generate_series (1,100)
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
-<<<<<<< Updated upstream
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: vector_region_2.u
-   ->  Sort (actual rows=50 loops=1)
-         Sort Key: vector_region_2.u
-         Sort Method:  quicksort  Memory: 79kB
-         Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
-         ->  Custom Scan (VectorRegion) (actual rows=50 loops=1)
-               ->  Hash Join (actual rows=0 loops=1)
-                     Hash Cond: ((vector_region.c2 = vector_region_1.c2) AND (vector_region.c3 = vector_region_1.c3))
-                     ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                           ->  Append (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-                     ->  Hash (actual rows=3 loops=1)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                       ->  Seq Scan on dim1 (never executed)
-(29 rows)
-=======
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
@@ -2019,8 +1378,8 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                            ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (28 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2079,41 +1438,6 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.c
 
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
-<<<<<<< Updated upstream
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: vector_region_2.u
-   ->  Sort (actual rows=50 loops=1)
-         Sort Key: vector_region_2.u
-         Sort Method:  quicksort  Memory: 79kB
-         Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
-         ->  Custom Scan (VectorRegion) (actual rows=50 loops=1)
-               ->  Hash Join (actual rows=0 loops=1)
-                     Hash Cond: ((vector_region.c2 = vector_region_1.c2) AND (vector_region.c3 = vector_region_1.c3))
-                     ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                           ->  Append (never executed)
-                                 Partition Selectors: $0
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-                     ->  Hash (actual rows=3 loops=1)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                           ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                             ->  Seq Scan on dim1 (never executed)
-(31 rows)
-=======
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
@@ -2145,8 +1469,8 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (30 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2211,24 +1535,14 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=100 loops=1)
-<<<<<<< Updated upstream
-   Merge Key: vector_region_2.u
-   ->  Sort (actual rows=100 loops=1)
-         Sort Key: vector_region_2.u
-=======
    Merge Key: vector_region_1.u
    ->  Sort (actual rows=100 loops=1)
          Sort Key: vector_region_1.u
->>>>>>> Stashed changes
          Sort Method:  quicksort  Memory: 83kB
          Executor Memory: 82kB  Segments: 3  Max: 32kB (segment 1)
          ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
                ->  Hash Join (actual rows=0 loops=1)
-<<<<<<< Updated upstream
-                     Hash Cond: (vector_region.c2 = vector_region_1.c2)
-=======
                      Hash Cond: (vector_region.c2 = dim1.pid)
->>>>>>> Stashed changes
                      ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
                            ->  Append (never executed)
                                  ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
@@ -2246,14 +1560,9 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      ->  Hash (actual rows=3 loops=1)
                            Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-<<<<<<< Updated upstream
-                                 ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                       ->  Seq Scan on dim1 (never executed)
-(29 rows)
-=======
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (28 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |   u   
@@ -2365,24 +1674,14 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                                                QUERY PLAN                                                
 ---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=100 loops=1)
-<<<<<<< Updated upstream
-   Merge Key: vector_region_2.u
-   ->  Sort (actual rows=100 loops=1)
-         Sort Key: vector_region_2.u
-=======
    Merge Key: vector_region_1.u
    ->  Sort (actual rows=100 loops=1)
          Sort Key: vector_region_1.u
->>>>>>> Stashed changes
          Sort Method:  quicksort  Memory: 83kB
          Executor Memory: 82kB  Segments: 3  Max: 32kB (segment 1)
          ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
                ->  Hash Join (actual rows=0 loops=1)
-<<<<<<< Updated upstream
-                     Hash Cond: (vector_region.c2 = vector_region_1.c2)
-=======
                      Hash Cond: (vector_region.c2 = dim1.pid)
->>>>>>> Stashed changes
                      ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
                            ->  Append (never executed)
                                  Partition Selectors: $0
@@ -2402,14 +1701,9 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                            Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                            ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-<<<<<<< Updated upstream
-                                       ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                             ->  Seq Scan on dim1 (never executed)
-(31 rows)
-=======
                                        ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (30 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |   u   
@@ -2522,34 +1816,6 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze)
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
-<<<<<<< Updated upstream
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-         ->  Hash Join (actual rows=200 loops=1)
-               Hash Cond: ((vector_region.c1 = vector_region_1.c1) AND (vector_region.c3 = vector_region_1.c3))
-               Extra Text: (seg1)   Hash chain length 1.5 avg, 2 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-               ->  Hash (actual rows=3 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                           ->  Seq Scan on dim1 (never executed)
-(24 rows)
-=======
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
@@ -2573,8 +1839,8 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
          ->  Hash (actual rows=3 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (22 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2784,36 +2050,6 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze)
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
-<<<<<<< Updated upstream
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-         ->  Hash Join (actual rows=200 loops=1)
-               Hash Cond: ((vector_region.c1 = vector_region_1.c1) AND (vector_region.c3 = vector_region_1.c3))
-               Extra Text: (seg1)   Hash chain length 1.5 avg, 2 max, using 2 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-               ->  Hash (actual rows=3 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                 ->  Seq Scan on dim1 (never executed)
-(26 rows)
-=======
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
@@ -2839,8 +2075,8 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (24 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -3052,40 +2288,14 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
-<<<<<<< Updated upstream
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
-=======
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: vector_region_2.u
+   Merge Key: fact1_1_prt_1_2_prt_oh.u
    ->  Sort (actual rows=50 loops=1)
-         Sort Key: vector_region_2.u
+         Sort Key: fact1_1_prt_1_2_prt_oh.u
          Sort Method:  quicksort  Memory: 79kB
          Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion) (actual rows=50 loops=1)
-               ->  Hash Join (actual rows=0 loops=1)
-                     Hash Cond: (vector_region.c2 = vector_region_1.c2)
-                     ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
-                           ->  Append (never executed)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                     ->  Hash (actual rows=3 loops=1)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-                                 ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                       ->  Seq Scan on dim1 (never executed)
-(25 rows)
-=======
          ->  Hash Join (actual rows=50 loops=1)
                Hash Cond: (fact1_1_prt_1_2_prt_oh.pid = dim1.pid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
@@ -3102,8 +2312,8 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                            ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (23 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -3162,37 +2372,14 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH
 
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: vector_region_2.u
+   Merge Key: fact1_1_prt_1_2_prt_oh.u
    ->  Sort (actual rows=50 loops=1)
-         Sort Key: vector_region_2.u
+         Sort Key: fact1_1_prt_1_2_prt_oh.u
          Sort Method:  quicksort  Memory: 79kB
          Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion) (actual rows=50 loops=1)
-               ->  Hash Join (actual rows=0 loops=1)
-                     Hash Cond: (vector_region.c2 = vector_region_1.c2)
-                     ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
-                           ->  Append (never executed)
-                                 Partition Selectors: $0
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                       Filter: (code = 'OH'::text)
-                     ->  Hash (actual rows=3 loops=1)
-                           Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                           ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                             ->  Seq Scan on dim1 (never executed)
-(27 rows)
-=======
          ->  Hash Join (actual rows=50 loops=1)
                Hash Cond: (fact1_1_prt_1_2_prt_oh.pid = dim1.pid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
@@ -3211,8 +2398,8 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (25 rows)
->>>>>>> Stashed changes
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -3274,45 +2461,6 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
-<<<<<<< Updated upstream
-                                                       QUERY PLAN                                                        
--------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   Merge Key: vector_region_3.code
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  GroupAggregate (actual rows=3 loops=1)
-               Group Key: vector_region_2.c1
-               ->  Sort (actual rows=100 loops=1)
-                     Sort Key: vector_region_2.c1
-                     Sort Method:  quicksort  Memory: 50kB
-                     Executor Memory: 55kB  Segments: 2  Max: 28kB (segment 0)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=100 loops=1)
-                           Hash Key: vector_region_2.c1
-                           ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
-                                 ->  Hash Join (actual rows=100 loops=1)
-                                       Hash Cond: (vector_region.c2 = vector_region_1.c1)
-                                       Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 524288 buckets.
-                                       ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                                             ->  Append (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-                                       ->  Hash (actual rows=3 loops=1)
-                                             Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                                             ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
-                                                   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                                         ->  Seq Scan on dim1 (never executed)
-(35 rows)
-=======
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
@@ -3347,8 +2495,8 @@ explain (costs off, timing off, summary off, analyze) select fact1.code, count(*
                                        Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                                        ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
                                              ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (33 rows)
->>>>>>> Stashed changes
 
 select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
  code | count 
@@ -3359,47 +2507,6 @@ select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) g
 
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze) select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
-<<<<<<< Updated upstream
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   Merge Key: vector_region_3.code
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  GroupAggregate (actual rows=3 loops=1)
-               Group Key: vector_region_2.c1
-               ->  Sort (actual rows=100 loops=1)
-                     Sort Key: vector_region_2.c1
-                     Sort Method:  quicksort  Memory: 50kB
-                     Executor Memory: 55kB  Segments: 2  Max: 28kB (segment 0)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=100 loops=1)
-                           Hash Key: vector_region_2.c1
-                           ->  Custom Scan (VectorRegion) (actual rows=100 loops=1)
-                                 ->  Hash Join (actual rows=100 loops=1)
-                                       Hash Cond: (vector_region.c2 = vector_region_1.c1)
-                                       Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 524288 buckets.
-                                       ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
-                                             ->  Append (never executed)
-                                                   Partition Selectors: $0
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                                   ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
-                                       ->  Hash (actual rows=3 loops=1)
-                                             Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                                             ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
-                                                         ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                                               ->  Seq Scan on dim1 (never executed)
-(37 rows)
-=======
                                                      QUERY PLAN                                                      
 ---------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
@@ -3436,8 +2543,8 @@ explain (costs off, timing off, summary off, analyze) select fact1.code, count(*
                                        ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                                              ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
                                                    ->  Seq Scan on dim1 (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (35 rows)
->>>>>>> Stashed changes
 
 select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
  code | count 
@@ -3456,6 +2563,7 @@ select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) g
 -- very interesting anymore.
 --
 drop schema if exists dpe_malp cascade;
+NOTICE:  schema "dpe_malp" does not exist, skipping
 create schema dpe_malp;
 set search_path='dpe_malp';
 set gp_segments_for_planner=2;
@@ -3465,8 +2573,11 @@ create table malp (i int, j int, t text)
 distributed by (i)
 partition by list ((row(i, j)::malp_key));
 create table malp_p1 partition of malp for values in (row(1, 10));
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table malp_p2 partition of malp for values in (row(2, 20));
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table malp_p3 partition of malp for values in (row(3, 30));
+NOTICE:  table has parent, setting distribution columns to match parent table
 insert into malp select 1, 10, 'hello1';
 insert into malp select 1, 10, 'hello2';
 insert into malp select 1, 10, 'hello3';
@@ -3481,27 +2592,6 @@ analyze dim;
 -- ORCA doesn't do multi-attribute partitioning currently,so this falls
 -- back to the Postgres planner
 explain (costs off, timing off, summary off, analyze) select * from dim inner join malp on (dim.i = malp.i);
-<<<<<<< Updated upstream
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-         ->  Hash Join (actual rows=3 loops=1)
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                     ->  Append (never executed)
-                           ->  Seq Scan on malp_p1 (never executed)
-                           ->  Seq Scan on malp_p2 (never executed)
-                           ->  Seq Scan on malp_p3 (never executed)
-               ->  Hash (actual rows=1 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
-                           Hash Key: vector_region_1.c1
-                           ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                 ->  Seq Scan on dim (never executed)
-(17 rows)
-=======
                                          QUERY PLAN                                         
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
@@ -3517,8 +2607,8 @@ explain (costs off, timing off, summary off, analyze) select * from dim inner jo
                ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
                      Hash Key: dim.i
                      ->  Seq Scan on dim (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 set gp_dynamic_partition_pruning = off;
 select * from dim inner join malp on (dim.i = malp.i);
@@ -3553,8 +2643,14 @@ select * from dim inner join malp on (dim.i = malp.i and dim.j = malp.j);
 -- of the join.
 --
 create table apart (id int4, t text) partition by range (id) (start (1) end (1000) every (200));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table b (id int4, t text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table c (id int4, t text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into apart select g, g from generate_series(1, 999) g;
 insert into b select g, g from generate_series(1, 5) g;
 insert into c select g, g from generate_series(1, 20) g;
@@ -3563,36 +2659,6 @@ analyze b;
 analyze c;
 set gp_dynamic_partition_pruning = off;
 explain (costs off, timing off, summary off, analyze) select * from apart as a, b, c where a.t = b.t and a.id = c.id;
-<<<<<<< Updated upstream
-                                                 QUERY PLAN                                                  
--------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-         ->  Hash Join (actual rows=3 loops=1)
-               Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 8 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                     ->  Hash Join (actual rows=3 loops=1)
-                           Hash Cond: (vector_region.c2 = vector_region_1.c2)
-                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
-                                 ->  Append (never executed)
-                                       ->  Seq Scan on apart_1_prt_1 a (never executed)
-                                       ->  Seq Scan on apart_1_prt_2 a_1 (never executed)
-                                       ->  Seq Scan on apart_1_prt_3 a_2 (never executed)
-                                       ->  Seq Scan on apart_1_prt_4 a_3 (never executed)
-                                       ->  Seq Scan on apart_1_prt_5 a_4 (never executed)
-                           ->  Hash (actual rows=5 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=5 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                             ->  Seq Scan on b (never executed)
-               ->  Hash (actual rows=8 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                           ->  Seq Scan on c (never executed)
-(26 rows)
-=======
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
@@ -3615,61 +2681,21 @@ explain (costs off, timing off, summary off, analyze) select * from apart as a, 
          ->  Hash (actual rows=8 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Seq Scan on c (actual rows=8 loops=1)
+ Optimizer: Postgres-based planner
 (21 rows)
->>>>>>> Stashed changes
 
 select * from apart as a, b, c where a.t = b.t and a.id = c.id;
  id | t | id | t | id | t 
 ----+---+----+---+----+---
-<<<<<<< Updated upstream
   5 | 5 |  5 | 5 |  5 | 5
-  1 | 1 |  1 | 1 |  1 | 1
-  2 | 2 |  2 | 2 |  2 | 2
-  3 | 3 |  3 | 3 |  3 | 3
-  4 | 4 |  4 | 4 |  4 | 4
-=======
   2 | 2 |  2 | 2 |  2 | 2
   3 | 3 |  3 | 3 |  3 | 3
   4 | 4 |  4 | 4 |  4 | 4
   1 | 1 |  1 | 1 |  1 | 1
-  5 | 5 |  5 | 5 |  5 | 5
->>>>>>> Stashed changes
 (5 rows)
 
 set gp_dynamic_partition_pruning = on;
 explain (costs off, timing off, summary off, analyze) select * from apart as a, b, c where a.t = b.t and a.id = c.id;
-<<<<<<< Updated upstream
-                                                 QUERY PLAN                                                  
--------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-         ->  Hash Join (actual rows=3 loops=1)
-               Hash Cond: (vector_region_2.c1 = vector_region_3.c1)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 8 of 262144 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                     ->  Hash Join (actual rows=3 loops=1)
-                           Hash Cond: (vector_region.c2 = vector_region_1.c2)
-                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 5 of 262144 buckets.
-                           ->  Custom Scan (VectorRegion) (actual rows=340 loops=1)
-                                 ->  Append (never executed)
-                                       Partition Selectors: $0
-                                       ->  Seq Scan on apart_1_prt_1 a (never executed)
-                                       ->  Seq Scan on apart_1_prt_2 a_1 (never executed)
-                                       ->  Seq Scan on apart_1_prt_3 a_2 (never executed)
-                                       ->  Seq Scan on apart_1_prt_4 a_3 (never executed)
-                                       ->  Seq Scan on apart_1_prt_5 a_4 (never executed)
-                           ->  Hash (actual rows=5 loops=1)
-                                 Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=5 loops=1)
-                                       ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                             ->  Seq Scan on b (never executed)
-               ->  Hash (actual rows=8 loops=1)
-                     Buckets: 262144  Batches: 1  Memory Usage: 2049kB
-                     ->  Partition Selector (selector id: $0) (actual rows=8 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=8 loops=1)
-                                 ->  Seq Scan on c (never executed)
-(28 rows)
-=======
                                            QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
@@ -3694,40 +2720,43 @@ explain (costs off, timing off, summary off, analyze) select * from apart as a, 
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=8 loops=1)
                      ->  Seq Scan on c (actual rows=8 loops=1)
+ Optimizer: Postgres-based planner
 (23 rows)
->>>>>>> Stashed changes
 
 select * from apart as a, b, c where a.t = b.t and a.id = c.id;
  id | t | id | t | id | t 
 ----+---+----+---+----+---
-  5 | 5 |  5 | 5 |  5 | 5
+  1 | 1 |  1 | 1 |  1 | 1
   2 | 2 |  2 | 2 |  2 | 2
   3 | 3 |  3 | 3 |  3 | 3
   4 | 4 |  4 | 4 |  4 | 4
-  1 | 1 |  1 | 1 |  1 | 1
+  5 | 5 |  5 | 5 |  5 | 5
 (5 rows)
 
 --
 -- DPE: assertion failed with window function
 --
 drop schema if exists dpe_bugs cascade;
+NOTICE:  schema "dpe_bugs" does not exist, skipping
 create schema dpe_bugs;
 set search_path='dpe_bugs';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 create table pat(a int, b date) partition by range (b) (start ('2010-01-01') end ('2010-01-05') every (1), default partition other);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into pat select i,date '2010-01-01' + i from generate_series(1, 10)i;
 create table jpat(a int, b date);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into jpat values(1, '2010-01-02');
 analyze jpat;
+-- start_ignore
+-- Known_opt_diff: MPP-21323
+-- end_ignore
 explain (costs off, timing off, summary off, analyze) select * from (select count(*) over (order by a rows between 1 preceding and 1 following), a, b from jpat)jpat inner join pat using(b);
-<<<<<<< Updated upstream
-                                                        QUERY PLAN                                                        
---------------------------------------------------------------------------------------------------------------------------
-=======
                                                      QUERY PLAN                                                     
 --------------------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
          ->  Hash Join (actual rows=1 loops=1)
@@ -3747,18 +2776,6 @@ explain (costs off, timing off, summary off, analyze) select * from (select coun
                            ->  Broadcast Motion 1:3  (slice2; segments: 1) (actual rows=1 loops=1)
                                  ->  Subquery Scan on jpat (actual rows=1 loops=1)
                                        ->  WindowAgg (actual rows=1 loops=1)
-<<<<<<< Updated upstream
-                                             Order By: vector_region_1.c1
-                                             ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
-                                                   Merge Key: vector_region_1.c1
-                                                   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                                         ->  Sort (actual rows=1 loops=1)
-                                                               Sort Key: jpat_1.a
-                                                               Sort Method:  quicksort  Memory: 50kB
-                                                               Executor Memory: 119kB  Segments: 2  Max: 60kB (segment 0)
-                                                               ->  Seq Scan on jpat jpat_1 (never executed)
-(29 rows)
-=======
                                              Order By: jpat_1.a
                                              ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=1 loops=1)
                                                    Merge Key: jpat_1.a
@@ -3767,8 +2784,8 @@ explain (costs off, timing off, summary off, analyze) select * from (select coun
                                                          Sort Method:  quicksort  Memory: 75kB
                                                          Executor Memory: 178kB  Segments: 3  Max: 60kB (segment 0)
                                                          ->  Seq Scan on jpat jpat_1 (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (28 rows)
->>>>>>> Stashed changes
 
 select * from (select count(*) over (order by a rows between 1 preceding and 1 following), a, b from jpat)jpat inner join pat using(b);
      b      | count | a | a 
@@ -3780,15 +2797,28 @@ select * from (select count(*) over (order by a rows between 1 preceding and 1 f
 -- Partitioning on an expression
 --
 drop table if exists t;
+NOTICE:  table "t" does not exist, skipping
 drop table if exists pt;
+NOTICE:  table "pt" does not exist, skipping
 create table t(id int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(id int, b int) partition by range (id);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt1 partition of pt for values from (1) to (2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptx (id int, b int) partition by list (((b) % 2));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table ptx_even partition of ptx for values in (0);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptx_odd partition of ptx for values in (1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 alter table pt attach partition ptx for values from (4) to (20);
 insert into t values (1, 1);
 insert into t values (2, 2);
@@ -3798,29 +2828,6 @@ analyze pt;
 -- Prune on the simple partition columns, but not on the expression
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id;
-<<<<<<< Updated upstream
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-         ->  Hash Join (actual rows=1 loops=1)
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 1 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=4 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt1 (never executed)
-                           ->  Seq Scan on pt2 (never executed)
-                           ->  Seq Scan on pt3 (never executed)
-                           ->  Seq Scan on ptx_even (never executed)
-                           ->  Seq Scan on ptx_odd (never executed)
-               ->  Hash (actual rows=1 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(19 rows)
-=======
                                          QUERY PLAN                                         
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
@@ -3838,35 +2845,12 @@ select * from pt, t where t.id = pt.id;
                Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
                ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
                      ->  Seq Scan on t (actual rows=1 loops=1)
+ Optimizer: Postgres-based planner
 (16 rows)
->>>>>>> Stashed changes
 
 insert into t values (4, 4), (6, 6), (8, 8), (10, 10);
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id;
-<<<<<<< Updated upstream
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  Hash Join (actual rows=2 loops=1)
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 3 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=4 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt1 (never executed)
-                           ->  Seq Scan on pt2 (never executed)
-                           ->  Seq Scan on pt3 (never executed)
-                           ->  Seq Scan on ptx_even (never executed)
-                           ->  Seq Scan on ptx_odd (never executed)
-               ->  Hash (actual rows=3 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(19 rows)
-=======
                                          QUERY PLAN                                         
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
@@ -3884,35 +2868,13 @@ select * from pt, t where t.id = pt.id;
                Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on t (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (16 rows)
->>>>>>> Stashed changes
 
 -- Plan-time pruning based on the 'id' partitioning column, and
 -- run-time join pruning based on the expression
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where pt.id = 4 and t.id = 4 and (t.b % 2) = (pt.b % 2);
-<<<<<<< Updated upstream
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1) (actual rows=1 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-         ->  Hash Join (actual rows=0 loops=1)
-               Hash Cond: ((vector_region.c2 % 2) = (vector_region_1.c2 % 2))
-               ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on ptx_even (never executed)
-                                 Filter: (id = 4)
-                           ->  Seq Scan on ptx_odd (never executed)
-                                 Filter: (id = 4)
-               ->  Hash (actual rows=1 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
-                                 ->  Seq Scan on t (never executed)
-                                       Filter: (id = 4)
-(18 rows)
-=======
                                     QUERY PLAN                                     
 -----------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=1 loops=1)
@@ -3931,35 +2893,13 @@ select * from pt, t where pt.id = 4 and t.id = 4 and (t.b % 2) = (pt.b % 2);
                      ->  Seq Scan on t (actual rows=1 loops=1)
                            Filter: (id = 4)
                            Rows Removed by Filter: 2
+ Optimizer: Postgres-based planner
 (17 rows)
->>>>>>> Stashed changes
 
 -- Mixed case
 insert into pt values (4, 5);
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id and (t.b % 2) = (pt.b % 2);
-<<<<<<< Updated upstream
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-         ->  Hash Join (actual rows=0 loops=1)
-               Hash Cond: ((vector_region.c1 = vector_region_1.c1) AND ((vector_region.c2 % 2) = (vector_region_1.c2 % 2)))
-               ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt1 (never executed)
-                           ->  Seq Scan on pt2 (never executed)
-                           ->  Seq Scan on pt3 (never executed)
-                           ->  Seq Scan on ptx_even (never executed)
-                           ->  Seq Scan on ptx_odd (never executed)
-               ->  Hash (actual rows=3 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=3 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(18 rows)
-=======
                                          QUERY PLAN                                         
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
@@ -3977,8 +2917,8 @@ select * from pt, t where t.id = pt.id and (t.b % 2) = (pt.b % 2);
                Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on t (actual rows=3 loops=1)
+ Optimizer: Postgres-based planner
 (16 rows)
->>>>>>> Stashed changes
 
 --
 -- Join pruning on an inequality qual
@@ -3988,11 +2928,17 @@ drop table if exists pt;
 create table t(dist int, tid int) distributed by (dist);
 create table pt(dist int, ptid int) distributed by (dist) partition by range (ptid);
 create table pt1 partition of pt for values from (1) to (2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt4 partition of pt for values from (4) to (5);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt5 partition of pt for values from (5) to (6);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptdefault partition of pt default;
+NOTICE:  table has parent, setting distribution columns to match parent table
 insert into t values (0, 4);
 insert into t values (0, 3);
 insert into pt select 0, i from generate_series(1,9) i;
@@ -4000,31 +2946,6 @@ analyze t;
 analyze pt;
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.dist = pt.dist and t.tid < pt.ptid;
-<<<<<<< Updated upstream
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3) (actual rows=11 loops=1)
-   ->  Custom Scan (VectorRegion) (actual rows=11 loops=1)
-         ->  Hash Join (actual rows=11 loops=1)
-               Hash Cond: (vector_region.c1 = vector_region_1.c1)
-               Join Filter: (vector_region_1.c2 < vector_region.c2)
-               Extra Text: (seg1)   Hash chain length 2.0 avg, 2 max, using 1 of 524288 buckets.
-               ->  Custom Scan (VectorRegion) (actual rows=9 loops=1)
-                     ->  Append (never executed)
-                           Partition Selectors: $0
-                           ->  Seq Scan on pt1 (never executed)
-                           ->  Seq Scan on pt2 (never executed)
-                           ->  Seq Scan on pt3 (never executed)
-                           ->  Seq Scan on pt4 (never executed)
-                           ->  Seq Scan on pt5 (never executed)
-                           ->  Seq Scan on ptdefault (never executed)
-               ->  Hash (actual rows=2 loops=1)
-                     Buckets: 524288  Batches: 1  Memory Usage: 4097kB
-                     ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
-                           ->  Custom Scan (VectorRegion) (actual rows=2 loops=1)
-                                 ->  Seq Scan on t (never executed)
-(21 rows)
-=======
                                          QUERY PLAN                                         
 --------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=11 loops=1)
@@ -4045,8 +2966,8 @@ select * from pt, t where t.dist = pt.dist and t.tid < pt.ptid;
                Buckets: 1048576  Batches: 1  Memory Usage: 8193kB
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Seq Scan on t (actual rows=2 loops=1)
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 --
 -- Test join pruning with a MergeAppend
@@ -4056,11 +2977,17 @@ drop table if exists pt;
 create table t(dist int, tid int, sk int) distributed by (dist);
 create table pt(dist int, ptid int, sk int) distributed by (dist) partition by range (ptid);
 create table pt1 partition of pt for values from (1) to (2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt4 partition of pt for values from (4) to (5);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt5 partition of pt for values from (5) to (6);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptdefault partition of pt default;
+NOTICE:  table has parent, setting distribution columns to match parent table
 insert into t values (1, 1, 1);
 insert into t values (2, 2, 2);
 insert into t select i, i, i from generate_series(5,100) i;
@@ -4077,16 +3004,6 @@ select * from pt, t where t.dist = pt.dist and t.tid = pt.ptid order by t.tid, t
                                                                   QUERY PLAN                                                                   
 -----------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000004.67..10000000004.77 rows=7 width=24) (actual rows=5 loops=1)
-<<<<<<< Updated upstream
-   Merge Key: pt1.ptid, vector_region.c3
-   ->  Sort  (cost=10000000004.67..10000000004.68 rows=2 width=24) (actual rows=2 loops=1)
-         Sort Key: pt1.ptid, vector_region.c3
-         Sort Method:  quicksort  Memory: 75kB
-         Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 0)
-         ->  Merge Join  (cost=10000000002.99..10000000004.66 rows=2 width=24) (actual rows=2 loops=1)
-               Merge Cond: (pt1.ptid = vector_region.c2)
-               Join Filter: (pt1.dist = vector_region.c1)
-=======
    Merge Key: pt1.ptid, t.sk
    ->  Sort  (cost=10000000004.67..10000000004.68 rows=2 width=24) (actual rows=2 loops=1)
          Sort Key: pt1.ptid, t.sk
@@ -4095,7 +3012,6 @@ select * from pt, t where t.dist = pt.dist and t.tid = pt.ptid order by t.tid, t
          ->  Merge Join  (cost=10000000002.99..10000000004.66 rows=2 width=24) (actual rows=2 loops=1)
                Merge Cond: (pt1.ptid = t.tid)
                Join Filter: (pt1.dist = t.dist)
->>>>>>> Stashed changes
                ->  Merge Append  (cost=0.84..54.14 rows=39 width=12) (actual rows=3 loops=1)
                      Sort Key: pt1.ptid
                      ->  Index Scan using pt1_ptid_sk_idx on pt1  (cost=0.12..8.14 rows=1 width=12) (actual rows=1 loops=1)
@@ -4105,20 +3021,11 @@ select * from pt, t where t.dist = pt.dist and t.tid = pt.ptid order by t.tid, t
                      ->  Index Scan using pt5_ptid_sk_idx on pt5  (cost=0.12..8.14 rows=1 width=12) (actual rows=1 loops=1)
                      ->  Index Scan using ptdefault_ptid_sk_idx on ptdefault  (cost=0.14..12.66 rows=34 width=12) (actual rows=2 loops=1)
                ->  Sort  (cost=10000000002.15..10000000002.23 rows=33 width=12) (actual rows=19 loops=2)
-<<<<<<< Updated upstream
-                     Sort Key: vector_region.c2
-                     Sort Method:  quicksort  Memory: 79kB
-                     Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 1)
-                     ->  Partition Selector (selector id: $0)  (cost=10000000000.00..10000000001.33 rows=33 width=12) (actual rows=37 loops=1)
-                           ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10000000001.33 rows=33 width=12) (actual rows=37 loops=1)
-                                 ->  Seq Scan on t  (cost=10000000000.00..10000000001.33 rows=33 width=12) (never executed)
-(25 rows)
-=======
                      Sort Key: t.tid
                      Sort Method:  quicksort  Memory: 79kB
                      Executor Memory: 79kB  Segments: 3  Max: 27kB (segment 1)
                      ->  Partition Selector (selector id: $0)  (cost=10000000000.00..10000000001.33 rows=33 width=12) (actual rows=37 loops=1)
                            ->  Seq Scan on t  (cost=10000000000.00..10000000001.33 rows=33 width=12) (actual rows=37 loops=1)
+ Optimizer: Postgres-based planner
 (24 rows)
->>>>>>> Stashed changes
 

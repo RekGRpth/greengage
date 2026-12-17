@@ -71,13 +71,19 @@ create temp view gstest1(a,b,v)
             (4,1,18),(4,1,19);
 create temp table gstest2 (a integer, b integer, c integer, d integer,
                            e integer, f integer, g integer, h integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 copy gstest2 from stdin;
 ANALYZE gstest2;
 create temp table gstest3 (a integer, b integer, c integer, d integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 copy gstest3 from stdin;
 alter table gstest3 add primary key (a);
 create temp table gstest4(id integer, v integer,
                           unhashable_col unhashable_bit(4), unsortable_col xid);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into gstest4
 values (1,1,b'0000','1'), (2,2,b'0001','1'),
        (3,4,b'0010','2'), (4,8,b'0011','2'),
@@ -85,12 +91,16 @@ values (1,1,b'0000','1'), (2,2,b'0001','1'),
        (7,64,b'0010','1'), (8,128,b'0011','1');
 create temp table gstest5(id integer, v integer,
                           unsortable_col1 xid, unsortable_col2 xid);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into gstest5
 values (1,1,'3','1'), (2,2,'3','1'),
        (3,4,'4','2'), (4,8,'4','2'),
        (5,16,'4','2'), (6,32,'4','2'),
        (7,64,'3','1'), (8,128,'3','1');
 create temp table gstest_empty (a integer, b integer, v integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create function gstest_data(v integer, out a integer, out b integer)
   returns setof record
   as $f$
@@ -424,11 +434,6 @@ select a, d, grouping(a,b,c)
  group by grouping sets ((a,b), (a,c));
  a | d | grouping 
 ---+---+----------
-<<<<<<< Updated upstream
-=======
- 1 | 1 |        1
- 1 | 1 |        2
->>>>>>> Stashed changes
  2 | 2 |        1
  2 | 2 |        2
  1 | 1 |        1
@@ -449,6 +454,7 @@ select g as alias1, g as alias2
    ->  Sort
          Sort Key: g
          ->  Function Scan on generate_series g
+ Optimizer: Postgres-based planner
 (7 rows)
 
 select g as alias1, g as alias2
@@ -517,43 +523,33 @@ select * from (
   group by grouping sets(1, 2)
 ) ss
 where x = 1 and q1 = 123;
-                                                         QUERY PLAN                                                          
------------------------------------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Subquery Scan on ss
    Output: ss.x, ss.q1, ss.sum
    Filter: ((ss.x = 1) AND (ss.q1 = 123))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: 1, vector_region.c2, (sum(vector_region.c3))
-         Merge Key: vector_region.c2
+         Output: 1, i1.q1, (sum(i1.q2))
+         Merge Key: i1.q1
          ->  Finalize GroupAggregate
-               Output: (1), vector_region.c2, sum(vector_region.c3)
-               Group Key: 1, vector_region.c2, (GROUPINGSET_ID())
+               Output: (1), i1.q1, sum(i1.q2)
+               Group Key: 1, i1.q1, (GROUPINGSET_ID())
                ->  Sort
-                     Output: 1, vector_region.c2, (PARTIAL sum(vector_region.c3)), (GROUPINGSET_ID())
-                     Sort Key: vector_region.c2, (GROUPINGSET_ID())
+                     Output: 1, i1.q1, (PARTIAL sum(i1.q2)), (GROUPINGSET_ID())
+                     Sort Key: i1.q1, (GROUPINGSET_ID())
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: 1, vector_region.c2, (PARTIAL sum(vector_region.c3)), (GROUPINGSET_ID())
-                           Hash Key: 1, vector_region.c2, (GROUPINGSET_ID())
+                           Output: 1, i1.q1, (PARTIAL sum(i1.q2)), (GROUPINGSET_ID())
+                           Hash Key: 1, i1.q1, (GROUPINGSET_ID())
                            ->  Partial GroupAggregate
-<<<<<<< Updated upstream
-                                 Output: vector_region.c1, vector_region.c2, PARTIAL sum(vector_region.c3), GROUPINGSET_ID()
-                                 Group Key: vector_region.c1
-                                 Sort Key: vector_region.c2
-                                   Group Key: vector_region.c2
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.c1, vector_region.c2, vector_region.c3
-                                       ->  Seq Scan on public.int8_tbl i1
-                                             Output: 1, i1.q1, i1.q2
-(26 rows)
-=======
                                  Output: (1), i1.q1, PARTIAL sum(i1.q2), GROUPINGSET_ID()
                                  Group Key: 1
                                  Sort Key: i1.q1
                                    Group Key: i1.q1
                                  ->  Seq Scan on public.int8_tbl i1
                                        Output: 1, i1.q1, i1.q2
+ Optimizer: Postgres-based planner
+ Settings: enable_hashagg = 'off', optimizer = 'off'
 (24 rows)
->>>>>>> Stashed changes
 
 select * from (
   select 1 as x, q1, sum(q2)
@@ -571,29 +567,17 @@ select grouping(ss.x)
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (GROUPING((SubPlan 1))), vector_region.c1
+   Output: (GROUPING((SubPlan 1))), ((SubPlan 2))
    ->  GroupAggregate
-         Output: GROUPING((SubPlan 1)), vector_region.c1
-         Group Key: vector_region.c1
+         Output: GROUPING((SubPlan 1)), ((SubPlan 2))
+         Group Key: ((SubPlan 2))
          ->  Sort
-               Output: vector_region.c1, vector_region.c2
-               Sort Key: vector_region.c1
+               Output: ((SubPlan 2)), i1.q1
+               Sort Key: ((SubPlan 2))
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-<<<<<<< Updated upstream
-                     Output: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.c1, vector_region.c2
-                           ->  Seq Scan on public.int8_tbl i1
-                                 Output: (SubPlan 2), i1.q1
-                                 SubPlan 2
-                                   ->  Result
-                                         Output: i1.q1
-(20 rows)
-=======
                      Output: ((SubPlan 2)), i1.q1
                      Hash Key: ((SubPlan 2))
                      ->  Seq Scan on public.int8_tbl i1
@@ -601,8 +585,9 @@ group by ss.x;
                            SubPlan 2
                              ->  Result
                                    Output: i1.q1
+ Optimizer: Postgres-based planner
+ Settings: enable_hashagg = 'off', optimizer = 'off'
 (18 rows)
->>>>>>> Stashed changes
 
 select grouping(ss.x)
 from int8_tbl i1
@@ -619,34 +604,30 @@ select (select grouping(ss.x))
 from int8_tbl i1
 cross join lateral (select (select i1.q1) as x) ss
 group by ss.x;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 2)), vector_region.c1
+   Output: ((SubPlan 2)), ((SubPlan 3))
    ->  GroupAggregate
-         Output: (SubPlan 2), vector_region.c1
-         Group Key: vector_region.c1
+         Output: (SubPlan 2), ((SubPlan 3))
+         Group Key: ((SubPlan 3))
          ->  Sort
-               Output: vector_region.c1, vector_region.c2
-               Sort Key: vector_region.c1
+               Output: ((SubPlan 3)), i1.q1
+               Sort Key: ((SubPlan 3))
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.c1, vector_region.c2
-                           ->  Seq Scan on public.int8_tbl i1
-                                 Output: (SubPlan 3), i1.q1
-                                 SubPlan 3
-                                   ->  Result
-                                         Output: i1.q1
+                     Output: ((SubPlan 3)), i1.q1
+                     Hash Key: ((SubPlan 3))
+                     ->  Seq Scan on public.int8_tbl i1
+                           Output: (SubPlan 3), i1.q1
+                           SubPlan 3
+                             ->  Result
+                                   Output: i1.q1
          SubPlan 2
            ->  Result
                  Output: GROUPING((SubPlan 1))
-<<<<<<< Updated upstream
-(23 rows)
-=======
+ Optimizer: Postgres-based planner
+ Settings: enable_hashagg = 'off', optimizer = 'off'
 (21 rows)
->>>>>>> Stashed changes
 
 select (select grouping(ss.x))
 from int8_tbl i1
@@ -693,6 +674,7 @@ explain (costs off)
                  Merge Key: tenk1.unique1
                  ->  Index Only Scan using tenk1_unique1 on tenk1
                        Index Cond: (unique1 IS NOT NULL)
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- Views with GROUPING SET queries
@@ -874,6 +856,7 @@ select * from gstest1 group by grouping sets((a,b,v),(v)) order by v,b,a;
    ->  Sort
          Sort Key: "*VALUES*".column3, "*VALUES*".column2, "*VALUES*".column1
          ->  Values Scan on "*VALUES*"
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- Agg level check. This query should error out.
@@ -901,21 +884,11 @@ group by grouping sets((ten,four),(ten))
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
-<<<<<<< Updated upstream
    0 |   0
    0 |   2
    0 |   2
    1 |   1
    1 |   3
-   5 |   1
-   5 |   3
-   6 |   0
-   6 |   2
-   6 |   2
-   9 |   1
-   9 |   3
-=======
->>>>>>> Stashed changes
    2 |   0
    2 |   2
    2 |   2
@@ -929,8 +902,6 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    8 |   0
    8 |   2
    8 |   2
-<<<<<<< Updated upstream
-=======
    5 |   1
    5 |   3
    6 |   0
@@ -938,12 +909,6 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
    6 |   2
    9 |   1
    9 |   3
-   0 |   0
-   0 |   2
-   0 |   2
-   1 |   1
-   1 |   3
->>>>>>> Stashed changes
 (25 rows)
 
 -- Tests around pushdown of HAVING clauses, partially testing against previous bugs
@@ -964,27 +929,19 @@ select a,count(*) from gstest2 group by rollup(a) having a is distinct from 1 or
 
 explain (costs off)
   select a,count(*) from gstest2 group by rollup(a) having a is distinct from 1 order by a;
-                   QUERY PLAN                    
--------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  GroupAggregate
-   Group Key: vector_region.c1
+   Group Key: a
    Group Key: ()
-   Filter: (vector_region.c1 IS DISTINCT FROM 1)
+   Filter: (a IS DISTINCT FROM 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Merge Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Sort
-                     Sort Key: gstest2.a
-                     ->  Seq Scan on gstest2
-(11 rows)
-=======
          Merge Key: a
          ->  Sort
                Sort Key: a
                ->  Seq Scan on gstest2
+ Optimizer: Postgres-based planner
 (10 rows)
->>>>>>> Stashed changes
 
 select v.c, (select count(*) from gstest2 group by () having v.c)
   from (values (false),(true)) v(c) order by v.c;
@@ -1011,6 +968,7 @@ explain (costs off)
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice1; segments: 3)
                                    ->  Seq Scan on gstest2
+ Optimizer: Postgres-based planner
 (13 rows)
 
 -- HAVING with GROUPING queries
@@ -1233,6 +1191,7 @@ explain (costs off) select a, b, grouping(a,b), sum(v), count(*), max(v)
          Hash Key: "*VALUES*".column1
          Hash Key: "*VALUES*".column2
          ->  Values Scan on "*VALUES*"
+ Optimizer: Postgres-based planner
 (7 rows)
 
 select a, b, grouping(a,b), sum(v), count(*), max(v)
@@ -1269,6 +1228,7 @@ explain (costs off) select a, b, grouping(a,b), sum(v), count(*), max(v)
          Hash Key: "*VALUES*".column2
          Group Key: ()
          ->  Values Scan on "*VALUES*"
+ Optimizer: Postgres-based planner
 (9 rows)
 
 -- shouldn't try and hash
@@ -1286,6 +1246,7 @@ explain (costs off)
    ->  Sort
          Sort Key: "*VALUES*".column1, "*VALUES*".column2
          ->  Values Scan on "*VALUES*"
+ Optimizer: Postgres-based planner
 (10 rows)
 
 -- unsortable cases
@@ -1335,6 +1296,7 @@ explain (costs off)
                      ->  Sort
                            Sort Key: gstest4.unhashable_col
                            ->  Seq Scan on gstest4
+ Optimizer: Postgres-based planner
 (12 rows)
 
 select unhashable_col, unsortable_col,
@@ -1383,6 +1345,7 @@ explain (costs off)
                            Hash Key: vector_region.c3
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on gstest4
+ Optimizer: Postgres-based planner
 (14 rows)
 
 select unsortable_col1, unsortable_col2,
@@ -1404,25 +1367,6 @@ explain (costs off)
        count(*), sum(v)
   from gstest5 group by grouping sets ((unsortable_col1),(unsortable_col2))
  order by 3,5;
-<<<<<<< Updated upstream
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region_1.c3, vector_region_1.c5
-   ->  Sort
-         Sort Key: vector_region_1.c3, vector_region_1.c5
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region.c3, vector_region.c4, (GROUPINGSET_ID())
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: (GROUPINGSET_ID())
-                           ->  Partial HashAggregate
-                                 Hash Key: vector_region.c3
-                                 Hash Key: vector_region.c4
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on gstest5
-(15 rows)
-=======
                                         QUERY PLAN                                         
 -------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1438,8 +1382,8 @@ explain (costs off)
                            Hash Key: vector_region.c4
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on gstest5
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 select unsortable_col1, unsortable_col2,
        grouping(unsortable_col1, unsortable_col2),
@@ -1461,26 +1405,9 @@ explain (costs off)
        count(*), sum(v)
   from gstest5 group by grouping sets ((unsortable_col1),(unsortable_col2),())
  order by 3,5;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                  QUERY PLAN                                   
+-------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-   Merge Key: vector_region_1.c3, vector_region_1.c5
-   ->  Sort
-         Sort Key: vector_region_1.c3, vector_region_1.c5
-         ->  Custom Scan (VectorRegion)
-               ->  Finalize HashAggregate
-                     Group Key: vector_region.c1, vector_region.c2, vector_region.c5
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c5
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Partial MixedAggregate
-                                       Hash Key: gstest5.unsortable_col1
-                                       Hash Key: gstest5.unsortable_col2
-                                       Group Key: ()
-                                       ->  Seq Scan on gstest5
-(16 rows)
-=======
    Merge Key: vector_region.c3, (sum(vector_region.v))
    ->  Sort
          Sort Key: vector_region.c3, (sum(vector_region.v))
@@ -1494,8 +1421,8 @@ explain (costs off)
                                  Hash Key: gstest5.unsortable_col2
                                  Group Key: ()
                                  ->  Seq Scan on gstest5
+ Optimizer: Postgres-based planner
 (15 rows)
->>>>>>> Stashed changes
 
 -- empty input: first is 0 rows, second 1, third 3 etc.
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),a);
@@ -1513,6 +1440,7 @@ explain (costs off)
          Hash Key: vector_region.c1
          ->  Custom Scan (VectorRegion)
                ->  Seq Scan on gstest_empty
+ Optimizer: Postgres-based planner
 (7 rows)
 
 select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),());
@@ -1531,24 +1459,6 @@ select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),()
 
 explain (costs off)
   select a, b, sum(v), count(*) from gstest_empty group by grouping sets ((a,b),(),(),());
-<<<<<<< Updated upstream
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Finalize HashAggregate
-               Group Key: vector_region.c1, vector_region.c2, vector_region.c4
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c2, vector_region.c4
-                     ->  Custom Scan (VectorRegion)
-                           ->  Partial MixedAggregate
-                                 Hash Key: gstest_empty.a, gstest_empty.b
-                                 Group Key: ()
-                                 Group Key: ()
-                                 Group Key: ()
-                                 ->  Seq Scan on gstest_empty
-(14 rows)
-=======
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1563,8 +1473,8 @@ explain (costs off)
                            Group Key: ()
                            Group Key: ()
                            ->  Seq Scan on gstest_empty
+ Optimizer: Postgres-based planner
 (13 rows)
->>>>>>> Stashed changes
 
 select sum(v), count(*) from gstest_empty group by grouping sets ((),(),());
  sum | count 
@@ -1590,6 +1500,7 @@ explain (costs off)
                            Group Key: ()
                            Group Key: ()
                            ->  Seq Scan on gstest_empty
+ Optimizer: Postgres-based planner
 (13 rows)
 
 -- check that functionally dependent cols are not nulled
@@ -1598,15 +1509,10 @@ select a, d, grouping(a,b,c)
  group by grouping sets ((a,b), (a,c));
  a | d | grouping 
 ---+---+----------
-<<<<<<< Updated upstream
  1 | 1 |        1
  1 | 1 |        2
-=======
->>>>>>> Stashed changes
  2 | 2 |        1
  2 | 2 |        2
- 1 | 1 |        1
- 1 | 1 |        2
 (4 rows)
 
 explain (costs off)
@@ -1621,6 +1527,7 @@ explain (costs off)
          Hash Key: vector_region.c1, vector_region.c3
          ->  Custom Scan (VectorRegion)
                ->  Seq Scan on gstest3
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- simple rescan tests
@@ -1652,6 +1559,7 @@ explain (costs off)
          ->  Nested Loop
                ->  Values Scan on "*VALUES*"
                ->  Function Scan on gstest_data
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select *
@@ -1707,6 +1615,7 @@ explain (costs off)
          Hash Key: ("*VALUES*".column1 + 1), ("*VALUES*".column2 + 1)
          Hash Key: ("*VALUES*".column1 + 2), ("*VALUES*".column2 + 2)
          ->  Values Scan on "*VALUES*"
+ Optimizer: Postgres-based planner
 (8 rows)
 
 select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
@@ -1726,31 +1635,15 @@ select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
 explain (costs off)
   select a, b, sum(c), sum(sum(c)) over (order by a,b) as rsum
     from gstest2 group by cube (a,b) order by rsum, a, b;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Sort
-   Sort Key: (sum(vector_region_1.c3) OVER (?)), vector_region_1.c1, vector_region_1.c2
+   Sort Key: (sum((sum(c))) OVER (?)), a, b
    ->  WindowAgg
-         Order By: vector_region_1.c1, vector_region_1.c2
+         Order By: a, b
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Merge Key: vector_region_1.c1, vector_region_1.c2
+               Merge Key: a, b
                ->  Sort
-<<<<<<< Updated upstream
-                     Sort Key: vector_region_1.c1, vector_region_1.c2
-                     ->  Custom Scan (VectorRegion)
-                           ->  Finalize HashAggregate
-                                 Group Key: vector_region.c1, vector_region.c2, vector_region.c3
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.c1, vector_region.c2, vector_region.c3
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Partial MixedAggregate
-                                                   Hash Key: gstest2.a, gstest2.b
-                                                   Hash Key: gstest2.a
-                                                   Hash Key: gstest2.b
-                                                   Group Key: ()
-                                                   ->  Seq Scan on gstest2
-(21 rows)
-=======
                      Sort Key: a, b
                      ->  Finalize HashAggregate
                            Group Key: a, b, (GROUPINGSET_ID())
@@ -1762,8 +1655,8 @@ explain (costs off)
                                        Hash Key: b
                                        Group Key: ()
                                        ->  Seq Scan on gstest2
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 select a, b, sum(v.x)
   from (values (1),(2)) v(x), gstest_data(v.x)
@@ -1800,6 +1693,7 @@ explain (costs off)
          ->  Nested Loop
                ->  Values Scan on "*VALUES*"
                ->  Function Scan on gstest_data
+ Optimizer: Postgres-based planner
 (11 rows)
 
 -- Verify that we correctly handle the child node returning a
@@ -1823,6 +1717,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                            Sort Key: gstest3.b
                              Group Key: gstest3.b
                            ->  Index Scan using gstest3_pkey on gstest3
+ Optimizer: Postgres-based planner
 (14 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
@@ -1852,6 +1747,7 @@ EXPLAIN (COSTS OFF) SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY 
                            Sort Key: gstest3.b
                              Group Key: gstest3.b
                            ->  Index Scan using gstest3_pkey on gstest3
+ Optimizer: Postgres-based planner
 (14 rows)
 
 SELECT a, b, count(*), max(a), max(b) FROM gstest3 GROUP BY GROUPING SETS(a, b,()) ORDER BY a, b;
@@ -2015,6 +1911,7 @@ explain (costs off)
                      Hash Key: four
                      Hash Key: two
                      ->  Seq Scan on tenk1
+ Optimizer: Postgres-based planner
 (15 rows)
 
 explain (costs off)
@@ -2037,6 +1934,7 @@ explain (costs off)
                      Hash Key: four
                      Hash Key: two
                      ->  Seq Scan on tenk1
+ Optimizer: Postgres-based planner
 (13 rows)
 
 set work_mem = '384kB';
@@ -2062,6 +1960,7 @@ explain (costs off)
                      Hash Key: four
                      Hash Key: two
                      ->  Seq Scan on tenk1
+ Optimizer: Postgres-based planner
 (15 rows)
 
 -- check collation-sensitive matching between grouping expressions
@@ -2102,6 +2001,7 @@ select (select grouping(v1)) from (values ((select 1))) v(v1) group by cube(v1);
    ->  Result
    SubPlan 2
      ->  Result
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by cube(v1);
@@ -2124,6 +2024,7 @@ select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
    ->  Result
    SubPlan 2
      ->  Result
+ Optimizer: Postgres-based planner
 (10 rows)
 
 select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
@@ -2134,6 +2035,8 @@ select (select grouping(v1)) from (values ((select 1))) v(v1) group by v1;
 
 -- Bug #16784
 CREATE TABLE bug_16784(i INT, j INT);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ANALYZE bug_16784;
 ALTER TABLE bug_16784 SET (autovacuum_enabled = 'false');
 WARNING:  autovacuum is not supported in Greengage
@@ -2150,25 +2053,20 @@ explain (costs off) select * from
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Sort
-   Sort Key: "*VALUES*".column1, vector_region.c1, vector_region.c2
+   Sort Key: "*VALUES*".column1, bug_16784.i, bug_16784.j
    ->  Nested Loop
          ->  Values Scan on "*VALUES*"
          ->  Materialize
                ->  MixedAggregate
-                     Hash Key: vector_region.c1, vector_region.c2
-                     Hash Key: vector_region.c1
-                     Hash Key: vector_region.c2
+                     Hash Key: bug_16784.i, bug_16784.j
+                     Hash Key: bug_16784.i
+                     Hash Key: bug_16784.j
                      Group Key: ()
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on bug_16784
-(15 rows)
-=======
                                  ->  Seq Scan on bug_16784
+ Optimizer: Postgres-based planner
 (14 rows)
->>>>>>> Stashed changes
 
 select * from
   (values (1),(2)) v(a),
@@ -2382,6 +2280,7 @@ group by cube (g1000,g100,g10);
    ->  Sort
          Sort Key: ((g.g % 1000)), ((g.g % 100)), ((g.g % 10))
          ->  Function Scan on generate_series g
+ Optimizer: Postgres-based planner
 (15 rows)
 
 create table gs_group_1 as
@@ -2422,6 +2321,7 @@ group by cube (g1000,g100,g10);
    Hash Key: (g.g % 10)
    Group Key: ()
    ->  Function Scan on generate_series g
+ Optimizer: Postgres-based planner
 (11 rows)
 
 create table gs_hash_1 as

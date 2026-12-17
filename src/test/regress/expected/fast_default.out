@@ -1,9 +1,20 @@
 --
 -- ALTER TABLE ADD COLUMN DEFAULT test
 --
+-- start_ignore
+-- GPDB currently prints a "Settings: " line in the EXPLAIN output, if
+-- there any GUCs are set. gpdiff masks them out, but it does not mask
+-- out the differences in "(xx rows)" lines that happens if there is
+-- no Settings line at all. The expected output does include some Settings.
+-- To make those "(xx rows)" lines stable, set a GUC. Doesn't matter which
+-- one, as long as it's printed in the Settings lines.
+set seq_page_cost=1.001;
+-- end_ignore
 SET search_path = fast_default;
 CREATE SCHEMA fast_default;
 CREATE TABLE m(id OID);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO m VALUES (NULL::OID);
 CREATE FUNCTION set(tabname name) RETURNS VOID
 AS $$
@@ -49,6 +60,8 @@ end;
 $func$;
 CREATE TABLE has_volatile AS
 SELECT * FROM generate_series(1,10) id;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE EVENT TRIGGER has_volatile_rewrite
                   ON table_rewrite
    EXECUTE PROCEDURE log_rewrite();
@@ -120,6 +133,9 @@ ALTER TABLE T ALTER COLUMN c_bpchar    DROP DEFAULT,
               ALTER COLUMN c_time      DROP DEFAULT,
               ALTER COLUMN c_hugetext  DROP DEFAULT;
 INSERT INTO T VALUES (27), (28);
+-- start_ignore
+ANALYZE T;
+-- end_ignore
 SELECT pk, c_int, c_bpchar, c_text, c_date, c_timestamp,
        c_timestamp_null, c_array, c_small, c_small_null,
        c_big, c_num, c_time, c_interval,
@@ -220,6 +236,12 @@ INSERT INTO T VALUES (15), (16);
 SELECT * FROM T;
  pk | c_int | c_bpchar |    c_text    |   c_date   |       c_timestamp        |            c_array            
 ----+-------+----------+--------------+------------+--------------------------+-------------------------------
+  2 |     6 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
+  3 |     8 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
+  4 |     8 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
+  7 |     8 | abc      | abcdefghijkl | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
+  8 |     8 | abc      | abcdefghijkl | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
+ 16 |       |          |              |            |                          | 
   1 |     6 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
  12 |     8 | abc      | abcdefghijkl | 12-28-2009 | Sat Jan 30 00:00:00 1971 | {This,is,abcd,the,real,world}
  15 |       |          |              |            |                          | 
@@ -230,12 +252,6 @@ SELECT * FROM T;
  11 |     8 | abc      | abcdefghijkl | 12-28-2009 | Sat Jan 30 00:00:00 1971 | {This,is,abcd,the,real,world}
  13 |       | abc      | abcdefghijkl | 12-28-2009 | Sat Jan 30 00:00:00 1971 | {This,is,a,fantasy}
  14 |       | abc      | abcdefghijkl | 12-28-2009 | Sat Jan 30 00:00:00 1971 | {This,is,a,fantasy}
-  2 |     6 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
-  3 |     8 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
-  4 |     8 | abcd     | abcdef       | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
-  7 |     8 | abc      | abcdefghijkl | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
-  8 |     8 | abc      | abcdefghijkl | 06-12-2016 | Sun Sep 11 00:00:00 2016 | {This,is,abcd,the,real,world}
- 16 |       |          |              |            |                          | 
 (16 rows)
 
 SELECT comp();
@@ -304,6 +320,9 @@ ALTER TABLE T ADD COLUMN c_bigint BIGINT NOT NULL DEFAULT -1;
 INSERT INTO T SELECT b, b - 10 FROM generate_series(11, 20) a(b);
 ALTER TABLE T ADD COLUMN c_text TEXT DEFAULT 'hello';
 INSERT INTO T SELECT b, b - 10, (b + 10)::text FROM generate_series(21, 30) a(b);
+-- start_ignore
+ANALYZE T;
+-- end_ignore
 -- WHERE clause
 SELECT c_bigint, c_text FROM T WHERE c_bigint = -1 LIMIT 1;
  c_bigint | c_text 
@@ -313,31 +332,20 @@ SELECT c_bigint, c_text FROM T WHERE c_bigint = -1 LIMIT 1;
 
 EXPLAIN (VERBOSE TRUE, COSTS FALSE)
 SELECT c_bigint, c_text FROM T WHERE c_bigint = -1 LIMIT 1;
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Limit
-   Output: vector_region.c_bigint, vector_region.c_text
+   Output: c_bigint, c_text
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c_bigint, vector_region.c_text
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c_bigint, vector_region.c_text
-               ->  Limit
-                     Output: t.c_bigint, t.c_text
-                     ->  Seq Scan on fast_default.t
-                           Output: t.c_bigint, t.c_text
-                           Filter: (t.c_bigint = '-1'::integer)
- Optimizer: Postgres query optimizer
-(13 rows)
-=======
          Output: c_bigint, c_text
          ->  Limit
                Output: c_bigint, c_text
                ->  Seq Scan on fast_default.t
                      Output: c_bigint, c_text
                      Filter: (t.c_bigint = '-1'::integer)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', seq_page_cost = '1.001'
 (11 rows)
->>>>>>> Stashed changes
 
 SELECT c_bigint, c_text FROM T WHERE c_text = 'hello' LIMIT 1;
  c_bigint | c_text 
@@ -346,31 +354,20 @@ SELECT c_bigint, c_text FROM T WHERE c_text = 'hello' LIMIT 1;
 (1 row)
 
 EXPLAIN (VERBOSE TRUE, COSTS FALSE) SELECT c_bigint, c_text FROM T WHERE c_text = 'hello' LIMIT 1;
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Limit
-   Output: vector_region.c_bigint, vector_region.c_text
+   Output: c_bigint, c_text
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c_bigint, vector_region.c_text
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c_bigint, vector_region.c_text
-               ->  Limit
-                     Output: t.c_bigint, t.c_text
-                     ->  Seq Scan on fast_default.t
-                           Output: t.c_bigint, t.c_text
-                           Filter: (t.c_text = 'hello'::text)
- Optimizer: Postgres query optimizer
-(13 rows)
-=======
          Output: c_bigint, c_text
          ->  Limit
                Output: c_bigint, c_text
                ->  Seq Scan on fast_default.t
                      Output: c_bigint, c_text
                      Filter: (t.c_text = 'hello'::text)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', seq_page_cost = '1.001'
 (11 rows)
->>>>>>> Stashed changes
 
 -- COALESCE
 SELECT COALESCE(c_bigint, pk), COALESCE(c_text, pk::text)
@@ -415,34 +412,23 @@ SELECT * FROM T ORDER BY c_bigint, c_text, pk LIMIT 10;
 
 EXPLAIN (VERBOSE TRUE, COSTS FALSE)
 SELECT * FROM T ORDER BY c_bigint, c_text, pk LIMIT 10;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                        QUERY PLAN                        
+----------------------------------------------------------
  Limit
-   Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
+   Output: pk, c_bigint, c_text
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-         Merge Key: vector_region.c_bigint, vector_region.c_text, vector_region.pk
+         Output: pk, c_bigint, c_text
+         Merge Key: c_bigint, c_text, pk
          ->  Limit
-<<<<<<< Updated upstream
-               Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-                     ->  Sort
-                           Output: t.pk, t.c_bigint, t.c_text
-                           Sort Key: t.c_bigint, t.c_text, t.pk
-                           ->  Seq Scan on fast_default.t
-                                 Output: t.pk, t.c_bigint, t.c_text
- Optimizer: Postgres query optimizer
-(16 rows)
-=======
                Output: pk, c_bigint, c_text
                ->  Sort
                      Output: pk, c_bigint, c_text
                      Sort Key: t.c_bigint, t.c_text, t.pk
                      ->  Seq Scan on fast_default.t
                            Output: pk, c_bigint, c_text
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', seq_page_cost = '1.001'
 (14 rows)
->>>>>>> Stashed changes
 
 -- LIMIT
 SELECT * FROM T WHERE c_bigint > -1 ORDER BY c_bigint, c_text, pk LIMIT 10;
@@ -462,27 +448,14 @@ SELECT * FROM T WHERE c_bigint > -1 ORDER BY c_bigint, c_text, pk LIMIT 10;
 
 EXPLAIN (VERBOSE TRUE, COSTS FALSE)
 SELECT * FROM T WHERE c_bigint > -1 ORDER BY c_bigint, c_text, pk LIMIT 10;
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Limit
-   Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
+   Output: pk, c_bigint, c_text
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-         Merge Key: vector_region.c_bigint, vector_region.c_text, vector_region.pk
+         Output: pk, c_bigint, c_text
+         Merge Key: c_bigint, c_text, pk
          ->  Limit
-<<<<<<< Updated upstream
-               Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.pk, vector_region.c_bigint, vector_region.c_text
-                     ->  Sort
-                           Output: t.pk, t.c_bigint, t.c_text
-                           Sort Key: t.c_bigint, t.c_text, t.pk
-                           ->  Seq Scan on fast_default.t
-                                 Output: t.pk, t.c_bigint, t.c_text
-                                 Filter: (t.c_bigint > '-1'::integer)
- Optimizer: Postgres query optimizer
-(17 rows)
-=======
                Output: pk, c_bigint, c_text
                ->  Sort
                      Output: pk, c_bigint, c_text
@@ -490,8 +463,9 @@ SELECT * FROM T WHERE c_bigint > -1 ORDER BY c_bigint, c_text, pk LIMIT 10;
                      ->  Seq Scan on fast_default.t
                            Output: pk, c_bigint, c_text
                            Filter: (t.c_bigint > '-1'::integer)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', seq_page_cost = '1.001'
 (15 rows)
->>>>>>> Stashed changes
 
 --  DELETE with RETURNING
 DELETE FROM T WHERE pk BETWEEN 10 AND 20 RETURNING *;
@@ -521,6 +495,8 @@ DELETE FROM T WHERE pk BETWEEN 10 AND 20 RETURNING *;
          ->  Seq Scan on fast_default.t
                Output: ctid, gp_segment_id
                Filter: ((t.pk >= 10) AND (t.pk <= 20))
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off', seq_page_cost = '1.001'
 (9 rows)
 
 -- UPDATE
@@ -577,6 +553,9 @@ SELECT * FROM T ORDER BY pk;
 
 -- Add an index
 CREATE INDEX i ON T(c_int, c_text);
+-- start_ignore
+ANALYZE T;
+-- end_ignore
 SELECT c_text FROM T WHERE c_int = -1;
  c_text 
 --------
@@ -598,6 +577,8 @@ SELECT comp();
 CREATE TABLE t1 AS
 SELECT 1::int AS a , 2::int AS b
 FROM generate_series(1,20) q;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE t1 ADD COLUMN c text;
 SELECT a,
        stddev(cast((SELECT sum(1) FROM generate_series(1,20) x) AS float4))
@@ -660,7 +641,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":4,"y":5}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":4,"y":5}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -681,7 +662,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":4,"y":null}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":4,"y":null}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -702,7 +683,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":null,"y":5}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":null,"y":5}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -723,7 +704,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":null,"y":null}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":3,"x":null,"y":null}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -745,7 +726,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":4,"y":5}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":4,"y":5}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -766,7 +747,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":4,"y":null}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":4,"y":null}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -787,7 +768,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":null,"y":5}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":null,"y":5}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -808,7 +789,7 @@ SELECT * FROM t;
 (1 row)
 
 UPDATE t SET y = 2;
-NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":null,"y":null}
+NOTICE:  old tuple: {"id":1,"a":1,"b":2,"c":null,"x":null,"y":null}  (seg1 172.17.0.2:7003 pid=25229)
 SELECT * FROM t;
  id | a | b | c | x | y 
 ----+---+---+---+---+---
@@ -820,12 +801,17 @@ DROP TABLE t;
 -- it will be required by the RI trigger doing the cascading delete
 CREATE TABLE leader (a int PRIMARY KEY, b int);
 CREATE TABLE follower (a int REFERENCES leader ON DELETE CASCADE, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
+WARNING:  referential integrity (FOREIGN KEY) constraints are not supported in Greengage Database, will not be enforced
 INSERT INTO leader VALUES (1, 1), (2, 2);
 ALTER TABLE leader ADD c int;
 ALTER TABLE leader DROP c;
 DELETE FROM leader;
 -- check that ALTER TABLE ... ALTER TYPE does the right thing
 CREATE TABLE vtype( a integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO vtype VALUES (1);
 ALTER TABLE vtype ADD COLUMN b DOUBLE PRECISION DEFAULT 0.2;
 ALTER TABLE vtype ADD COLUMN c BOOLEAN DEFAULT true;
@@ -847,6 +833,8 @@ SELECT * FROM vtype;
 
 -- also check the case that doesn't rewrite the table
 CREATE TABLE vtype2 (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO vtype2 VALUES (1);
 ALTER TABLE vtype2 ADD COLUMN b varchar(10) DEFAULT 'xxx';
 ALTER TABLE vtype2 ALTER COLUMN b SET DEFAULT 'yyy';
@@ -864,6 +852,8 @@ SELECT * FROM vtype2;
 -- https://postgr.es/m/20190202133521.ylauh3ckqa7colzj%40alap3.anarazel.de
 BEGIN;
 CREATE TABLE t();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
+WARNING:  creating a table with no columns.
 INSERT INTO t DEFAULT VALUES;
 ALTER TABLE t ADD COLUMN a int DEFAULT 1;
 CREATE INDEX ON t(a);
@@ -922,6 +912,8 @@ DROP SCHEMA fast_default;
 -- Leave a table with an active fast default in place, for pg_upgrade testing
 set search_path = public;
 create table has_fast_default(f1 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into has_fast_default values(1);
 alter table has_fast_default add column f2 int default 42;
 table has_fast_default;

@@ -10,9 +10,15 @@
 set extra_float_digits=0;
 SET optimizer_trace_fallback to on;
 drop table if exists dqa_t1;
+NOTICE:  table "dqa_t1" does not exist, skipping
 drop table if exists dqa_t2;
+NOTICE:  table "dqa_t2" does not exist, skipping
 create table dqa_t1 (d int, i int, c char, dt date);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'd' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table dqa_t2 (d int, i int, c char, dt date);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'd' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dqa_t1 select i%23, i%12, (i%10) || '', '2009-06-10'::date + ( (i%34) || ' days')::interval
 from generate_series(0, 99) i;
 insert into dqa_t2 select i%34, i%45, (i%10) || '', '2009-06-10'::date + ( (i%56) || ' days')::interval
@@ -39,33 +45,18 @@ explain (costs off) select count(distinct d) from dqa_t1;
 ------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(6 rows)
-=======
          ->  Partial Aggregate
                ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (5 rows)
->>>>>>> Stashed changes
 
 select count(distinct d) from dqa_t1 group by i;
  count 
 -------
      9
-     9
-     9
      8
      8
      8
-     8
-<<<<<<< Updated upstream
-     8
-     8
-     8
-=======
      9
      8
      8
@@ -74,7 +65,6 @@ select count(distinct d) from dqa_t1 group by i;
      8
      9
      9
->>>>>>> Stashed changes
 (12 rows)
 
 explain (costs off) select count(distinct d) from dqa_t1 group by i;
@@ -88,23 +78,24 @@ explain (costs off) select count(distinct d) from dqa_t1 group by i;
                ->  HashAggregate
                      Group Key: i, d
                      ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select count(distinct d), sum(distinct d) from dqa_t1 group by i;
  count | sum 
 -------+-----
-     9 |  64
-     9 |  73
-     8 |  92
-     9 |  82
-     8 | 101
-     8 | 116
-     9 |  91
      8 | 100
      8 |  56
      8 |  71
      8 | 108
      8 |  86
+     9 |  82
+     8 |  92
+     8 | 101
+     8 | 116
+     9 |  91
+     9 |  64
+     9 |  73
 (12 rows)
 
 explain (costs off) select count(distinct d), sum(distinct d) from dqa_t1 group by i;
@@ -118,6 +109,7 @@ explain (costs off) select count(distinct d), sum(distinct d) from dqa_t1 group 
                ->  HashAggregate
                      Group Key: i, d
                      ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select count(distinct d), count(distinct dt) from dqa_t1;
@@ -127,27 +119,20 @@ select count(distinct d), count(distinct dt) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct d), count(distinct dt) from dqa_t1;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c4, (AggExprId)
+                     Hash Key: d, dt, (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c4
+                           Group Key: AggExprId, d, dt
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c4)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (d), (dt)
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct d), count(distinct c), count(distinct dt) from dqa_t1;
  count | count | count 
@@ -156,27 +141,20 @@ select count(distinct d), count(distinct c), count(distinct dt) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct d), count(distinct c), count(distinct dt) from dqa_t1;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c3, vector_region.c4, (AggExprId)
+                     Hash Key: d, c, dt, (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c3, vector_region.c4
+                           Group Key: AggExprId, d, c, dt
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c3), (vector_region.c4)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (d), (c), (dt)
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct d), count(distinct dt) from dqa_t1 group by c;
  count | count 
@@ -211,6 +189,7 @@ explain (costs off) select count(distinct d), count(distinct dt) from dqa_t1 gro
                                        Split by Col: (d), (dt)
                                        Group Key: c
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct d), count(distinct dt) from dqa_t1 group by d;
@@ -259,6 +238,7 @@ explain (costs off) select count(distinct d), count(distinct dt) from dqa_t1 gro
                                        Split by Col: (d), (dt)
                                        Group Key: d
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d;
@@ -268,50 +248,23 @@ select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d;
 (1 row)
 
 explain (costs off) select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d;
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion)
-               ->  Partial Aggregate
-                     ->  Hash Join
-                           Hash Cond: (dqa_t1.d = vector_region.c1)
-                           ->  Seq Scan on dqa_t1
-                           ->  Hash
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t2
- Optimizer: Postgres query optimizer
-(11 rows)
-=======
          ->  Partial Aggregate
                ->  Hash Join
                      Hash Cond: (dqa_t1.d = dqa_t2.d)
                      ->  Seq Scan on dqa_t1
                      ->  Hash
                            ->  Seq Scan on dqa_t2
+ Optimizer: Postgres-based planner
 (9 rows)
->>>>>>> Stashed changes
 
 select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d group by dqa_t2.dt;
  count 
 -------
      1
-     1
-     1
-     1
-     1
-     1
-     2
-     1
-     1
-     1
-     1
-     1
-     2
-     1
-     2
-     1
      2
      1
      1
@@ -340,18 +293,11 @@ select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d gr
      2
      1
      1
-<<<<<<< Updated upstream
      1
-=======
->>>>>>> Stashed changes
      2
      1
      1
      1
-<<<<<<< Updated upstream
-=======
-     1
->>>>>>> Stashed changes
      2
      1
      2
@@ -359,6 +305,21 @@ select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d gr
      1
      1
      1
+     1
+     1
+     1
+     1
+     1
+     1
+     2
+     1
+     1
+     1
+     1
+     1
+     2
+     1
+     2
 (56 rows)
 
 explain (costs off) select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dqa_t1.d = dqa_t2.d group by dqa_t2.dt;
@@ -376,6 +337,7 @@ explain (costs off) select count(distinct dqa_t1.d) from dqa_t1, dqa_t2 where dq
                            ->  Seq Scan on dqa_t1
                            ->  Hash
                                  ->  Seq Scan on dqa_t2
+ Optimizer: Postgres-based planner
 (13 rows)
 
 -- Distinct keys are not distribution keys
@@ -386,24 +348,6 @@ select count(distinct c) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct c) from dqa_t1;
-<<<<<<< Updated upstream
-                                  QUERY PLAN                                  
-------------------------------------------------------------------------------
- Finalize Aggregate
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region.c1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Streaming HashAggregate
-                                             Group Key: dqa_t1.c
-                                             ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(13 rows)
-=======
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Finalize Aggregate
@@ -416,8 +360,8 @@ explain (costs off) select count(distinct c) from dqa_t1;
                            ->  Streaming HashAggregate
                                  Group Key: c
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct c) from dqa_t1 group by dt;
  count 
@@ -428,6 +372,23 @@ select count(distinct c) from dqa_t1 group by dt;
      3
      3
      3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     3
+     2
+     3
+     3
+     3
      2
      3
      3
@@ -436,48 +397,12 @@ select count(distinct c) from dqa_t1 group by dt;
      3
      3
      3
-     3
-     3
-     3
-     3
-     3
-     3
-<<<<<<< Updated upstream
-     2
-     3
-     3
-     3
-     2
-=======
-     3
-     3
-     3
-     3
->>>>>>> Stashed changes
      3
      3
      3
 (34 rows)
 
 explain (costs off) select count(distinct c) from dqa_t1 group by dt;
-<<<<<<< Updated upstream
-                               QUERY PLAN                               
-------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: vector_region_1.c1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region.c1, vector_region.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming HashAggregate
-                                       Group Key: dqa_t1.dt, dqa_t1.c
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(13 rows)
-=======
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -490,26 +415,14 @@ explain (costs off) select count(distinct c) from dqa_t1 group by dt;
                      ->  Streaming HashAggregate
                            Group Key: dt, c
                            ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct c) from dqa_t1 group by d;
  count 
 -------
      4
      4
-     5
-     5
-     4
-     5
-     4
-     5
-     4
-     4
-     4
-     4
-     4
-     5
      4
      4
      4
@@ -517,42 +430,23 @@ select count(distinct c) from dqa_t1 group by d;
      5
      5
      4
-<<<<<<< Updated upstream
-     5
-     4
-     5
-     4
-     4
-     4
-     4
-     4
      4
      4
      5
      5
-=======
+     4
+     5
+     4
      5
      4
      5
      4
->>>>>>> Stashed changes
+     5
+     4
      4
 (23 rows)
 
 explain (costs off) select count(distinct c) from dqa_t1 group by d;
-<<<<<<< Updated upstream
-                    QUERY PLAN                     
----------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: dqa_t1.d, dqa_t1.c
-                     ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(8 rows)
-=======
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -561,8 +455,8 @@ explain (costs off) select count(distinct c) from dqa_t1 group by d;
          ->  HashAggregate
                Group Key: d, c
                ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 select count(distinct i), sum(distinct i) from dqa_t1 group by c;
  count | sum 
@@ -570,34 +464,16 @@ select count(distinct i), sum(distinct i) from dqa_t1 group by c;
      6 |  30
      6 |  36
      6 |  36
-     6 |  36
      6 |  30
      6 |  36
      6 |  30
+     6 |  36
      6 |  30
      6 |  36
      6 |  30
 (10 rows)
 
 explain (costs off) select count(distinct i), sum(distinct i) from dqa_t1 group by c;
-<<<<<<< Updated upstream
-                               QUERY PLAN                               
-------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: vector_region_1.c1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region.c1, vector_region.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming HashAggregate
-                                       Group Key: dqa_t1.c, dqa_t1.i
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(13 rows)
-=======
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -610,8 +486,8 @@ explain (costs off) select count(distinct i), sum(distinct i) from dqa_t1 group 
                      ->  Streaming HashAggregate
                            Group Key: c, i
                            ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct c), count(distinct dt) from dqa_t1;
  count | count 
@@ -620,27 +496,20 @@ select count(distinct c), count(distinct dt) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct c), count(distinct dt) from dqa_t1;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c3, vector_region.c4, (AggExprId)
+                     Hash Key: c, dt, (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c3, vector_region.c4
+                           Group Key: AggExprId, c, dt
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c3), (vector_region.c4)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (c), (dt)
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct c), count(distinct dt), i from dqa_t1 group by i;
  count | count | i  
@@ -677,6 +546,7 @@ explain (costs off) select count(distinct c), count(distinct dt), i from dqa_t1 
                                        Split by Col: (c), (dt)
                                        Group Key: i
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct i), count(distinct c), d from dqa_t1 group by d;
@@ -691,8 +561,8 @@ select count(distinct i), count(distinct c), d from dqa_t1 group by d;
      4 |     4 | 14
      5 |     5 |  3
      4 |     4 | 17
-     4 |     4 | 20
      4 |     4 | 22
+     4 |     4 | 20
      4 |     4 |  9
      4 |     4 | 10
      5 |     5 |  7
@@ -725,6 +595,7 @@ explain (costs off) select count(distinct i), count(distinct c), d from dqa_t1 g
                                        Split by Col: (i), (c)
                                        Group Key: d
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c;
@@ -734,31 +605,6 @@ select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c;
 (1 row)
 
 explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c;
-<<<<<<< Updated upstream
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Finalize Aggregate
-   ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_2.c1
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region_2.c1
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Streaming HashAggregate
-                                             Group Key: vector_region_1.c1
-                                             ->  Hash Join
-                                                   Hash Cond: (vector_region.c1 = vector_region_1.c2)
-                                                   ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on dqa_t2
-                                                   ->  Hash
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(20 rows)
-=======
                                       QUERY PLAN                                       
 ---------------------------------------------------------------------------------------
  Finalize Aggregate
@@ -776,107 +622,12 @@ explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where d
                                              ->  Seq Scan on dqa_t2
                                        ->  Hash
                                              ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
->>>>>>> Stashed changes
 
 select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c group by dqa_t2.dt;
  count 
 -------
-    10
-    10
-    13
-    10
-    13
-    13
-    13
-    10
-    10
-    13
-    13
-    10
-    14
-    13
-    14
-    14
-<<<<<<< Updated upstream
-    13
-    13
-    14
-    13
-    13
-    14
-    13
-    14
-    14
-    14
-    14
-    14
-    14
-    14
-    10
-    13
-    10
-    14
-=======
->>>>>>> Stashed changes
-    13
-    10
-    10
-    13
-    14
-    14
-    13
-    13
-    14
-    10
-<<<<<<< Updated upstream
-    14
-    13
-=======
-    13
-    14
->>>>>>> Stashed changes
-    13
-    10
-    14
-    14
-    13
-    14
-    13
-    13
-    13
-    13
-<<<<<<< Updated upstream
-(56 rows)
-
-explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c group by dqa_t2.dt;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: vector_region_3.c1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region_2.c1, vector_region_2.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_2.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming HashAggregate
-                                       Group Key: vector_region_1.c1, vector_region.c1
-                                       ->  Hash Join
-                                             Hash Cond: (vector_region.c2 = vector_region_1.c2)
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region.c2
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on dqa_t1
-                                             ->  Hash
-                                                   ->  Redistribute Motion 3:3  (slice4; segments: 3)
-                                                         Hash Key: vector_region_1.c2
-                                                         ->  Custom Scan (VectorRegion)
-                                                               ->  Seq Scan on dqa_t2
- Optimizer: Postgres query optimizer
-(23 rows)
-=======
     14
     13
     13
@@ -895,6 +646,44 @@ explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where d
     10
     10
     13
+    14
+    13
+    10
+    10
+    13
+    14
+    14
+    13
+    13
+    14
+    10
+    13
+    14
+    13
+    10
+    14
+    14
+    13
+    14
+    13
+    13
+    13
+    13
+    10
+    10
+    13
+    10
+    13
+    13
+    13
+    10
+    10
+    13
+    13
+    10
+    14
+    13
+    14
 (56 rows)
 
 explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where dqa_t1.c = dqa_t2.c group by dqa_t2.dt;
@@ -918,8 +707,8 @@ explain (costs off) select count(distinct dqa_t1.dt) from dqa_t1, dqa_t2 where d
                                        ->  Redistribute Motion 3:3  (slice4; segments: 3)
                                              Hash Key: dqa_t2.c
                                              ->  Seq Scan on dqa_t2
+ Optimizer: Postgres-based planner
 (19 rows)
->>>>>>> Stashed changes
 
 -- multidqa with groupby and order by
 select sum(distinct d), count(distinct i), count(distinct c),i,c from dqa_t1 group by i,c order by i,c;
@@ -1007,6 +796,7 @@ explain (costs off) select sum(distinct d), count(distinct i), count(distinct c)
                                              Split by Col: (d), (i), (c)
                                              Group Key: i, c
                                              ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (18 rows)
 
 -- multi args singledqa
@@ -1017,25 +807,11 @@ select corr(distinct d, i) from dqa_t1;
 (1 row)
 
 explain (costs off) select corr(distinct d, i) from dqa_t1;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
-<<<<<<< Updated upstream
-               ->  Custom Scan (VectorRegion)
-                     ->  HashAggregate
-                           Group Key: vector_region_1.c3, vector_region_1.c4
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Hash Key: vector_region_1.c3, vector_region_1.c4
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Streaming HashAggregate
-                                             Group Key: vector_region.c3, vector_region.c4
-                                             ->  Custom Scan (VectorRegion)
-                                                   ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(14 rows)
-=======
                ->  HashAggregate
                      Group Key: ((d)::double precision), ((i)::double precision)
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
@@ -1043,8 +819,8 @@ explain (costs off) select corr(distinct d, i) from dqa_t1;
                            ->  Streaming HashAggregate
                                  Group Key: (d)::double precision, (i)::double precision
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 -- multi args singledqa with group by
 select corr(distinct d, i) from dqa_t1 group by d;
@@ -1076,28 +852,20 @@ select corr(distinct d, i) from dqa_t1 group by d;
 (23 rows)
 
 explain (costs off) select corr(distinct d, i) from dqa_t1 group by d;
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  HashAggregate
-         Group Key: vector_region.c1
+         Group Key: d
          ->  HashAggregate
-<<<<<<< Updated upstream
-               Group Key: vector_region.c1, vector_region.c3, vector_region.c4
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(8 rows)
-=======
                Group Key: d, (d)::double precision, (i)::double precision
                ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 select to_char(corr(distinct d, i), '9.99999999999999') from dqa_t1 group by c;
       to_char      
 -------------------
-<<<<<<< Updated upstream
    .13670602618479
    .13670602618479
    .05796784490862
@@ -1105,40 +873,16 @@ select to_char(corr(distinct d, i), '9.99999999999999') from dqa_t1 group by c;
    .32622410426034
   -.17582636927840
    .07008652924496
-=======
-  -.11810476840833
-   .32622410426034
-  -.17582636927840
-   .07008652924496
-   .13670602618479
-   .13670602618479
-   .05796784490862
->>>>>>> Stashed changes
    .42037777407962
   -.17582636927840
    .07008652924496
 (10 rows)
 
 explain (costs off) select to_char(corr(distinct d, i), '9.99999999999999') from dqa_t1 group by c;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  HashAggregate
-<<<<<<< Updated upstream
-         Group Key: vector_region_2.c1
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region_1.c1, vector_region_1.c4, vector_region_1.c5
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region_1.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Streaming HashAggregate
-                                       Group Key: vector_region.c1, vector_region.c4, vector_region.c5
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(14 rows)
-=======
          Group Key: c
          ->  HashAggregate
                Group Key: c, ((d)::double precision), ((i)::double precision)
@@ -1147,8 +891,8 @@ explain (costs off) select to_char(corr(distinct d, i), '9.99999999999999') from
                      ->  Streaming HashAggregate
                            Group Key: c, (d)::double precision, (i)::double precision
                            ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 -- multi args multidqa
 select count(distinct c), corr(distinct d, i) from dqa_t1;
@@ -1158,32 +902,20 @@ select count(distinct c), corr(distinct d, i) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct c), corr(distinct d, i) from dqa_t1;
-<<<<<<< Updated upstream
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
-=======
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c4, vector_region.c5, (AggExprId)
+                     Hash Key: c, ((d)::double precision), ((i)::double precision), (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c4, vector_region.c5
+                           Group Key: AggExprId, c, ((d)::double precision), ((i)::double precision)
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c4,vector_region.c5)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (c), (((d)::double precision),((i)::double precision))
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct d), corr(distinct d, i) from dqa_t1;
  count |        corr        
@@ -1192,32 +924,20 @@ select count(distinct d), corr(distinct d, i) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct d), corr(distinct d, i) from dqa_t1;
-<<<<<<< Updated upstream
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
-=======
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c3, vector_region.c4, (AggExprId)
+                     Hash Key: d, ((d)::double precision), ((i)::double precision), (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c3, vector_region.c4
+                           Group Key: AggExprId, d, ((d)::double precision), ((i)::double precision)
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c3,vector_region.c4)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (d), (((d)::double precision),((i)::double precision))
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct d), count(distinct i), corr(distinct d, i) from dqa_t1;
  count | count |        corr        
@@ -1226,32 +946,20 @@ select count(distinct d), count(distinct i), corr(distinct d, i) from dqa_t1;
 (1 row)
 
 explain (costs off) select count(distinct d), count(distinct i), corr(distinct d, i) from dqa_t1;
-<<<<<<< Updated upstream
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
-=======
                                                 QUERY PLAN                                                 
 -----------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, (AggExprId)
+                     Hash Key: d, i, ((d)::double precision), ((i)::double precision), (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
+                           Group Key: AggExprId, d, i, ((d)::double precision), ((i)::double precision)
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c2), (vector_region.c3,vector_region.c4)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (d), (i), (((d)::double precision),((i)::double precision))
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 select count(distinct c), count(distinct d), count(distinct i), corr(distinct d, i) from dqa_t1;
  count | count | count |        corr        
@@ -1260,32 +968,20 @@ select count(distinct c), count(distinct d), count(distinct i), corr(distinct d,
 (1 row)
 
 explain (costs off) select count(distinct c), count(distinct d), count(distinct i), corr(distinct d, i) from dqa_t1;
-<<<<<<< Updated upstream
-                                                                  QUERY PLAN                                                                   
------------------------------------------------------------------------------------------------------------------------------------------------
-=======
                                                    QUERY PLAN                                                   
 ----------------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, vector_region.c5, (AggExprId)
+                     Hash Key: c, d, i, ((d)::double precision), ((i)::double precision), (AggExprId)
                      ->  Streaming HashAggregate
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, vector_region.c5
+                           Group Key: AggExprId, c, d, i, ((d)::double precision), ((i)::double precision)
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Split by Col: (vector_region.c1), (vector_region.c2), (vector_region.c3), (vector_region.c4,vector_region.c5)
-                                 ->  Custom Scan (VectorRegion)
-                                       ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                                  Split by Col: (c), (d), (i), (((d)::double precision),((i)::double precision))
                                  ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 -- multi args multidqa with group by
 select count(distinct c), corr(distinct d, i), d from dqa_t1 group by d;
@@ -1334,6 +1030,7 @@ explain (costs off) select count(distinct c), corr(distinct d, i), d from dqa_t1
                                        Split by Col: (c), (((d)::double precision),((i)::double precision))
                                        Group Key: d
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
@@ -1342,20 +1039,14 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      | 16 |  2
      1 |      |  1 |  0
      1 |      |  4 |  0
-<<<<<<< Updated upstream
      1 |      |  9 |  9
      1 |      |  6 |  6
-=======
-     1 |      |  6 |  6
-     1 |      |  9 |  9
->>>>>>> Stashed changes
      1 |      | 19 |  7
      1 |      | 22 |  8
      1 |      |  4 |  3
      1 |      |  7 |  3
      1 |      | 16 |  3
      1 |      | 18 |  3
-<<<<<<< Updated upstream
      1 |      | 13 | 11
      1 |      |  1 |  1
      1 |      |  9 |  7
@@ -1376,39 +1067,12 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      | 17 |  4
      1 |      |  3 |  2
      1 |      | 17 |  5
-=======
-     1 |      |  1 | 10
-     1 |      | 13 | 11
-     1 |      |  1 |  1
-     1 |      |  9 |  7
-     1 |      | 18 |  5
-     1 |      |  4 |  4
-     1 |      |  5 |  4
-     1 |      | 14 |  2
-     1 |      |  0 | 10
-     1 |      | 12 |  0
-     1 |      |  6 |  2
-     1 |      |  5 |  2
-     1 |      | 10 | 10
-     1 |      | 18 |  6
-     1 |      |  5 |  1
-     1 |      | 22 | 10
-     1 |      | 15 |  0
-     1 |      | 17 |  4
-     1 |      | 17 |  5
-     1 |      |  3 |  2
->>>>>>> Stashed changes
      1 |      | 20 |  5
      1 |      |  1 | 11
      1 |      |  0 |  9
      1 |      |  0 | 11
-<<<<<<< Updated upstream
      1 |      |  3 |  3
      1 |      |  1 |  9
-=======
-     1 |      |  1 |  9
-     1 |      |  3 |  3
->>>>>>> Stashed changes
      1 |      | 16 |  4
      1 |      |  4 |  1
      1 |      | 12 |  9
@@ -1421,13 +1085,8 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      | 13 |  0
      1 |      |  6 |  3
      1 |      | 22 |  9
-<<<<<<< Updated upstream
      1 |      | 22 |  7
      1 |      |  4 |  2
-=======
-     1 |      |  4 |  2
-     1 |      | 22 |  7
->>>>>>> Stashed changes
      1 |      |  2 |  2
      1 |      |  2 | 10
      1 |      |  3 |  1
@@ -1436,32 +1095,19 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      |  7 |  6
      1 |      | 15 |  1
      1 |      |  7 |  4
-<<<<<<< Updated upstream
      1 |      | 14 |  0
      1 |      |  6 |  5
-=======
-     1 |      |  6 |  5
-     1 |      | 14 |  0
->>>>>>> Stashed changes
      1 |      | 21 |  9
      1 |      | 11 |  8
      1 |      | 17 |  3
      1 |      | 21 |  8
      1 |      |  2 |  0
      1 |      |  8 |  8
-<<<<<<< Updated upstream
      1 |      | 11 |  9
      1 |      | 21 |  6
      1 |      |  2 | 11
      1 |      | 14 |  1
      1 |      | 20 |  7
-=======
-     1 |      | 21 |  6
-     1 |      | 11 |  9
-     1 |      |  2 | 11
-     1 |      | 20 |  7
-     1 |      | 14 |  1
->>>>>>> Stashed changes
      1 |      |  3 | 11
      1 |      | 13 | 10
      1 |      | 18 |  4
@@ -1469,7 +1115,6 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      |  0 |  0
      1 |      | 20 |  8
      1 |      |  6 |  4
-<<<<<<< Updated upstream
      1 |      | 16 |  1
      1 |      | 12 | 10
      1 |      | 20 |  6
@@ -1481,19 +1126,6 @@ select count(distinct c), corr(distinct d, i), d, i from dqa_t1 group by d,i;
      1 |      | 10 |  9
      1 |      |  0 |  8
      1 |      | 13 |  1
-=======
-     1 |      | 12 | 10
-     1 |      | 16 |  1
-     1 |      | 20 |  6
-     1 |      |  2 |  1
-     1 |      |  5 |  5
-     1 |      | 17 |  2
-     1 |      | 11 | 10
-     1 |      |  9 |  6
-     1 |      | 10 |  9
-     1 |      | 13 |  1
-     1 |      |  0 |  8
->>>>>>> Stashed changes
      1 |      | 11 | 11
      1 |      | 19 |  6
      1 |      |  8 |  6
@@ -1524,6 +1156,7 @@ explain (costs off) select count(distinct c), corr(distinct d, i), d, i from dqa
                                        Split by Col: (c), (((d)::double precision),((i)::double precision))
                                        Group Key: d, i
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct c), corr(distinct d, i), dt from dqa_t1 group by dt;
@@ -1561,13 +1194,8 @@ select count(distinct c), corr(distinct d, i), dt from dqa_t1 group by dt;
      3 | 0.0750939261482638 | 07-01-2009
      3 |                 -1 | 07-03-2009
      3 | 0.0750939261482638 | 06-15-2009
-<<<<<<< Updated upstream
      3 |   0.59603956067927 | 06-25-2009
      3 | 0.0750939261482638 | 06-30-2009
-=======
-     3 | 0.0750939261482638 | 06-30-2009
-     3 |   0.59603956067927 | 06-25-2009
->>>>>>> Stashed changes
 (34 rows)
 
 explain (costs off) select count(distinct c), corr(distinct d, i), dt from dqa_t1 group by dt;
@@ -1588,6 +1216,7 @@ explain (costs off) select count(distinct c), corr(distinct d, i), dt from dqa_t
                                        Split by Col: (c), (((d)::double precision),((i)::double precision))
                                        Group Key: dt
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct d), corr(distinct d, i), i from dqa_t1 group by i;
@@ -1625,18 +1254,14 @@ explain (costs off) select count(distinct d), corr(distinct d, i), i from dqa_t1
                                        Split by Col: (d), (((d)::double precision),((i)::double precision))
                                        Group Key: i
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct d), corr(distinct d, i), d from dqa_t1 group by d;
  count | corr | d  
 -------+------+----
-<<<<<<< Updated upstream
-     1 |      |  8
-     1 |      | 11
-=======
      1 |      | 11
      1 |      |  8
->>>>>>> Stashed changes
      1 |      | 19
      1 |      |  4
      1 |      |  0
@@ -1647,15 +1272,9 @@ select count(distinct d), corr(distinct d, i), d from dqa_t1 group by d;
      1 |      | 22
      1 |      | 20
      1 |      |  9
-<<<<<<< Updated upstream
-     1 |      | 13
-     1 |      | 10
-     1 |      |  7
-=======
      1 |      | 10
      1 |      |  7
      1 |      | 13
->>>>>>> Stashed changes
      1 |      |  1
      1 |      |  5
      1 |      | 18
@@ -1684,6 +1303,7 @@ explain (costs off) select count(distinct d), corr(distinct d, i), d from dqa_t1
                                        Split by Col: (d), (((d)::double precision),((i)::double precision))
                                        Group Key: d
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select count(distinct d),  to_char(corr(distinct d, i), '9.99999999999999'), c from dqa_t1 group by c;
@@ -1719,11 +1339,14 @@ explain (costs off) select count(distinct d),  to_char(corr(distinct d, i), '9.9
                                        Split by Col: (d), (((d)::double precision),((i)::double precision))
                                        Group Key: c
                                        ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (16 rows)
 
 -- MPP-19037
 drop table if exists fact_route_aggregation;
+NOTICE:  table "fact_route_aggregation" does not exist, skipping
 drop table if exists dim_devices;
+NOTICE:  table "dim_devices" does not exist, skipping
 CREATE TABLE fact_route_aggregation
 (      
     device_id integer,
@@ -1766,9 +1389,15 @@ ERROR:  table "fact_route_aggreagation" does not exist
 drop table dim_devices;
 -- other test queries for mpp-19037
 drop table if exists t1_mdqa;
+NOTICE:  table "t1_mdqa" does not exist, skipping
 drop table if exists t2_mdqa;
+NOTICE:  table "t2_mdqa" does not exist, skipping
 create table t1_mdqa(a int, b int, c varchar);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2_mdqa(a int, b int, c varchar);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1_mdqa select i % 5 , i % 10, i || 'value' from generate_series(1, 20) i;
 insert into t1_mdqa select i % 5 , i % 10, i || 'value' from generate_series(1, 20) i;
 analyze t1_mdqa;
@@ -1889,9 +1518,15 @@ drop table t1_mdqa;
 drop table t2_mdqa;
 -- other queries from MPP-19037
 drop table if exists gp_dqa_r;
+NOTICE:  table "gp_dqa_r" does not exist, skipping
 drop table if exists gp_dqa_s;
+NOTICE:  table "gp_dqa_s" does not exist, skipping
 create table gp_dqa_r (a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table gp_dqa_s (d int, e int, f int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'd' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into gp_dqa_r  select i , i %10, i%5 from generate_series(1,20) i;
 insert into gp_dqa_s select i, i %15, i%10 from generate_series(1,30) i;
 analyze gp_dqa_r;
@@ -2239,7 +1874,9 @@ drop table gp_dqa_r;
 drop table gp_dqa_s;
 -- setup
 drop table if exists gp_dqa_t1;
+NOTICE:  table "gp_dqa_t1" does not exist, skipping
 drop table if exists gp_dqa_t2;
+NOTICE:  table "gp_dqa_t2" does not exist, skipping
 create table gp_dqa_t1 (a int, b int) distributed by (a);
 create table gp_dqa_t2 (a int, c int) distributed by (a);
 insert into gp_dqa_t1 select i , i %5 from generate_series(1,10) i;
@@ -2298,30 +1935,19 @@ select count(distinct d) from dqa_t1 group by i;
 (12 rows)
 
 explain (costs off) select count(distinct d) from dqa_t1 group by i;
-                    QUERY PLAN                    
---------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Finalize GroupAggregate
-   Group Key: vector_region.c1
+   Group Key: i
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Merge Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               ->  Partial GroupAggregate
-                     Group Key: dqa_t1.i
-                     ->  Sort
-                           Sort Key: dqa_t1.i
-                           ->  Seq Scan on dqa_t1
- Optimizer: Postgres query optimizer
-(11 rows)
-=======
          Merge Key: i
          ->  Partial GroupAggregate
                Group Key: i
                ->  Sort
                      Sort Key: i
                      ->  Seq Scan on dqa_t1
+ Optimizer: Postgres-based planner
 (10 rows)
->>>>>>> Stashed changes
 
 select count(distinct d), count(distinct c), count(distinct dt) from dqa_t1;
  count | count | count 
@@ -2334,22 +1960,24 @@ select count(distinct c), count(distinct dt), i from dqa_t1 group by i;
 -------+-------+----
      5 |     9 |  0
      5 |     9 |  1
-     5 |     9 |  2
-     5 |     9 |  3
-     5 |     8 |  4
-     5 |     8 |  7
-     5 |     8 |  8
      5 |     8 |  5
      5 |     8 |  6
      5 |     8 |  9
      5 |     8 | 10
      5 |     8 | 11
+     5 |     9 |  2
+     5 |     9 |  3
+     5 |     8 |  4
+     5 |     8 |  7
+     5 |     8 |  8
 (12 rows)
 
 -- cleanup
 drop table gp_dqa_t1;
 drop table gp_dqa_t2;
 create table foo_mdqa(x int, y int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT distinct C.z, count(distinct FS.x), count(distinct FS.y) FROM (SELECT 1 AS z FROM generate_series(1,10)) C, foo_mdqa FS GROUP BY z;
  z | count | count 
 ---+-------+-------
@@ -2369,6 +1997,8 @@ $$ language sql;
 create aggregate countall(sfunc = countall_trans, basetype = int, stype = int, initcond = 0, combinefunc = int4pl);
 -- Test table
 create table nonullstab (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into nonullstab select 1, 1 from generate_series(1, 100);
 -- This returns wrong result. countall(distinct a) should return 1.
 select countall(distinct a), count(distinct b) from nonullstab;
@@ -2468,36 +2098,20 @@ select count(distinct a), count(distinct b) filter (where b > 3),
 (1 row)
 
 explain select sum(distinct a) filter (where a > 0), sum(distinct b) filter (where a > 0) from dqa_f1;
-<<<<<<< Updated upstream
-                                                                            QUERY PLAN                                                                            
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
-=======
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate  (cost=31.30..31.31 rows=1 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=29.27..31.28 rows=3 width=16)
          ->  Partial Aggregate  (cost=29.27..29.28 rows=1 width=16)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6.83..29.05 rows=22 width=8)
-<<<<<<< Updated upstream
-                     Hash Key: vector_region.c1, vector_region.c2, (AggExprId)
-                     ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2
-                           ->  TupleSplit  (cost=4.33..5.17 rows=667 width=8)
-                                 Split by Col: (vector_region.c1) FILTER (WHERE (vector_region.c1 > 0)), (vector_region.c2) FILTER (WHERE (vector_region.c1 > 0))
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=8)
-                                       ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                      Hash Key: a, b, (AggExprId)
                      ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
                            Group Key: AggExprId, a, b
                            ->  TupleSplit  (cost=4.33..5.17 rows=667 width=8)
                                  Split by Col: (a) FILTER (WHERE (a > 0)), (b) FILTER (WHERE (a > 0))
                                  ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 explain select sum(distinct a) filter (where a > 0), sum(distinct b) filter (where a > 0) from dqa_f1 group by b;
                                                  QUERY PLAN                                                 
@@ -2517,10 +2131,7 @@ explain select sum(distinct a) filter (where a > 0), sum(distinct b) filter (whe
                                        Split by Col: (a) FILTER (WHERE (a > 0)), (b) FILTER (WHERE (a > 0))
                                        Group Key: b
                                        ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
 (16 rows)
 
 explain select sum(distinct a) filter (where a > 0), sum(distinct b) filter (where a > 0) from dqa_f1 group by c;
@@ -2541,42 +2152,16 @@ explain select sum(distinct a) filter (where a > 0), sum(distinct b) filter (whe
                                        Split by Col: (a) FILTER (WHERE (a > 0)), (b) FILTER (WHERE (a > 0))
                                        Group Key: c
                                        ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=12)
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
-(16 rows)
-
-explain select sum(distinct a) filter (where a in (select x from dqa_f2 where x = a)), sum(distinct b) filter (where a > 0) from dqa_f1;
-                                                                      QUERY PLAN                                                                       
--------------------------------------------------------------------------------------------------------------------------------------------------------
-=======
+ Optimizer: Postgres-based planner
 (16 rows)
 
 explain select sum(distinct a) filter (where a in (select x from dqa_f2 where x = a)), sum(distinct b) filter (where a > 0) from dqa_f1;
                                                               QUERY PLAN                                                              
 --------------------------------------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate  (cost=7604.80..7604.81 rows=1 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=7602.77..7604.78 rows=3 width=16)
          ->  Partial Aggregate  (cost=7602.77..7602.78 rows=1 width=16)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6.83..29.05 rows=22 width=8)
-<<<<<<< Updated upstream
-                     Hash Key: vector_region.c1, vector_region.c2, (AggExprId)
-                     ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2
-                           ->  TupleSplit  (cost=4.33..5.17 rows=667 width=8)
-                                 Split by Col: (vector_region.c1) FILTER (WHERE (SubPlan 1)), (vector_region.c2) FILTER (WHERE (vector_region.c1 > 0))
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=8)
-                                       ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
-                                 SubPlan 1
-                                   ->  Result  (cost=0.00..686.00 rows=1000 width=4)
-                                         Filter: (vector_region_1.c1 = vector_region.c1)
-                                         ->  Materialize  (cost=0.00..676.00 rows=1000 width=4)
-                                               ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..671.00 rows=1000 width=4)
-                                                     ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=4)
-                                                           ->  Seq Scan on dqa_f2  (cost=0.00..4.33 rows=333 width=4)
- Optimizer: Postgres query optimizer
-(19 rows)
-=======
                      Hash Key: dqa_f1.a, dqa_f1.b, (AggExprId)
                      ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
                            Group Key: AggExprId, dqa_f1.a, dqa_f1.b
@@ -2589,8 +2174,8 @@ explain select sum(distinct a) filter (where a in (select x from dqa_f2 where x 
                                          ->  Materialize  (cost=0.00..676.00 rows=1000 width=4)
                                                ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..671.00 rows=1000 width=4)
                                                      ->  Seq Scan on dqa_f2  (cost=0.00..4.33 rows=333 width=4)
+ Optimizer: Postgres-based planner
 (17 rows)
->>>>>>> Stashed changes
 
 explain select sum(distinct a) filter (where a in (select x from dqa_f2 where x = a)), sum(distinct b) filter (where a > 0) from dqa_f1 group by c;
                                                                  QUERY PLAN                                                                 
@@ -2612,52 +2197,28 @@ explain select sum(distinct a) filter (where a in (select x from dqa_f2 where x 
                                        ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=12)
                                        SubPlan 1
                                          ->  Result  (cost=0.00..686.00 rows=1000 width=4)
-<<<<<<< Updated upstream
-                                               Filter: (vector_region.c1 = dqa_f1.a)
-                                               ->  Materialize  (cost=0.00..676.00 rows=1000 width=4)
-                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..671.00 rows=1000 width=4)
-                                                           ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=4)
-                                                                 ->  Seq Scan on dqa_f2  (cost=0.00..4.33 rows=333 width=4)
- Optimizer: Postgres query optimizer
-(23 rows)
-
-explain select count(distinct a) filter (where a > 3),count( distinct b) filter (where a > 4), sum(distinct b) filter( where a > 4) from dqa_f1;
-                                                                            QUERY PLAN                                                                            
-------------------------------------------------------------------------------------------------------------------------------------------------------------------
-=======
                                                Filter: (dqa_f2.x = dqa_f1.a)
                                                ->  Materialize  (cost=0.00..676.00 rows=1000 width=4)
                                                      ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..671.00 rows=1000 width=4)
                                                            ->  Seq Scan on dqa_f2  (cost=0.00..4.33 rows=333 width=4)
+ Optimizer: Postgres-based planner
 (22 rows)
 
 explain select count(distinct a) filter (where a > 3),count( distinct b) filter (where a > 4), sum(distinct b) filter( where a > 4) from dqa_f1;
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Finalize Aggregate  (cost=31.42..31.43 rows=1 width=24)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=29.38..31.39 rows=3 width=24)
          ->  Partial Aggregate  (cost=29.38..29.39 rows=1 width=24)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6.83..29.05 rows=22 width=8)
-<<<<<<< Updated upstream
-                     Hash Key: vector_region.c1, vector_region.c2, (AggExprId)
-                     ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
-                           Group Key: AggExprId, vector_region.c1, vector_region.c2
-                           ->  TupleSplit  (cost=4.33..5.17 rows=667 width=8)
-                                 Split by Col: (vector_region.c1) FILTER (WHERE (vector_region.c1 > 3)), (vector_region.c2) FILTER (WHERE (vector_region.c1 > 4))
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..4.33 rows=333 width=8)
-                                       ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
- Optimizer: Postgres query optimizer
-(12 rows)
-=======
                      Hash Key: a, b, (AggExprId)
                      ->  Streaming HashAggregate  (cost=6.83..7.05 rows=22 width=8)
                            Group Key: AggExprId, a, b
                            ->  TupleSplit  (cost=4.33..5.17 rows=667 width=8)
                                  Split by Col: (a) FILTER (WHERE (a > 3)), (b) FILTER (WHERE (a > 4))
                                  ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=8)
+ Optimizer: Postgres-based planner
 (11 rows)
->>>>>>> Stashed changes
 
 -- MultiDQA with filter (enable_hashagg = off)
 -- Related issue: https://github.com/GreengageDB/greengage/issues/14728#issuecomment-1422341729
@@ -2670,30 +2231,17 @@ select count(distinct a) filter (where a > 3), count(distinct b) from dqa_f1;
 (1 row)
 
 explain (verbose, costs off)select count(distinct a) filter (where a > 3), count(distinct b) from dqa_f1;
-<<<<<<< Updated upstream
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
-=======
                                     QUERY PLAN                                     
 -----------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Aggregate
-   Output: count(DISTINCT vector_region.c1) FILTER (WHERE (vector_region.c1 > 3)), count(DISTINCT vector_region.c2)
+   Output: count(DISTINCT a) FILTER (WHERE (a > 3)), count(DISTINCT b)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2
-               ->  Seq Scan on public.dqa_f1
-                     Output: dqa_f1.a, dqa_f1.b
- Optimizer: Postgres query optimizer
-(10 rows)
-=======
          Output: a, b
          ->  Seq Scan on public.dqa_f1
                Output: a, b
+ Optimizer: Postgres-based planner
+ Settings: enable_hashagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
->>>>>>> Stashed changes
 
 set enable_hashagg = on;
 set enable_groupagg = off;
@@ -2704,17 +2252,10 @@ explain select count(distinct a), sum(b), sum(c) from dqa_f1;
 -----------------------------------------------------------------------------------
  Finalize Aggregate  (cost=8.87..8.88 rows=1 width=24)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=6.83..8.84 rows=3 width=24)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion)  (cost=6.83..6.84 rows=1 width=24)
-               ->  Partial Aggregate  (cost=6.83..6.84 rows=1 width=24)
-                     ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=12)
- Optimizer: Postgres query optimizer
-(6 rows)
-=======
          ->  Partial Aggregate  (cost=6.83..6.84 rows=1 width=24)
                ->  Seq Scan on dqa_f1  (cost=0.00..4.33 rows=333 width=12)
+ Optimizer: Postgres-based planner
 (5 rows)
->>>>>>> Stashed changes
 
 select count(distinct a), sum(b), sum(c) from dqa_f1;
  count | sum  | sum  
@@ -2735,24 +2276,15 @@ explain (verbose, costs off) select count(distinct b) from dqa_f1 having count(d
                                                  QUERY PLAN                                                 
 ------------------------------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1)
-   Filter: (count(DISTINCT vector_region.c2) FILTER (WHERE (vector_region.c2 > 15)) > 1)
+   Output: count(DISTINCT b)
+   Filter: (count(DISTINCT dqa_f1.a) FILTER (WHERE (dqa_f1.a > 15)) > 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2
-               ->  Seq Scan on public.dqa_f1
-                     Output: dqa_f1.b, dqa_f1.a
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', enable_hashagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
-(11 rows)
-=======
          Output: b, a
          ->  Seq Scan on public.dqa_f1
                Output: b, a
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', enable_hashagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (9 rows)
->>>>>>> Stashed changes
 
 -- Same with the multi-stage plan, the filter is evaluated in TupleSplit
 set enable_hashagg = on;
@@ -2762,39 +2294,29 @@ select count(distinct b) from dqa_f1 having count(distinct a) filter (where a > 
 (0 rows)
 
 explain (verbose, costs off) select count(distinct b) from dqa_f1 having count(distinct a) filter (where a > 15) > 1;
-                                                         QUERY PLAN                                                          
------------------------------------------------------------------------------------------------------------------------------
+                                             QUERY PLAN                                              
+-----------------------------------------------------------------------------------------------------
  Finalize Aggregate
-   Output: count(DISTINCT vector_region.c2)
-   Filter: (count(DISTINCT vector_region.c1) > 1)
+   Output: count(DISTINCT b)
+   Filter: (count(DISTINCT dqa_f1.a) > 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL count(DISTINCT vector_region.c2)), (PARTIAL count(DISTINCT vector_region.c1))
+         Output: (PARTIAL count(DISTINCT b)), (PARTIAL count(DISTINCT a))
          ->  Partial Aggregate
-               Output: PARTIAL count(DISTINCT vector_region.c2), PARTIAL count(DISTINCT vector_region.c1)
+               Output: PARTIAL count(DISTINCT b), PARTIAL count(DISTINCT a)
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: vector_region.c2, vector_region.c1, (AggExprId)
-                     Hash Key: vector_region.c2, vector_region.c1, (AggExprId)
+                     Output: b, a, (AggExprId)
+                     Hash Key: b, a, (AggExprId)
                      ->  Streaming HashAggregate
-                           Output: vector_region.c2, vector_region.c1, (AggExprId)
-                           Group Key: AggExprId, vector_region.c2, vector_region.c1
+                           Output: b, a, (AggExprId)
+                           Group Key: AggExprId, dqa_f1.b, dqa_f1.a
                            ->  TupleSplit
-<<<<<<< Updated upstream
-                                 Output: vector_region.c2, vector_region.c1, AggExprId
-                                 Split by Col: (vector_region.c2), (vector_region.c1) FILTER (WHERE (vector_region.c1 > 15))
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.c1, vector_region.c2, vector_region.c3
-                                       ->  Seq Scan on public.dqa_f1
-                                             Output: dqa_f1.a, dqa_f1.b, dqa_f1.c
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
-(22 rows)
-=======
                                  Output: b, a, AggExprId
                                  Split by Col: (dqa_f1.b), (dqa_f1.a) FILTER (WHERE (dqa_f1.a > 15))
                                  ->  Seq Scan on public.dqa_f1
                                        Output: a, b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (20 rows)
->>>>>>> Stashed changes
 
 -- multi DQA with primary key
 create table dqa_unique(a int, b int, c int, d int, primary key(a, b));
@@ -2826,6 +2348,8 @@ explain(verbose on, costs off) select count(distinct a), count(distinct d), c fr
                                        Group Key: dqa_unique.a, dqa_unique.b
                                        ->  Seq Scan on public.dqa_unique
                                              Output: a, b, c, d
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (25 rows)
 
 select count(distinct a), count(distinct d), c from dqa_unique group by a, b;
@@ -2833,16 +2357,10 @@ select count(distinct a), count(distinct d), c from dqa_unique group by a, b;
 -------+-------+---
      1 |     1 | 2
      1 |     1 | 5
-<<<<<<< Updated upstream
-     1 |     1 | 3
-     1 |     1 | 6
-     1 |     1 | 4
-=======
-     1 |     1 | 6
-     1 |     1 | 4
-     1 |     1 | 3
->>>>>>> Stashed changes
      1 |     1 | 2
+     1 |     1 | 3
+     1 |     1 | 6
+     1 |     1 | 4
      1 |     1 | 0
      1 |     1 | 1
      1 |     1 | 1
@@ -2879,11 +2397,8 @@ explain (verbose, costs off) select count(distinct (b)::text) as b, count(distin
          Output: b, a, ((b)::text)
          ->  Seq Scan on public.dqa_f3
                Output: b, a, (b)::text
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1'
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
 
 -- Case 2: Same as the above one, but convert the type of column 'a' to 'varchar' via binary-compatible types.
@@ -2902,11 +2417,8 @@ explain (verbose, costs off) select count(distinct (b)::text) as b, count(distin
          Output: b, a, ((b)::text)
          ->  Seq Scan on public.dqa_f3
                Output: b, a, (b)::text
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1'
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
 
 -- Case 3: When converting the type of column 'a' from 'varchar' to 'int' in DQA expression, TupleSplit should generate an additional
@@ -2935,11 +2447,8 @@ explain (verbose, costs off) select count(distinct (b)::text) as b, count(distin
          Output: b, a, ((b)::text), ((a)::integer)
          ->  Seq Scan on public.dqa_f3
                Output: b, a, (b)::text, (a)::integer
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1'
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
 
 -- Case 4: When converting the type of column 'a' from 'varchar' to 'int' to 'varchar', TupleSplit should generate an additional
@@ -2959,17 +2468,19 @@ explain (verbose, costs off) select count(distinct (b)::text) as b, count(distin
          Output: b, a, ((b)::text), (((a)::integer)::character varying)
          ->  Seq Scan on public.dqa_f3
                Output: b, a, (b)::text, ((a)::integer)::character varying
-<<<<<<< Updated upstream
- Optimizer: Postgres query optimizer
-=======
->>>>>>> Stashed changes
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
 
 drop table dqa_f3;
 -- fix dqa bug when optimizer_force_multistage_agg is on
 set optimizer_force_multistage_agg = on;
 create table multiagg1(a int, b bigint, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table multiagg2(a int, b bigint, c numeric(8, 4));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into multiagg1 values(generate_series(1, 10), generate_series(1, 10), generate_series(1, 10));
 insert into multiagg2 values(generate_series(1, 10), generate_series(1, 10), 555.55);
 analyze multiagg1;
@@ -2978,23 +2489,14 @@ explain (verbose, costs off) select count(distinct b), sum(c) from multiagg1;
                                                         QUERY PLAN                                                         
 ---------------------------------------------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1), sum(vector_region.c2)
+   Output: count(DISTINCT b), sum(c)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2
-               ->  Seq Scan on public.multiagg1
-                     Output: multiagg1.b, multiagg1.c
- Optimizer: Postgres query optimizer
- Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer_force_multistage_agg = 'on'
-(10 rows)
-=======
          Output: b, c
          ->  Seq Scan on public.multiagg1
                Output: b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off', optimizer_force_multistage_agg = 'on'
 (8 rows)
->>>>>>> Stashed changes
 
 select count(distinct b), sum(c) from multiagg1;
  count | sum 
@@ -3006,22 +2508,14 @@ explain (verbose, costs off) select count(distinct b), sum(c) from multiagg2;
                                                         QUERY PLAN                                                         
 ---------------------------------------------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1), sum(vector_region.c2)
+   Output: count(DISTINCT b), sum(c)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2
-               ->  Seq Scan on public.multiagg2
-                     Output: multiagg2.b, multiagg2.c
- Optimizer: Postgres query optimizer
-(10 rows)
-=======
          Output: b, c
          ->  Seq Scan on public.multiagg2
                Output: b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off', optimizer_force_multistage_agg = 'on'
 (8 rows)
->>>>>>> Stashed changes
 
 select count(distinct b), sum(c) from multiagg2;
  count |    sum    
@@ -3040,6 +2534,8 @@ drop table multiagg2;
 -- And use Aggref aggsplit to build trans/combine functions
 set optimizer_force_multistage_agg=on;
 create table num_table(id int, a bigint, b int, c numeric);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into num_table values(1,1,1,1),(2,2,2,2),(3,3,3,3);
 analyze num_table;
 -- count(distinct a) is a simple aggregation
@@ -3053,15 +2549,9 @@ explain select count(distinct a), sum(b) from num_table;
 -----------------------------------------------------------------------------------
  Aggregate  (cost=3.02..3.03 rows=1 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..3.01 rows=3 width=12)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=12)
-               ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=12)
- Optimizer: Postgres query optimizer
-(5 rows)
-=======
          ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=12)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 select count(distinct a), sum(b) from num_table;
  count | sum 
@@ -3070,19 +2560,6 @@ select count(distinct a), sum(b) from num_table;
 (1 row)
 
 explain select count(distinct a), sum(b) from num_table group by id;
-<<<<<<< Updated upstream
-                                    QUERY PLAN                                    
-----------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..7.07 rows=9 width=20)
-   ->  Finalize HashAggregate  (cost=1.04..1.07 rows=3 width=20)
-         Group Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)  (cost=1.02..1.03 rows=1 width=16)
-               ->  Partial HashAggregate  (cost=1.02..1.03 rows=1 width=16)
-                     Group Key: num_table.id, num_table.a
-                     ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=16)
- Optimizer: Postgres query optimizer
-(8 rows)
-=======
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..7.07 rows=9 width=20)
@@ -3091,15 +2568,15 @@ explain select count(distinct a), sum(b) from num_table group by id;
          ->  Partial HashAggregate  (cost=1.02..1.03 rows=1 width=16)
                Group Key: id, a
                ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=16)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 select count(distinct a), sum(b) from num_table group by id;
  count | sum 
 -------+-----
+     1 |   1
      1 |   2
      1 |   3
-     1 |   1
 (3 rows)
 
 -- count(distinct a) is a simple aggregation
@@ -3115,15 +2592,9 @@ explain select count(distinct a), sum(c) from num_table;
 -----------------------------------------------------------------------------------
  Aggregate  (cost=3.03..3.04 rows=1 width=40)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..3.01 rows=3 width=13)
-<<<<<<< Updated upstream
-         ->  Custom Scan (VectorRegion)  (cost=0.00..1.01 rows=1 width=13)
-               ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=13)
- Optimizer: Postgres query optimizer
-(5 rows)
-=======
          ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=13)
+ Optimizer: Postgres-based planner
 (4 rows)
->>>>>>> Stashed changes
 
 select count(distinct a), sum(c) from num_table;
  count | sum 
@@ -3132,19 +2603,6 @@ select count(distinct a), sum(c) from num_table;
 (1 row)
 
 explain select id, count(distinct a), avg(b), sum(c) from num_table group by grouping sets ((id,c));
-<<<<<<< Updated upstream
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.05..7.10 rows=9 width=81)
-   ->  Finalize HashAggregate  (cost=1.05..1.10 rows=3 width=81)
-         Group Key: vector_region.c1, vector_region.c2
-         ->  Custom Scan (VectorRegion)  (cost=1.03..1.04 rows=1 width=21)
-               ->  Partial HashAggregate  (cost=1.03..1.04 rows=1 width=21)
-                     Group Key: num_table.id, num_table.c, num_table.a, num_table.a
-                     ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=21)
- Optimizer: Postgres-based planner
-(8 rows)
-=======
                                  QUERY PLAN                                  
 -----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=1.05..7.10 rows=9 width=81)
@@ -3153,8 +2611,8 @@ explain select id, count(distinct a), avg(b), sum(c) from num_table group by gro
          ->  Partial HashAggregate  (cost=1.03..1.04 rows=1 width=21)
                Group Key: id, c, a, a
                ->  Seq Scan on num_table  (cost=0.00..1.01 rows=1 width=21)
+ Optimizer: Postgres-based planner
 (7 rows)
->>>>>>> Stashed changes
 
 select id, count(distinct a), avg(b), sum(c) from num_table group by grouping sets ((id,c));
  id | count |          avg           | sum 
@@ -3168,29 +2626,8 @@ explain (verbose on, costs off) select count(distinct b) from num_table group by
                                                         QUERY PLAN                                                         
 ---------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (count(vector_region_1.c2)), vector_region_1.c1
+   Output: (count(b)), c
    ->  HashAggregate
-<<<<<<< Updated upstream
-         Output: count(vector_region_1.c2), vector_region_1.c1
-         Group Key: vector_region_1.c1
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region_1.c1, vector_region_1.c2
-               ->  HashAggregate
-                     Output: vector_region.c1, vector_region.c2
-                     Group Key: vector_region.c1, vector_region.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: vector_region.c1, vector_region.c2
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 Output: vector_region.c1, vector_region.c2
-                                 ->  Streaming HashAggregate
-                                       Output: num_table.c, num_table.b
-                                       Group Key: num_table.c, num_table.b
-                                       ->  Seq Scan on public.num_table
-                                             Output: num_table.id, num_table.a, num_table.b, num_table.c
- Optimizer: Postgres query optimizer
-(22 rows)
-=======
          Output: count(b), c
          Group Key: num_table.c
          ->  HashAggregate
@@ -3204,8 +2641,9 @@ explain (verbose on, costs off) select count(distinct b) from num_table group by
                            Group Key: num_table.c, num_table.b
                            ->  Seq Scan on public.num_table
                                  Output: id, a, b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off', optimizer_force_multistage_agg = 'on'
 (18 rows)
->>>>>>> Stashed changes
 
 select count(distinct b) from num_table group by c;
  count 
@@ -3255,53 +2693,28 @@ explain (verbose on, costs off)select sum(Distinct a), count(b), sum(c) from dqa
                      Group Key: dqa_f3.e, dqa_f3.a
                      ->  Seq Scan on public.dqa_f3
                            Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (15 rows)
 
 select sum(Distinct a), count(b), sum(c) from dqa_f3 group by e;
  sum | count | sum 
 -----+-------+-----
  136 |   143 | 142
-<<<<<<< Updated upstream
+ 136 |   143 | 143
+ 136 |   143 | 142
  136 |   143 | 144
  136 |   143 | 143
  136 |   142 | 142
  136 |   143 | 144
- 136 |   143 | 143
- 136 |   143 | 142
-(7 rows)
-
-explain (verbose on, costs off) select sum(Distinct e), count(b), sum(c) from dqa_f3 group by a;
-                                                                           QUERY PLAN                                                                           
-----------------------------------------------------------------------------------------------------------------------------------------------------------------
-=======
- 136 |   143 | 143
- 136 |   142 | 142
- 136 |   143 | 144
- 136 |   143 | 142
- 136 |   143 | 144
- 136 |   143 | 143
 (7 rows)
 
 explain (verbose on, costs off) select sum(Distinct e), count(b), sum(c) from dqa_f3 group by a;
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (sum(vector_region.c2)), (count(vector_region.b)), (sum(vector_region.c)), vector_region.c1
+   Output: (sum(e)), (count(b)), (sum(c)), a
    ->  Finalize HashAggregate
-<<<<<<< Updated upstream
-         Output: sum(vector_region.c2), count(vector_region.b), sum(vector_region.c), vector_region.c1
-         Group Key: vector_region.c1
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, (PARTIAL count(vector_region.b)), (PARTIAL sum(vector_region.c))
-               ->  Partial HashAggregate
-                     Output: dqa_f3.a, dqa_f3.e, dqa_f3.b, dqa_f3.c, PARTIAL count(dqa_f3.b), PARTIAL sum(dqa_f3.c)
-                     Group Key: dqa_f3.a, dqa_f3.e
-                     ->  Seq Scan on public.dqa_f3
-                           Output: dqa_f3.a, dqa_f3.b, dqa_f3.c, dqa_f3.d, dqa_f3.e
- Optimizer: Postgres query optimizer
-(14 rows)
-=======
          Output: sum(e), count(b), sum(c), a
          Group Key: dqa_f3.a
          ->  Partial HashAggregate
@@ -3309,28 +2722,25 @@ explain (verbose on, costs off) select sum(Distinct e), count(b), sum(c) from dq
                Group Key: dqa_f3.a, dqa_f3.e
                ->  Seq Scan on public.dqa_f3
                      Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (12 rows)
->>>>>>> Stashed changes
 
 select sum(Distinct e), count(b), sum(c) from dqa_f3 group by a;
  sum | count | sum 
 -----+-------+-----
+  21 |    59 |  60
+  21 |    59 |  58
+  21 |    59 |  58
+  21 |    59 |  59
+  21 |    59 |  60
+  21 |    59 |  59
+  21 |    59 |  60
   21 |    59 |  58
   21 |    59 |  59
   21 |    59 |  58
   21 |    59 |  60
   21 |    58 |  58
-  21 |    59 |  60
-  21 |    58 |  59
-  21 |    59 |  58
-  21 |    58 |  57
-  21 |    59 |  59
-  21 |    59 |  60
-  21 |    59 |  58
-  21 |    59 |  58
-  21 |    59 |  59
-  21 |    59 |  60
-  21 |    59 |  59
   21 |    59 |  60
   21 |    58 |  59
   21 |    59 |  58
@@ -3367,6 +2777,8 @@ explain (verbose on, costs off) select sum(Distinct c), count(a), sum(d) from dq
                            Group Key: dqa_f3.b, dqa_f3.c
                            ->  Seq Scan on public.dqa_f3
                                  Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (18 rows)
 
 select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b;
@@ -3402,6 +2814,8 @@ explain (verbose on, costs off) select sum(Distinct c), count(a), sum(d) from dq
                                  Group Key: dqa_f3.b, dqa_f3.c
                                  ->  Seq Scan on public.dqa_f3
                                        Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (22 rows)
 
 select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b order by b;
@@ -3415,38 +2829,12 @@ select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b order by b;
 (5 rows)
 
 explain (verbose on, costs off) select distinct sum(Distinct c), count(a), sum(d) from dqa_f3 group by b;
-                                                                                          QUERY PLAN                                                                                          
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  HashAggregate
-   Output: (sum(vector_region_1.in2)), (vector_region_1.in5), (vector_region_1.in6), vector_region_1.c2
-   Group Key: (sum(vector_region_1.in2)), (vector_region_1.in5), (vector_region_1.in6)
+   Output: (sum(c)), (count(a)), (sum(d)), b
+   Group Key: (sum(dqa_f3.c)), (count(dqa_f3.a)), (sum(dqa_f3.d))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: (sum(vector_region_1.in2)), (vector_region_1.in5), (vector_region_1.in6), vector_region_1.c2
-         ->  Custom Scan (VectorRegion)
-               Output: (sum(vector_region_1.in2)), (vector_region_1.in5), (vector_region_1.in6), vector_region_1.c2
-               ->  HashAggregate
-                     Output: (sum(vector_region.c2)), (count(vector_region.a)), (sum(vector_region.d)), vector_region.c1
-                     Group Key: sum(vector_region.c2), count(vector_region.a), sum(vector_region.d)
-                     ->  Finalize HashAggregate
-                           Output: sum(vector_region.c2), count(vector_region.a), sum(vector_region.d), vector_region.c1
-                           Group Key: vector_region.c1
-                           ->  Partial HashAggregate
-                                 Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, PARTIAL count(vector_region.a), PARTIAL sum(vector_region.d)
-                                 Group Key: vector_region.c1, vector_region.c2
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, (PARTIAL count(vector_region.a)), (PARTIAL sum(vector_region.d))
-                                       Hash Key: vector_region.c1
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, (PARTIAL count(vector_region.a)), (PARTIAL sum(vector_region.d))
-                                             ->  Streaming Partial HashAggregate
-                                                   Output: dqa_f3.b, dqa_f3.c, dqa_f3.a, dqa_f3.d, PARTIAL count(dqa_f3.a), PARTIAL sum(dqa_f3.d)
-                                                   Group Key: dqa_f3.b, dqa_f3.c
-                                                   ->  Seq Scan on public.dqa_f3
-                                                         Output: dqa_f3.a, dqa_f3.b, dqa_f3.c, dqa_f3.d, dqa_f3.e
- Optimizer: Postgres query optimizer
-(28 rows)
-=======
          Output: (sum(c)), (count(a)), (sum(d)), b
          ->  HashAggregate
                Output: (sum(c)), (count(a)), (sum(d)), b
@@ -3465,8 +2853,9 @@ explain (verbose on, costs off) select distinct sum(Distinct c), count(a), sum(d
                                        Group Key: dqa_f3.b, dqa_f3.c
                                        ->  Seq Scan on public.dqa_f3
                                              Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (24 rows)
->>>>>>> Stashed changes
 
 select distinct sum(Distinct c), count(a), sum(d) from dqa_f3 group by b;
  sum | count | sum  
@@ -3498,6 +2887,8 @@ explain (verbose on, costs off) select sum(Distinct c), count(a), sum(d) from dq
                            Group Key: dqa_f3.b, dqa_f3.c
                            ->  Seq Scan on public.dqa_f3
                                  Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (19 rows)
 
 select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b having avg(e) > 3;
@@ -3540,6 +2931,8 @@ select sum(Distinct sub.c), count(a), sum(d)
                                        Output: dqa_f2.x, (COALESCE(dqa_f2.y, 5))
                                        ->  Seq Scan on public.dqa_f2
                                              Output: dqa_f2.x, COALESCE(dqa_f2.y, 5)
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (28 rows)
 
 select sum(Distinct sub.c), count(a), sum(d)
@@ -3547,44 +2940,21 @@ select sum(Distinct sub.c), count(a), sum(d)
             on sub.x = dqa_f3.e group by b;
  sum | count |  sum  
 -----+-------+-------
-  10 | 15372 | 38430
-  10 | 15372 | 53802
   10 | 15372 | 84546
   10 | 15371 | 99914
   10 | 15371 | 69167
+  10 | 15372 | 38430
+  10 | 15372 | 53802
 (5 rows)
 
 -- Test gp_enable_agg_distinct_pruning is off on this branch
 set gp_enable_agg_distinct_pruning = off;
 explain (verbose on, costs off) select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b;
-<<<<<<< Updated upstream
-                                                                                   QUERY PLAN                                                                                   
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
-=======
                                                          QUERY PLAN                                                         
 ----------------------------------------------------------------------------------------------------------------------------
->>>>>>> Stashed changes
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (sum(vector_region_1.c2)), (count(vector_region_1.in3)), (sum(vector_region_1.in4)), vector_region_1.c1
+   Output: (sum(c)), (count(a)), (sum(d)), b
    ->  Finalize HashAggregate
-<<<<<<< Updated upstream
-         Output: sum(vector_region_1.c2), count(vector_region_1.in3), sum(vector_region_1.in4), vector_region_1.c1
-         Group Key: vector_region_1.c1
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region_1.c1, vector_region_1.c2, vector_region_1.c3, vector_region_1.c4, (PARTIAL count(vector_region_1.in3)), (PARTIAL sum(vector_region_1.in4))
-               ->  Partial HashAggregate
-                     Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4, PARTIAL count(vector_region.c3), PARTIAL sum(vector_region.c4)
-                     Group Key: vector_region.c1, vector_region.c2
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
-                                 ->  Seq Scan on public.dqa_f3
-                                       Output: dqa_f3.b, dqa_f3.c, dqa_f3.a, dqa_f3.d
- Optimizer: Postgres query optimizer
-(19 rows)
-=======
          Output: sum(c), count(a), sum(d), b
          Group Key: dqa_f3.b
          ->  Partial HashAggregate
@@ -3595,8 +2965,9 @@ explain (verbose on, costs off) select sum(Distinct c), count(a), sum(d) from dq
                      Hash Key: b
                      ->  Seq Scan on public.dqa_f3
                            Output: b, c, a, d
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_enable_agg_distinct_pruning = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (15 rows)
->>>>>>> Stashed changes
 
 select sum(Distinct c), count(a), sum(d) from dqa_f3 group by b;
  sum | count | sum  
@@ -3638,6 +3009,8 @@ explain (verbose on, costs off) select sum(Distinct b), count(c), sum(a) from dq
                            Group Key: dqa_f3.b
                            ->  Seq Scan on public.dqa_f3
                                  Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (17 rows)
 
 select sum(Distinct b), count(c), sum(a) from dqa_f3;
@@ -3670,6 +3043,8 @@ explain (verbose on, costs off) select distinct sum(Distinct b), count(c), sum(a
                                        Group Key: dqa_f3.b
                                        ->  Seq Scan on public.dqa_f3
                                              Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (23 rows)
 
 select distinct sum(Distinct b), count(c), sum(a) from dqa_f3;
@@ -3696,6 +3071,8 @@ explain (verbose on, costs off) select sum(Distinct b), count(c) filter(where c 
                            Group Key: dqa_f3.b
                            ->  Seq Scan on public.dqa_f3
                                  Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (17 rows)
 
 select sum(Distinct b), count(c) filter(where c > 1), sum(a) from dqa_f3;
@@ -3707,6 +3084,8 @@ select sum(Distinct b), count(c) filter(where c > 1), sum(a) from dqa_f3;
 drop table dqa_f3;
 -- Test some corner case of dqa ex.NULL
 create table dqa_f4(a int, b int, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dqa_f4 values(null, null, null);
 insert into dqa_f4 values(1, 1, 1);
 insert into dqa_f4 values(2, 2, 2);
@@ -3746,6 +3125,8 @@ explain (verbose on, costs off) select count(distinct a), count(distinct b) from
                                        Group Key: dqa_f4.c
                                        ->  Seq Scan on public.dqa_f4
                                              Output: a, b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off', optimizer_enable_multiple_distinct_aggs = 'on'
 (25 rows)
 
 select count(distinct a), count(distinct b) from dqa_f4 group by c;
@@ -3760,6 +3141,8 @@ reset optimizer_enable_multiple_distinct_aggs;
 drop table dqa_f4;
 -- Test multi-dqa with normal agg
 create table dqa_f3(a int, b int, c int, d int, e int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dqa_f3 select i%23, i%12, i % 10, i %5, i % 3 from generate_series(0, 99) i;
 analyze dqa_f3;
 -- Test normal case
@@ -3786,6 +3169,8 @@ explain (verbose on, costs off) select count(distinct a), count(distinct b), sum
                                        Split by Col: (dqa_f3.a), (dqa_f3.b)
                                        ->  Seq Scan on public.dqa_f3
                                              Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (22 rows)
 
 select count(distinct a), count(distinct b), sum(c), sum(d), count(*) from dqa_f3;
@@ -3832,6 +3217,8 @@ explain (verbose on, costs off) select count(distinct c), count(distinct d), to_
                                        Split by Col: (dqa_f3.c), (dqa_f3.d), (((dqa_f3.b)::double precision),((dqa_f3.a)::double precision))
                                        ->  Seq Scan on public.dqa_f3
                                              Output: c, d, b, a, b, a
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (22 rows)
 
 select count(distinct c), count(distinct d), to_char(corr(distinct b, a), '9.99999999999999'), sum(b + a), count(*) from dqa_f3;
@@ -3878,6 +3265,8 @@ explain (verbose on, costs off) select count(distinct a), count(distinct b), sum
                                              Group Key: dqa_f3.c
                                              ->  Seq Scan on public.dqa_f3
                                                    Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (28 rows)
 
 select count(distinct a), count(distinct b), sum(a), sum(b), count(*) from dqa_f3 group by c order by c;
@@ -3897,25 +3286,17 @@ select count(distinct a), count(distinct b), sum(a), sum(b), count(*) from dqa_f
 
 -- test unsupport case
 explain (verbose on, costs off) select count(distinct a), count(distinct b), sum(c), sum(a + b) from dqa_f3;
-                                                                   QUERY PLAN                                                                    
--------------------------------------------------------------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1), count(DISTINCT vector_region.c2), sum(vector_region.c3), sum((vector_region.c1 + vector_region.c2))
+   Output: count(DISTINCT a), count(DISTINCT b), sum(c), sum((a + b))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2, vector_region.c3
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2, vector_region.c3
-               ->  Seq Scan on public.dqa_f3
-                     Output: dqa_f3.a, dqa_f3.b, dqa_f3.c
- Optimizer: Postgres query optimizer
-(10 rows)
-=======
          Output: a, b, c
          ->  Seq Scan on public.dqa_f3
                Output: a, b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
->>>>>>> Stashed changes
 
 select count(distinct a), count(distinct b), sum(c), sum(a + b) from dqa_f3;
  count | count | sum | sum  
@@ -3924,25 +3305,17 @@ select count(distinct a), count(distinct b), sum(c), sum(a + b) from dqa_f3;
 (1 row)
 
 explain (verbose on, costs off) select count(distinct c), count(distinct d), to_char(corr(distinct b, a), '9.99999999999999'), sum(b + c) from dqa_f3;
-                                                                                                                       QUERY PLAN                                                                                                                       
---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                          QUERY PLAN                                                                          
+--------------------------------------------------------------------------------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1), count(DISTINCT vector_region.c2), to_char(corr(DISTINCT (vector_region.c3)::double precision, (vector_region.c4)::double precision), '9.99999999999999'::text), sum((vector_region.c3 + vector_region.c1))
+   Output: count(DISTINCT c), count(DISTINCT d), to_char(corr(DISTINCT (b)::double precision, (a)::double precision), '9.99999999999999'::text), sum((b + c))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
-               ->  Seq Scan on public.dqa_f3
-                     Output: dqa_f3.c, dqa_f3.d, dqa_f3.b, dqa_f3.a
- Optimizer: Postgres query optimizer
-(10 rows)
-=======
          Output: c, d, b, a
          ->  Seq Scan on public.dqa_f3
                Output: c, d, b, a
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
->>>>>>> Stashed changes
 
 select count(distinct c), count(distinct d), to_char(corr(distinct b, a), '9.99999999999999'), sum(b + c) from dqa_f3;
  count | count |      to_char      | sum 
@@ -3951,25 +3324,17 @@ select count(distinct c), count(distinct d), to_char(corr(distinct b, a), '9.999
 (1 row)
 
 explain (verbose on, costs off) select count(distinct a) filter(where a > 1), count(distinct b), sum(c) from dqa_f3;
-                                                                QUERY PLAN                                                                 
--------------------------------------------------------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Aggregate
-   Output: count(DISTINCT vector_region.c1) FILTER (WHERE (vector_region.c1 > 1)), count(DISTINCT vector_region.c2), sum(vector_region.c3)
+   Output: count(DISTINCT a) FILTER (WHERE (a > 1)), count(DISTINCT b), sum(c)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-<<<<<<< Updated upstream
-         Output: vector_region.c1, vector_region.c2, vector_region.c3
-         ->  Custom Scan (VectorRegion)
-               Output: vector_region.c1, vector_region.c2, vector_region.c3
-               ->  Seq Scan on public.dqa_f3
-                     Output: dqa_f3.a, dqa_f3.b, dqa_f3.c
- Optimizer: Postgres-based planner
-(10 rows)
-=======
          Output: a, b, c
          ->  Seq Scan on public.dqa_f3
                Output: a, b, c
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (8 rows)
->>>>>>> Stashed changes
 
 select count(distinct a) filter(where a > 1), count(distinct b), sum(c) from dqa_f3;
  count | count | sum 
@@ -3999,6 +3364,8 @@ explain (verbose on, costs off) select count(distinct a), count(distinct b), sum
                                  Split by Col: (dqa_f3.a), (dqa_f3.b)
                                  ->  Seq Scan on public.dqa_f3
                                        Output: a, b, c, d, e
+ Optimizer: Postgres-based planner
+ Settings: enable_groupagg = 'off', gp_eager_two_phase_agg = 'on', gp_enable_agg_distinct_pruning = 'off', gp_motion_cost_per_row = '1', optimizer = 'off'
 (19 rows)
 
 select count(distinct a), count(distinct b), sum(c), sum(d), count(*) from dqa_f3;
