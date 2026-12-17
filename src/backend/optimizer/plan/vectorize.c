@@ -39,9 +39,13 @@
 #include "optimizer/planner.h"
 #include "optimizer/tlist.h"
 #include "optimizer/walkers.h"
+#include "catalog/pg_class.h"
+#include "utils/catcache.h"
+#include "catalog/pg_type_d.h"
 #include "parser/parsetree.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/syscache.h"
 #include "utils/rel.h"
 
 typedef struct VectorizeContext
@@ -802,6 +806,53 @@ region_subtree_has_subplan_and_motion(Plan *plan)
 }
 
 /*
+ * The read volume of a region candidate.  A filtered scan still reads
+ * the whole table - the filter runs per row - so a candidate whose
+ * input chain bottoms at a direct scan gates on that relation's
+ * estimated size, not on the filtered estimate (vec_iso's id % 2 = 0
+ * predicate estimated 7 rows over a 20000-row table and the plain bar
+ * stripped the region the AOCS fault tests pin).  Joins, subplans and
+ * other volume-opaque inputs keep the estimate, which is correct at
+ * their boundary (query66's 2.3K-input branch regions).  Returns -1
+ * when no direct scan leaf exists.
+ */
+static double
+scan_leaf_volume(List *rtable, Plan *plan)
+{
+	Plan	   *probe = plan;
+
+	while (probe != NULL)
+	{
+		if (IsA(probe, SeqScan))
+		{
+			Scan       *scan = (Scan *) probe;
+			RangeTblEntry *rte = rt_fetch(scan->scanrelid, rtable);
+			HeapTuple	tuple;
+			Form_pg_class classForm;
+			double		reltuples;
+
+			if (rte == NULL || rte->rtekind != RTE_RELATION)
+				return -1;
+			tuple = SearchSysCache1(RELOID, ObjectIdGetDatum(rte->relid));
+			if (!HeapTupleIsValid(tuple))
+				return -1;
+			classForm = (Form_pg_class) GETSTRUCT(tuple);
+			reltuples = classForm->reltuples;
+			ReleaseSysCache(tuple);
+			if (reltuples < 0)
+				return -1;
+			return reltuples;
+		}
+		if (IsA(probe, Sort) || IsA(probe, Limit) || IsA(probe, Result) ||
+			IsA(probe, Material) || IsA(probe, Motion) || IsA(probe, Agg))
+			probe = outerPlan(probe);
+		else
+			return -1;
+	}
+	return -1;
+}
+
+/*
  * The planner-mode force join capture gate.  The region machinery taxes
  * every row flowing through it (the 12-16 profile measured ~1 microsecond
  * per row in the region scan driver and the vector hash build each, against
@@ -905,13 +956,21 @@ auto_allowed(VectorizeContext *ctx, Plan *plan)
 	 * gate above.  min_rows=0 releases every capture - the pin machine
 	 * sections rely on that.
 	 */
-	if (!IsA(plan, HashJoin) &&
-		input_rows(plan) < (double) gp_vectorized_min_rows)
+	if (!IsA(plan, HashJoin))
 	{
-		decision(ctx, plan, psprintf("estimated input rows are below "
-									 "gp_vectorized_min_rows (%.0f < %d)",
-									 input_rows(plan), gp_vectorized_min_rows));
-		return false;
+		double		volume = input_rows(plan);
+		double		leaf = scan_leaf_volume(ctx->stmt->rtable, plan);
+
+		if (leaf >= 0 && leaf > volume)
+			volume = leaf;
+
+		if (volume < (double) gp_vectorized_min_rows)
+		{
+			decision(ctx, plan, psprintf("estimated input rows are below "
+										 "gp_vectorized_min_rows (%.0f < %d)",
+										 volume, gp_vectorized_min_rows));
+			return false;
+		}
 	}
 
 	if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_FORCE)
