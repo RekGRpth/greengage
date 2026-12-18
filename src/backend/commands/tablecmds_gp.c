@@ -1115,6 +1115,7 @@ void
 ATExecGPPartCmds(Relation origrel, AlterTableCmd *cmd)
 {
 	Relation rel = origrel;
+	Oid relid;
 	List *stmts = NIL;
 	ListCell *l;
 
@@ -1467,6 +1468,8 @@ ATExecGPPartCmds(Relation origrel, AlterTableCmd *cmd)
 			break;
 	}
 
+	/* the statements below may free the relcache entry of a closed rel */
+	relid = RelationGetRelid(rel);
 	if (rel != origrel)
 		table_close(rel, AccessShareLock);
 
@@ -1500,7 +1503,7 @@ ATExecGPPartCmds(Relation origrel, AlterTableCmd *cmd)
 	 * commands. 
 	 */
 	if (Gp_role == GP_ROLE_DISPATCH)
-		GpAlterPartMetaTrackUpdObject(RelationGetRelid(rel), cmd->subtype);
+		GpAlterPartMetaTrackUpdObject(relid, cmd->subtype);
 }
 
 /*
