@@ -140,13 +140,13 @@ EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM gp_ft1;
 EXPLAIN ANALYZE SELECT * FROM gp_ft1;
                                                             QUERY PLAN                                                             
 -----------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 4:1  (slice1; segments: 4)  (cost=100.00..2872.00 rows=133600 width=68) (actual time=20.059..20.062 rows=0 loops=1)
-   ->  Foreign Scan on gp_ft1  (cost=100.00..1202.00 rows=33400 width=68) (actual time=0.000..7.790 rows=0 loops=1)
- Planning Time: 6.221 ms
-   (slice0)    Executor memory: 42K bytes.
-   (slice1)    Executor memory: 42K bytes avg x 4 workers, 42K bytes max (seg0).
+ Gather Motion 4:1  (slice1; segments: 4)  (cost=100.00..2872.00 rows=133600 width=68) (actual time=15.533..15.535 rows=0 loops=1)
+   ->  Foreign Scan on gp_ft1  (cost=100.00..1202.00 rows=33400 width=68) (actual time=0.000..4.591 rows=0 loops=1)
+ Planning Time: 0.177 ms
+   (slice0)    Executor memory: 40K bytes.
+   (slice1)    Executor memory: 41K bytes avg x 4 workers, 41K bytes max (seg0).
  Memory used:  128000kB
- Execution Time: 31.941 ms
+ Execution Time: 23.948 ms
 (8 rows)
 
 -- test whether segment index in slice->segments is valid or not when
@@ -1065,9 +1065,6 @@ explain select * from gp_all;
 select * from gp_all;
  a | b 
 ---+---
- 2 | 2
- 3 | 3
- 4 | 4
  0 | 0
  1 | 1
  2 | 2
@@ -1080,6 +1077,9 @@ select * from gp_all;
  4 | 4
  0 | 0
  1 | 1
+ 2 | 2
+ 3 | 3
+ 4 | 4
 (15 rows)
 
 explain select * from gp_any;
@@ -1091,11 +1091,11 @@ explain select * from gp_any;
 select * from gp_any;
  a | b 
 ---+---
- 7 | 7
- 8 | 8
  5 | 5
  6 | 6
  9 | 9
+ 7 | 7
+ 8 | 8
 (5 rows)
 
 explain select * from gp_coord;
@@ -1123,7 +1123,7 @@ explain select * from part_mixed;
          ->  Dynamic Foreign Scan on part_mixed  (cost=0.00..431.00 rows=2 width=8)
                Number of partitions to scan: 1 (out of 3)
          ->  Result  (cost=0.00..431.00 rows=2 width=8)
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 1)
                ->  Dynamic Foreign Scan on part_mixed part_mixed_1  (cost=0.00..431.00 rows=2 width=8)
                      Number of partitions to scan: 1 (out of 3)
          ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.00 rows=2 width=8)
@@ -1139,26 +1139,26 @@ select * from part_mixed;
   4 |  4
   0 |  0
   1 |  1
+ 11 | 11
  14 | 14
- 12 | 12
-  0 |  0
-  1 |  1
   2 |  2
   3 |  3
   4 |  4
- 11 | 11
+  0 |  0
+  1 |  1
+ 10 | 10
  13 | 13
   2 |  2
   3 |  3
   4 |  4
   0 |  0
   1 |  1
-  7 |  7
-  8 |  8
   5 |  5
   6 |  6
   9 |  9
- 10 | 10
+  7 |  7
+  8 |  8
+ 12 | 12
 (25 rows)
 
 -- validate joins on different execution locations
@@ -1190,11 +1190,11 @@ explain select * from part_mixed join non_part on part_mixed.a=non_part.a;
 select * from part_mixed join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
 ----+----+----+----
-  8 |  8 |  8 |  8
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
  11 | 11 | 11 | 11
  12 | 12 | 12 | 12
+  8 |  8 |  8 |  8
 (5 rows)
 
 explain select * from part_mixed left join non_part on part_mixed.a=non_part.a;
@@ -1222,6 +1222,17 @@ explain select * from part_mixed left join non_part on part_mixed.a=non_part.a;
 select * from part_mixed left join non_part on part_mixed.a=non_part.a;
  a  | b  | a  | b  
 ----+----+----+----
+  2 |  2 |    |   
+  3 |  3 |    |   
+  4 |  4 |    |   
+  2 |  2 |    |   
+  3 |  3 |    |   
+  4 |  4 |    |   
+  2 |  2 |    |   
+  3 |  3 |    |   
+  4 |  4 |    |   
+  7 |  7 |    |   
+  8 |  8 |  8 |  8
   0 |  0 |    |   
   1 |  1 |    |   
   0 |  0 |    |   
@@ -1236,17 +1247,6 @@ select * from part_mixed left join non_part on part_mixed.a=non_part.a;
  11 | 11 | 11 | 11
  13 | 13 |    |   
  14 | 14 |    |   
-  2 |  2 |    |   
-  3 |  3 |    |   
-  4 |  4 |    |   
-  2 |  2 |    |   
-  3 |  3 |    |   
-  4 |  4 |    |   
-  2 |  2 |    |   
-  3 |  3 |    |   
-  4 |  4 |    |   
-  7 |  7 |    |   
-  8 |  8 |  8 |  8
 (25 rows)
 
 explain select * from part_mixed right join non_part on part_mixed.a=non_part.a;
@@ -1277,8 +1277,8 @@ select * from part_mixed right join non_part on part_mixed.a=non_part.a;
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
  11 | 11 | 11 | 11
- 12 | 12 | 12 | 12
   8 |  8 |  8 |  8
+ 12 | 12 | 12 | 12
 (5 rows)
 
 -- validate join is on segments for distributed table
@@ -1297,11 +1297,11 @@ explain select * from gp_any, table_dist_int where gp_any.a=table_dist_int.f1;
 select * from gp_any, table_dist_int where gp_any.a=table_dist_int.f1;
  a | b | f1 | f2 | f3 
 ---+---+----+----+----
+ 7 | 7 |  7 | g  | gg
+ 8 | 8 |  8 | h  | hh
  5 | 5 |  5 | e  | ee
  6 | 6 |  6 | f  | ff
  9 | 9 |  9 | i  | ii
- 7 | 7 |  7 | g  | gg
- 8 | 8 |  8 | h  | hh
 (5 rows)
 
 -- validate join is on segments for replicated table
@@ -1312,7 +1312,7 @@ explain select * from gp_any, table_dist_repl where gp_any.a=table_dist_repl.f1;
    ->  Hash Join  (cost=0.00..862.00 rows=1 width=28)
          Hash Cond: (a = table_dist_repl.f1)
          ->  Result  (cost=0.00..431.00 rows=2 width=8)
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 2)
                ->  Foreign Scan on gp_any  (cost=0.00..431.00 rows=2 width=8)
          ->  Hash  (cost=431.00..431.00 rows=1 width=20)
                ->  Seq Scan on table_dist_repl  (cost=0.00..431.00 rows=1 width=20)
@@ -1340,7 +1340,7 @@ explain select * from part_mixed_dpe, non_part where part_mixed_dpe.b=non_part.b
    ->  Hash Join  (cost=0.00..862.00 rows=5 width=16)
          Hash Cond: (b = non_part.b)
          ->  Result  (cost=0.00..431.00 rows=5 width=8)
-               One-Time Filter: (gp_execution_segment() = 0)
+               One-Time Filter: (gp_execution_segment() = 1)
                ->  Dynamic Foreign Scan on part_mixed_dpe  (cost=0.00..431.00 rows=5 width=8)
                      Number of partitions to scan: 1 (out of 1)
          ->  Hash  (cost=431.00..431.00 rows=5 width=8)
@@ -1352,8 +1352,8 @@ explain select * from part_mixed_dpe, non_part where part_mixed_dpe.b=non_part.b
 select * from part_mixed_dpe, non_part where part_mixed_dpe.b=non_part.b;
  a | b | a | b 
 ---+---+---+---
- 9 | 9 | 9 | 9
  8 | 8 | 8 | 8
+ 9 | 9 | 9 | 9
 (2 rows)
 
 -- compare difference plans among when mpp_execute set to 'all segments', 'coordinator' and 'any'
@@ -1457,36 +1457,28 @@ ALTER TABLE sub_part_1_prt_1 EXCHANGE PARTITION for(1) WITH TABLE sub_part_1_prt
 ALTER TABLE sub_part_1_prt_1 EXCHANGE PARTITION for(2) WITH TABLE sub_part_1_prt_1_2_prt_two_foreign;
 -- explain with ORCA should fall back to planner, rather than raise ERROR
 explain select * from sub_part;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Append  (cost=100.00..14631.81 rows=641404 width=12)
    ->  Foreign Scan on sub_part_1_prt_1_2_prt_one  (cost=100.00..383.06 rows=9102 width=12)
    ->  Foreign Scan on sub_part_1_prt_1_2_prt_two  (cost=100.00..383.06 rows=9102 width=12)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_2_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_2_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_2_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_2_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_3_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_3_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice4; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_3_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_3_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice5; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_4_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_4_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice6; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_4_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_4_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice7; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_5_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
+         ->  Seq Scan on sub_part_1_prt_5_2_prt_one  (cost=0.00..293.67 rows=25967 width=12)
    ->  Gather Motion 3:1  (slice8; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
-               ->  Seq Scan on sub_part_1_prt_5_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
-(28 rows)
+         ->  Seq Scan on sub_part_1_prt_5_2_prt_two  (cost=0.00..293.67 rows=25967 width=12)
+(20 rows)
 
 --- Clean up
 DROP TABLE sub_part;
@@ -1506,20 +1498,23 @@ SERVER loopback OPTIONS (schema_name 'postgres_fdw_gp', table_name 'union_remote
 ANALYZE union_local;
 ANALYZE union_ft;
 EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM (SELECT a, b FROM union_local UNION ALL SELECT a, b FROM union_ft) u WHERE a = 5;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
- Append
-   ->  Gather Motion 1:1  (slice1; segments: 1)
-         Output: union_local.a, union_local.b
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
+   Output: union_local.a, union_local.b
+   ->  Append
          ->  Seq Scan on postgres_fdw_gp.union_local
                Output: union_local.a, union_local.b
                Filter: (union_local.a = 5)
-   ->  Foreign Scan on postgres_fdw_gp.union_ft
-         Output: union_ft.a, union_ft.b
-         Remote SQL: SELECT a, b FROM postgres_fdw_gp.union_remote WHERE ((a = 5))
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(11 rows)
+         ->  Result
+               Output: a, b
+               Filter: (a = 5)
+               ->  Redistribute Motion 1:3  (slice2)
+                     Output: a, b
+                     ->  Foreign Scan on postgres_fdw_gp.union_ft
+                           Output: a, b
+                           Remote SQL: SELECT a, b FROM postgres_fdw_gp.union_remote
+(15 rows)
 
 SELECT * FROM (SELECT a, b FROM union_local UNION ALL SELECT a, b FROM union_ft) u WHERE a = 5;
  a | b 
@@ -1529,23 +1524,27 @@ SELECT * FROM (SELECT a, b FROM union_local UNION ALL SELECT a, b FROM union_ft)
 (2 rows)
 
 EXPLAIN (VERBOSE, COSTS FALSE) SELECT * FROM (SELECT a, b FROM union_local UNION ALL SELECT a, b FROM union_ft) u WHERE a BETWEEN 998 AND 1002 ORDER BY a;
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
- Sort
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)
    Output: union_local.a, union_local.b
-   Sort Key: union_local.a
-   ->  Append
-         ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: union_local.a, union_local.b
+   Merge Key: union_local.a
+   ->  Sort
+         Output: union_local.a, union_local.b
+         Sort Key: union_local.a
+         ->  Append
                ->  Seq Scan on postgres_fdw_gp.union_local
                      Output: union_local.a, union_local.b
                      Filter: ((union_local.a >= 998) AND (union_local.a <= 1002))
-         ->  Foreign Scan on postgres_fdw_gp.union_ft
-               Output: union_ft.a, union_ft.b
-               Remote SQL: SELECT a, b FROM postgres_fdw_gp.union_remote WHERE ((a >= 998)) AND ((a <= 1002))
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off'
-(14 rows)
+               ->  Result
+                     Output: a, b
+                     Filter: ((a >= 998) AND (a <= 1002))
+                     ->  Redistribute Motion 1:3  (slice2)
+                           Output: a, b
+                           ->  Foreign Scan on postgres_fdw_gp.union_ft
+                                 Output: a, b
+                                 Remote SQL: SELECT a, b FROM postgres_fdw_gp.union_remote
+(19 rows)
 
 SELECT * FROM (SELECT a, b FROM union_local UNION ALL SELECT a, b FROM union_ft) u WHERE a BETWEEN 998 AND 1002 ORDER BY a;
   a   |  b   
