@@ -2466,6 +2466,7 @@ typedef struct SortState
 	bool		delayEagerFree;		/* is it safe to free memory used by this node,
 									 * when this node has outputted its last row? */
 	TuplesortInstrumentation sortstats; /* holds stats, if the Sort is eagerly free'd */
+	void	   *vector_sort_state;	/* private state of native batch sort */
 
 } SortState;
 
@@ -2966,6 +2967,13 @@ typedef struct MotionState
 
 	/* For motion send */
 	bool		sentEndOfStream;	/* set when end-of-stream has successfully been sent */
+	/*
+	 * The consumer slice's first operator is a batch-capable vector
+	 * region, so batch-interconnect frames are worth sending.  Computed
+	 * once at init from the plan tree (the motion's parent node type);
+	 * true by default to keep the pre-existing send mode.
+	 */
+	bool		consumer_is_batch;
 	List	   *hashExprs;		/* state struct used for evaluating the hash expressions */
 	struct CdbHash *cdbhash;	/* hash api object */
 	int			numHashSegments;	/* number of segments to use when calculating hash */

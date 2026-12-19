@@ -26,10 +26,13 @@
 #include "cdb/cdbvars.h" /* CDB *//* gp_sort_flags */
 #include "utils/workfile_mgr.h"
 #include "executor/instrument.h"
+#include "executor/vectorBatch.h"
+#include "utils/datum.h"
 #include "utils/faultinjector.h"
+#include "utils/sortsupport.h"
 
 static void ExecSortExplainEnd(PlanState *planstate, struct StringInfoData *buf);
-static void ExecEagerFreeSort(SortState *node);
+void ExecEagerFreeSort(SortState *node);
 
 /* ----------------------------------------------------------------
  *		ExecSort
@@ -410,6 +413,8 @@ ExecReScanSort(SortState *node)
 	if (!node->sort_Done)
 		return;
 
+	VectorSortReset(node);
+
 	/* must drop pointer to sort result tuple */
 	ExecClearTuple(node->ss.ps.ps_ResultTupleSlot);
 
@@ -469,7 +474,7 @@ ExecSortExplainEnd(PlanState *planstate, struct StringInfoData *buf)
 	}
 }                               /* ExecSortExplainEnd */
 
-static void
+void
 ExecEagerFreeSort(SortState *node)
 {
 	/* clean out the tuple table */
@@ -477,6 +482,9 @@ ExecEagerFreeSort(SortState *node)
 
 	/* must drop pointer to sort result tuple */
 	ExecClearTuple(node->ss.ps.ps_ResultTupleSlot);
+
+	if (node->vector_sort_state != NULL)
+		VectorSortDestroy(node);
 
 	if (node->tuplesortstate != NULL)
 	{
@@ -594,3 +602,4 @@ ExecSortRetrieveInstrumentation(SortState *node)
 	memcpy(si, node->shared_info, size);
 	node->shared_info = si;
 }
+

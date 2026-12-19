@@ -32,6 +32,7 @@
 #include "catalog/pg_authid.h"
 #include "catalog/pg_type.h"
 #include "commands/copy.h"
+#include "commands/copy_vector_internal.h"
 #include "commands/defrem.h"
 #include "commands/progress.h"
 #include "commands/trigger.h"
@@ -86,6 +87,10 @@
 #include "utils/resscheduler.h"
 #include "utils/string_utils.h"
 #include "partitioning/partdesc.h"
+#include "executor/vectorBatch.h"
+#include "utils/date.h"
+#include "utils/datetime.h"
+#include "utils/numeric.h"
 
 #define ISOCTAL(c) (((c) >= '0') && ((c) <= '7'))
 #define OCTVALUE(c) ((c) - '0')
@@ -101,6 +106,7 @@ typedef enum CopyInsertMethod
 } CopyInsertMethod;
 
 /*
+
  * No more than this many tuples per CopyMultiInsertBuffer
  *
  * Caution: Don't make this too big, as we could end up with this many
@@ -235,6 +241,11 @@ static uint64 CopyTo(CopyState cstate);
 static uint64 CopyDispatchOnSegment(CopyState cstate, const CopyStmt *stmt);
 static uint64 CopyToQueryOnSegment(CopyState cstate);
 static bool CopyReadLine(CopyState cstate);
+static void CopyDispatchSendBatch(CopyState cstate, CdbCopy *cdbCopy, int target_seg);
+static void CopyDispatchFlushBatches(CopyState cstate, CdbCopy *cdbCopy);
+static void CopyDispatchAppendBatch(CopyState cstate, CdbCopy *cdbCopy, int target_seg);
+static bool CopyFromFastGate(CopyState cstate);
+static int *CopyFromFastAssignKinds(CopyState cstate, TupleDesc tupDesc);
 static bool CopyReadLineText(CopyState cstate);
 static int	CopyReadAttributesText(CopyState cstate, int stop_processing_at_field);
 static int	CopyReadAttributesCSV(CopyState cstate, int stop_processing_at_field);
@@ -250,9 +261,9 @@ static void CopyAttributeOutCSV(CopyState cstate, char *string,
 static void SendCopyBegin(CopyState cstate);
 static void ReceiveCopyBegin(CopyState cstate);
 static void SendCopyEnd(CopyState cstate);
-static void CopySendData(CopyState cstate, const void *databuf, int datasize);
-static void CopySendString(CopyState cstate, const char *str);
-static void CopySendChar(CopyState cstate, char c);
+void CopySendData(CopyState cstate, const void *databuf, int datasize);
+void CopySendString(CopyState cstate, const char *str);
+void CopySendChar(CopyState cstate, char c);
 static int	CopyGetData(CopyState cstate, void *databuf, int datasize);
 static void CopySendInt32(CopyState cstate, int32 val);
 static bool CopyGetInt32(CopyState cstate, int32 *val);
@@ -290,7 +301,7 @@ static void FreeDistributionData(GpDistributionData *distData);
 static void InitCopyFromDispatchSplit(CopyState cstate, GpDistributionData *distData, EState *estate);
 static unsigned int GetTargetSeg(GpDistributionData *distData, TupleTableSlot *slot);
 static ProgramPipes *open_program_pipes(CopyState cstate, bool forwrite);
-static void close_program_pipes(CopyState cstate, bool ifThrow);
+void close_program_pipes(CopyState cstate, bool ifThrow);
 CopyIntoClause*
 MakeCopyIntoClause(CopyStmt *stmt);
 static List *parse_joined_option_list(char *str, char *delimiter);
@@ -541,19 +552,19 @@ SendCopyEnd(CopyState cstate)
  * NB: no data conversion is applied by these functions
  *----------
  */
-static void
+void
 CopySendData(CopyState cstate, const void *databuf, int datasize)
 {
 	appendBinaryStringInfo(cstate->fe_msgbuf, databuf, datasize);
 }
 
-static void
+void
 CopySendString(CopyState cstate, const char *str)
 {
 	appendBinaryStringInfo(cstate->fe_msgbuf, str, strlen(str));
 }
 
-static void
+void
 CopySendChar(CopyState cstate, char c)
 {
 	appendStringInfoCharMacro(cstate->fe_msgbuf, c);
@@ -3015,6 +3026,8 @@ CopyToQueryOnSegment(CopyState cstate)
 	return 0;
 }
 
+
+
 /*
  * Copy from relation or query TO file.
  */
@@ -3215,33 +3228,84 @@ CopyTo(CopyState cstate)
 					 * to the underlying CO AM layer to handle it - the behavior should be same
 					 * as SELECT * which is to choose one column to scan.
 					 */
-					scandesc = table_beginscan_es(rel, GetActiveSnapshot(), 0, NULL, 
-													cstate->attnumlist ? proj : NULL, 
+					scandesc = table_beginscan_es(rel, GetActiveSnapshot(), 0, NULL,
+													cstate->attnumlist ? proj : NULL,
 													NULL);
-					slot = table_slot_create(rel, NULL);
 
-					while (table_scan_getnextslot(scandesc, ForwardScanDirection, slot))
+					if (rel == cstate->rel && CopyToBatchGate(cstate, rel))
 					{
-						CHECK_FOR_INTERRUPTS();
+						VectorBatch	   *batch;
+						CopyBatchColumnKind *kinds;
+						MemoryContext	oldrowctx;
+						int				row;
 
-						/* Deconstruct the tuple ... */
-						slot_getallattrs(slot);
+						kinds = CopyToBatchAssignKinds(cstate, tupDesc);
+						batch = VectorBatchCreate(CurrentMemoryContext,
+												  RelationGetDescr(rel),
+												  VECTOR_BATCH_DEFAULT_CAPACITY,
+												  true);
 
-						/* Format and send the data */
-						CopyOneRowTo(cstate, slot);
+						/* generic output functions may palloc per value */
+						oldrowctx = MemoryContextSwitchTo(cstate->rowcontext);
 
-						/*
-						* Increment the number of processed tuples, and report the
-						* progress.
-						*/
-						pgstat_progress_update_param(PROGRESS_COPY_TUPLES_PROCESSED,
-													 ++processed);
+						while (aocs_getnext_batch((AOCSScanDesc) scandesc, batch))
+						{
+							MemoryContextReset(cstate->rowcontext);
+
+							for (row = 0; row < batch->nrows; row++)
+							{
+								CHECK_FOR_INTERRUPTS();
+
+								/* Format and send the data */
+								CopyBatchOneRowTo(cstate, batch, row, kinds);
+
+								/*
+								* Increment the number of processed tuples, and report the
+								* progress.
+								*/
+								pgstat_progress_update_param(PROGRESS_COPY_TUPLES_PROCESSED,
+															 ++processed);
 #ifdef FAULT_INJECTOR
-						if (processed == 2)
-							SIMPLE_FAULT_INJECTOR("copy_processed_two_tuples");
+								if (processed == 2)
+									SIMPLE_FAULT_INJECTOR("copy_processed_two_tuples");
 #endif
+							}
+
+							/* one send per batch for file and FE destinations */
+							CopyFlushBatch(cstate);
+						}
+
+						MemoryContextSwitchTo(oldrowctx);
+						VectorBatchDestroy(batch);
+						pfree(kinds);
 					}
-					ExecDropSingleTupleTableSlot(slot);
+					else
+					{
+						slot = table_slot_create(rel, NULL);
+
+						while (table_scan_getnextslot(scandesc, ForwardScanDirection, slot))
+						{
+							CHECK_FOR_INTERRUPTS();
+
+							/* Deconstruct the tuple ... */
+							slot_getallattrs(slot);
+
+							/* Format and send the data */
+							CopyOneRowTo(cstate, slot);
+
+							/*
+							* Increment the number of processed tuples, and report the
+							* progress.
+							*/
+							pgstat_progress_update_param(PROGRESS_COPY_TUPLES_PROCESSED,
+														 ++processed);
+#ifdef FAULT_INJECTOR
+							if (processed == 2)
+								SIMPLE_FAULT_INJECTOR("copy_processed_two_tuples");
+#endif
+						}
+						ExecDropSingleTupleTableSlot(slot);
+					}
 					table_endscan(scandesc);
 					pfree(proj);
 					pfree(cstate->out_functions);
@@ -3897,6 +3961,17 @@ CopyFromInternal(CopyState cstate, const CopyStmt *stmt)
 	GpDistributionData *distData = NULL; /* distribution data used to compute target seg */
 
 	Assert(cstate->rel);
+
+	/*
+	 * Set up the fast text parse path (see CopyFastParseFields); kinds are
+	 * per physical attribute, shared by the QD prefix and the full list.
+	 * Done here because the gate depends on state (SREH, dispatch mode)
+	 * that is only complete after BeginCopyFrom/DoCopy.
+	 */
+	cstate->fast_parse = CopyFromFastGate(cstate);
+	if (cstate->fast_parse)
+		cstate->fast_kinds = CopyFromFastAssignKinds(cstate,
+													 RelationGetDescr(cstate->rel));
 
 	/*
 	 * The target must be a plain, foreign, or partitioned relation, or have
@@ -4820,6 +4895,9 @@ CopyFromInternal(CopyState cstate, const CopyStmt *stmt)
 		int64		total_completed_from_qes;
 		int64		total_rejected_from_qes;
 
+		/* send any still-pending forwarded row frames */
+		CopyDispatchFlushBatches(cstate, cdbCopy);
+
 		cdbCopyEnd(cdbCopy,
 				   &total_completed_from_qes,
 				   &total_rejected_from_qes);
@@ -5274,6 +5352,591 @@ NextCopyFromRawFields(CopyState cstate, char ***fields, int *nfields)
 	return NextCopyFromRawFieldsX(cstate, fields, nfields, -1);
 }
 
+/*
+ * Sign-aware decimal parsers for the COPY FROM fast path.  They accept a
+ * strict subset of the regular input functions (no whitespace, no trailing
+ * garbage) and never throw: any doubt makes the caller fall back to the
+ * regular per-field path, which produces the exact error messages.
+ */
+static bool
+CopyFastInt(const char *p, int len, int64 minval, int64 maxval, int64 *out)
+{
+	int64		acc = 0;
+	bool		neg = false;
+	int			i = 0;
+
+	if (len <= 0)
+		return false;
+	if (p[0] == '-')
+	{
+		neg = true;
+		i = 1;
+	}
+	else if (p[0] == '+')
+		i = 1;
+	if (i >= len)
+		return false;
+	for (; i < len; i++)
+	{
+		int			d = p[i] - '0';
+
+		if (d < 0 || d > 9)
+			return false;
+		if (acc > (PG_INT64_MAX - d) / 10)
+			return false;
+		acc = acc * 10 + d;
+	}
+	if (neg)
+		acc = -acc;
+	if (acc < minval || acc > maxval)
+		return false;
+	*out = acc;
+	return true;
+}
+
+static bool
+CopyFastBool(const char *p, int len, bool *out)
+{
+	if (len == 1 && p[0] == 't')
+		*out = true;
+	else if (len == 1 && p[0] == 'f')
+		*out = false;
+	else if (len == 4 && memcmp(p, "true", 4) == 0)
+		*out = true;
+	else if (len == 5 && memcmp(p, "false", 5) == 0)
+		*out = false;
+	else
+		return false;
+	return true;
+}
+
+/*
+ * Accepts only the canonical zero-padded ISO form YYYY-MM-DD, which parses
+ * as year-month-day under any DateStyle.  Validation mirrors date_in:
+ * month/day bounds, the Julian overflow guard and the date range check.
+ */
+static bool
+CopyFastDate(const char *p, int len, Datum *out)
+{
+	int			year,
+				mon,
+				mday;
+	int			mdays;
+	DateADT		date;
+	static const int mdays_tab[13] = {0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+
+	if (len != 10 || p[4] != '-' || p[7] != '-')
+		return false;
+	year = mon = mday = 0;
+	for (int i = 0; i < 4; i++)
+	{
+		if (p[i] < '0' || p[i] > '9')
+			return false;
+		year = year * 10 + (p[i] - '0');
+	}
+	for (int i = 5; i < 7; i++)
+	{
+		if (p[i] < '0' || p[i] > '9')
+			return false;
+		mon = mon * 10 + (p[i] - '0');
+	}
+	for (int i = 8; i < 10; i++)
+	{
+		if (p[i] < '0' || p[i] > '9')
+			return false;
+		mday = mday * 10 + (p[i] - '0');
+	}
+	if (mon < 1 || mon > 12)
+		return false;
+	mdays = mdays_tab[mon];
+	if (mon == 2 && (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)))
+		mdays = 29;
+	if (mday < 1 || mday > mdays)
+		return false;
+	if (!IS_VALID_JULIAN(year, mon, mday))
+		return false;
+	date = date2j(year, mon, mday) - POSTGRES_EPOCH_JDATE;
+	if (!IS_VALID_DATE(date))
+		return false;
+	*out = Int32GetDatum(date);
+	return true;
+}
+
+static bool
+CopyFastNumeric(const char *p, int len, Datum *out)
+{
+	int64		acc = 0;
+	int			dscale = 0;
+	bool		neg = false;
+	bool		saw_digit = false;
+	bool		saw_point = false;
+	int			i = 0;
+
+	if (len <= 0)
+		return false;
+	if (p[0] == '-')
+	{
+		neg = true;
+		i = 1;
+	}
+	else if (p[0] == '+')
+		i = 1;
+	for (; i < len; i++)
+	{
+		int			d = p[i] - '0';
+
+		if (d < 0 || d > 9)
+		{
+			/* a single decimal point switches to the fraction part */
+			if (p[i] == '.' && !saw_point)
+			{
+				saw_point = true;
+				continue;
+			}
+			return false;
+		}
+		saw_digit = true;
+		if (acc > (PG_INT64_MAX - d) / 10)
+			return false;
+		acc = acc * 10 + d;
+		if (saw_point)
+			dscale++;
+	}
+	if (!saw_digit)
+		return false;
+	if (neg)
+		acc = -acc;
+	/*
+	 * The display-scale padding inside numeric_build_fast can overflow for
+	 * a mantissa that fit the accumulator; let the caller fall back to the
+	 * regular numeric_in, which builds the value without the fast-path
+	 * limits.
+	 */
+	{
+		Numeric		num = numeric_build_fast(acc, dscale);
+
+		if (num == NULL)
+			return false;
+		*out = PointerGetDatum(num);
+	}
+	return true;
+}
+
+/*
+ * Returns true iff COPY FROM can use the fast text parse path.  Anything
+ * unsupported keeps the regular per-field path; the parsed data is
+ * identical either way.
+ */
+static bool
+CopyFromFastGate(CopyState cstate)
+{
+	/* perf feature enabled under gp_vectorized_execution */
+	if (gp_vectorized_execution == GP_VECTORIZED_EXECUTION_OFF)
+		return false;
+
+	/* binary and escapeless external-table input stay on the regular path */
+	if (cstate->binary || cstate->escape_off)
+		return false;
+
+	/*
+	 * The text-mode fast scan hardcodes the default backslash escape;
+	 * a custom ESCAPE character (which quotes delimiters in the data)
+	 * needs the regular path.  CSV validates its escape per field.
+	 */
+	if (!cstate->csv_mode && cstate->escape != NULL &&
+		strcmp(cstate->escape, "\\") != 0)
+		return false;
+
+	/*
+	 * Clean rows are never rejected by the fast kernels: anything doubtful
+	 * falls back to the regular per-field path, whose error is caught by
+	 * the SREH machinery as before.  Ignored input columns keep the regular
+	 * path.
+	 */
+	if (cstate->convert_select_flags)
+		return false;
+
+	/*
+	 * FORCE_NOT_NULL / FORCE_NULL rewrite null-marker matches in the regular
+	 * per-field conversion loop, which the fast path skips.
+	 */
+	if (cstate->force_notnull != NIL || cstate->force_null != NIL)
+		return false;
+
+	/*
+	 * The fast path reads raw file bytes without encoding conversion and
+	 * does not need the multibyte grouping of the line reader.
+	 */
+	if (cstate->file_encoding != GetDatabaseEncoding() ||
+		cstate->encoding_embeds_ascii)
+		return false;
+
+	/*
+	 * The fast parse covers utility/direct mode, the QD routing prefix
+	 * (whose residual fields the QE re-parses with the same kernels).
+	 */
+	return true;
+}
+
+/*
+ * Assign the per-column fast input kernel kind.  Types without a kernel
+ * stay on COPY_FAST_FMGR, which behaves exactly like the regular path.
+ */
+static int *
+CopyFromFastAssignKinds(CopyState cstate, TupleDesc tupDesc)
+{
+	int		   *kinds = palloc(tupDesc->natts * sizeof(int));
+
+	for (int i = 0; i < tupDesc->natts; i++)
+	{
+		Form_pg_attribute attr = TupleDescAttr(tupDesc, i);
+		int			kind = COPY_FAST_FMGR;
+
+		switch (attr->atttypid)
+		{
+			case INT2OID:
+				kind = COPY_FAST_INT2;
+				break;
+			case INT4OID:
+				kind = COPY_FAST_INT4;
+				break;
+			case INT8OID:
+				kind = COPY_FAST_INT8;
+				break;
+			case BOOLOID:
+				kind = COPY_FAST_BOOL;
+				break;
+			case DATEOID:
+				kind = COPY_FAST_DATE;
+				break;
+			case NUMERICOID:
+				/*
+				 * The kernel parses plain integer/decimal text but does
+				 * not apply atttypmod (rounding/saturation), which
+				 * numeric_in performs; typmod'd columns keep the regular
+				 * input function.
+				 */
+				kind = attr->atttypmod >= 0 ? COPY_FAST_FMGR : COPY_FAST_NUMERIC;
+				break;
+			case TEXTOID:
+				kind = COPY_FAST_TEXT;
+				break;
+			default:
+				break;
+		}
+		kinds[i] = kind;
+	}
+	return kinds;
+}
+
+/*
+ * Fast text-mode parse of the current input line.  The line must already
+ * be read into line_buf.  Returns true when every field was parsed with
+ * the fast kernels; values/nulls are then filled for the processed
+ * fields, and line_buf.cursor/stopped_processing_at_delim are updated
+ * exactly like the regular path does.  Returns false when this line must
+ * go through the regular per-field path (its conversion loop overwrites
+ * everything this function may have written).
+ */
+static bool
+CopyFastParseFields(CopyState cstate, Datum *values, bool *nulls,
+					List *attnumlist, AttrNumber attr_count,
+					int stop_processing_at_field)
+{
+	char	   *line_start = cstate->line_buf.data + cstate->line_buf.cursor;
+	char	   *line_end = cstate->line_buf.data + cstate->line_buf.len;
+	char	   *p;
+	int			limit;
+	int			nfields = 0;
+	bool		last_had_delim = false;
+	bool		loop_had_delim = false;
+	bool		delim_off = cstate->delim_off;
+	char		delimc = cstate->delim[0];
+	bool		csv = cstate->csv_mode;
+	char		quotec = csv ? cstate->quote[0] : '\0';
+	char		escapec = csv ? cstate->escape[0] : '\0';
+	ListCell   *cur;
+	int			fieldno = 0;
+
+	/* same special-escape suppression as the per-character loop */
+	if (quotec == escapec)
+		escapec = '\0';
+
+	/* FILL MISSING FIELDS changes the missing-field rules */
+	if (cstate->fill_missing)
+		return false;
+
+	/*
+	 * Single fused scan over the processed fields: record each field's end
+	 * pointer in raw_fields and bail out on anything the regular path must
+	 * handle (text-mode escapes and the end-of-copy marker; CSV fields with
+	 * doubled quotes, escapes or mixed quoting).  The remainder after the
+	 * QD's processing limit is not scanned here; it is forwarded raw.
+	 * In CSV mode only two field forms are accepted: fully unquoted, or a
+	 * single clean "inner" pair.
+	 */
+	limit = (stop_processing_at_field >= 0) ?
+		stop_processing_at_field : attr_count;
+
+	p = line_start;
+	while (nfields < limit)
+	{
+		if (nfields + 1 > cstate->max_fields)
+		{
+			cstate->max_fields *= 2;
+			cstate->raw_fields = repalloc(cstate->raw_fields,
+										  cstate->max_fields * sizeof(char *));
+		}
+		if (csv && p < line_end && *p == quotec)
+		{
+			char	   *inner = p + 1;
+			char	   *q1 = memchr(inner, quotec, line_end - inner);
+
+			if (q1 == NULL ||
+				memchr(inner, escapec, q1 - inner) != NULL)
+				return false;
+			if (q1 + 1 < line_end && (delim_off || q1[1] != delimc))
+				return false;
+			p = (q1 + 1 < line_end) ? q1 + 1 : line_end;
+		}
+		else
+		{
+			while (p < line_end)
+			{
+				char		c = *p;
+
+				if (c == delimc && !delim_off)
+					break;
+				if (csv ? c == quotec : c == '\\')
+					return false;
+				p++;
+			}
+		}
+		cstate->raw_fields[nfields] = p;	/* end of field value, exclusive */
+		nfields++;
+		/* true unless the field ended at the line end */
+		last_had_delim = (p < line_end);
+		if (!last_had_delim)
+			break;
+		p++;						/* skip the delimiter */
+	}
+
+	/*
+	 * The scan may not have run at all: zero fields to process on this
+	 * side (a QE whose columns the QD fully processed) leaves
+	 * last_had_delim at its initial false even when the residual is
+	 * non-empty, and the count check below then accepts the row while
+	 * dropping the residual - data the regular path rejects as extra
+	 * data after the last expected column.  Recompute from the scan
+	 * position; it agrees with the loop's bookkeeping on every path the
+	 * loop did run.
+	 *
+	 * The count check below needs both flags: the recomputed one catches
+	 * an unscanned remainder, and the loop's own value catches a line
+	 * whose last accepted field was followed by a delimiter ("1/2/3/"
+	 * against three columns): the loop consumed that delimiter to reach
+	 * the line end, but it opens one more (empty) field the regular
+	 * path counts as extra data.
+	 *
+	 * The QD's stopped-at-delimiter flag below needs the loop's value
+	 * instead: the loop skips the delimiter after the last processed
+	 * field, so for a line like "1," (the delimiter is the last
+	 * character) the recomputed flag is false while the QE is still
+	 * owed the empty field after that delimiter.
+	 */
+	loop_had_delim = last_had_delim;
+	last_had_delim = (p < line_end);
+
+	if (stop_processing_at_field >= 0)
+	{
+		if (nfields < limit)
+			return false;
+	}
+	else if (nfields != attr_count || loop_had_delim || last_had_delim)
+		return false;
+
+	/*
+	 * Convert the recorded fields to values/nulls.
+	 */
+	resetStringInfo(&cstate->attribute_buf);
+	p = line_start;
+	foreach(cur, attnumlist)
+	{
+		int			attnum = lfirst_int(cur);
+		int			m = attnum - 1;
+		Form_pg_attribute att = TupleDescAttr(cstate->rel->rd_att, m);
+		const char *sp;
+		int			flen;
+		bool		quoted = false;
+
+		if (fieldno == limit)
+			break;
+
+		sp = p;
+		p = cstate->raw_fields[fieldno];
+		fieldno++;
+
+		if (csv && sp < p && *sp == quotec)
+		{
+			/* pass 1 validated this field: a clean "inner" pair */
+			char	   *q1;
+
+			sp++;
+			q1 = memchr(sp, quotec, p - sp);
+
+			/*
+			 * Pass 1 validated this field: the closing quote must sit
+			 * exactly at p - 1 and the inner slice must hold no quote or
+			 * escape characters.  Anything else falls back to the
+			 * regular path for this line.
+			 */
+			if (q1 == NULL || q1 != p - 1 ||
+				memchr(sp, quotec, q1 - sp) != NULL ||
+				(escapec != '\0' &&
+				 memchr(sp, escapec, q1 - sp) != NULL))
+				return false;
+			flen = q1 - sp;
+			quoted = true;
+		}
+		else
+			flen = p - sp;
+		if (p < line_end)
+			p++;			/* skip the delimiter */
+
+		/* raw match against the null marker, like the regular split */
+		if (!quoted && flen == cstate->null_print_len &&
+			(flen == 0 || memcmp(sp, cstate->null_print, flen) == 0))
+			continue;			/* values[m] == 0, nulls[m] == true */
+
+		switch (cstate->fast_kinds[m])
+		{
+			case COPY_FAST_INT2:
+				{
+					int64		v;
+
+					if (!CopyFastInt(sp, flen, PG_INT16_MIN, PG_INT16_MAX, &v))
+						return false;
+					values[m] = Int16GetDatum((int16) v);
+					nulls[m] = false;
+					break;
+				}
+			case COPY_FAST_INT4:
+				{
+					int64		v;
+
+					if (!CopyFastInt(sp, flen, PG_INT32_MIN, PG_INT32_MAX, &v))
+						return false;
+					values[m] = Int32GetDatum((int32) v);
+					nulls[m] = false;
+					break;
+				}
+			case COPY_FAST_INT8:
+				{
+					int64		v;
+
+					if (!CopyFastInt(sp, flen, PG_INT64_MIN, PG_INT64_MAX, &v))
+						return false;
+					values[m] = Int64GetDatum(v);
+					nulls[m] = false;
+					break;
+				}
+			case COPY_FAST_BOOL:
+				{
+					bool		v;
+
+					if (!CopyFastBool(sp, flen, &v))
+						return false;
+					values[m] = BoolGetDatum(v);
+					nulls[m] = false;
+					break;
+				}
+			case COPY_FAST_DATE:
+				if (!CopyFastDate(sp, flen, &values[m]))
+					return false;
+				nulls[m] = false;
+				break;
+			case COPY_FAST_NUMERIC:
+				if (!CopyFastNumeric(sp, flen, &values[m]))
+					return false;
+				nulls[m] = false;
+				break;
+			case COPY_FAST_TEXT:
+				{
+					text	   *t = (text *) palloc(flen + VARHDRSZ);
+
+					SET_VARSIZE(t, flen + VARHDRSZ);
+					memcpy(VARDATA(t), sp, flen);
+					values[m] = PointerGetDatum(t);
+					nulls[m] = false;
+					break;
+				}
+			case COPY_FAST_FMGR:
+			default:
+				{
+					/*
+					 * Scratch space in attribute_buf, which the regular
+					 * path resets per line anyway; each field's string
+					 * starts at the position this field was appended at.
+					 */
+					char	   *string;
+					int			startpos = cstate->attribute_buf.len;
+
+					appendBinaryStringInfo(&cstate->attribute_buf, sp, flen);
+					appendStringInfoCharMacro(&cstate->attribute_buf, '\0');
+					string = cstate->attribute_buf.data + startpos;
+
+					cstate->cur_attname = NameStr(att->attname);
+					cstate->cur_attval = string;
+					values[m] = InputFunctionCall(&cstate->in_functions[m],
+												  string,
+												  cstate->typioparams[m],
+												  att->atttypmod);
+					nulls[m] = false;
+					cstate->cur_attname = NULL;
+					cstate->cur_attval = NULL;
+					break;
+				}
+		}
+	}
+
+	/*
+	 * Bookkeeping identical to CopyReadAttributesText: when the QD stops at
+	 * its processing limit (including zero fields, i.e. replicated tables
+	 * forwarding the whole line), the residual for the QE starts at the
+	 * current position, flagged as after-a-delimiter.
+	 */
+	if (stop_processing_at_field >= 0)
+	{
+		/*
+		 * Mirror the regular split's bookkeeping: the QE owes more fields
+		 * only when a delimiter follows the last processed field.  The
+		 * loop's flag, not the recomputed one: the loop skips the
+		 * delimiter after the last processed field, so for a line like
+		 * "1," the recomputed flag is false while the QE is still owed
+		 * the empty field after that delimiter.
+		 *
+		 * A zero-field QD (replicated tables) never ran the loop and
+		 * forwards the whole line.  The regular split reaches its stop
+		 * test before it looks at the line, so it flags the residual
+		 * for an empty line too: that line is one empty field, which
+		 * the QE converts (to NULL, or to the input error of its type).
+		 * Gating the flag on a non-empty line here made the QE read zero
+		 * fields instead and report a missing column.
+		 */
+		cstate->stopped_processing_at_delim =
+			(stop_processing_at_field == 0) ? true :
+			loop_had_delim;
+		cstate->line_buf.cursor = p - cstate->line_buf.data;
+	}
+	else
+	{
+		cstate->stopped_processing_at_delim = false;
+		cstate->line_buf.cursor = line_end - cstate->line_buf.data;
+	}
+
+	return true;
+}
+
 static bool
 NextCopyFromRawFieldsX(CopyState cstate, char ***fields, int *nfields,
 					   int stop_processing_at_field)
@@ -5515,20 +6178,65 @@ NextCopyFromX(CopyState cstate, ExprContext *econtext,
 		int			fldct;
 		int			fieldno;
 		char	   *string;
+		bool		fast_row = false;
 
 		/* read raw fields in the next line */
 		if (cstate->dispatch_mode != COPY_EXECUTOR)
 		{
-			if (!NextCopyFromRawFieldsX(cstate, &field_strings, &fldct,
-										stop_processing_at_field))
+			if (cstate->fast_parse)
+			{
+				bool		done;
+
+				/* on input just throw the header line away */
+				if (cstate->cur_lineno == 0 && cstate->header_line)
+				{
+					cstate->cur_lineno++;
+					if (CopyReadLine(cstate))
+						return false;	/* done */
+				}
+
+				cstate->cur_lineno++;
+
+				done = CopyReadLine(cstate);
+				if (done && cstate->line_buf.len == 0)
+					return false;
+
+				fast_row = CopyFastParseFields(cstate, values, nulls,
+											   attnumlist, attr_count,
+											   stop_processing_at_field);
+				if (fast_row)
+					goto defaults;
+
+				/*
+				 * Fast-parse fallback: split the current line the regular
+				 * way (it is already in line_buf); the regular conversion
+				 * loop below provides the exact error messages and
+				 * semantics.
+				 */
+				fldct = cstate->csv_mode ?
+					CopyReadAttributesCSV(cstate, stop_processing_at_field) :
+					CopyReadAttributesText(cstate, stop_processing_at_field);
+				field_strings = cstate->raw_fields;
+			}
+			else if (!NextCopyFromRawFieldsX(cstate, &field_strings, &fldct,
+											 stop_processing_at_field))
 				return false;
 		}
 		else
 		{
 			/*
 			 * We have received the raw line from the QD, and we just
-			 * need to split it into raw fields.
+			 * need to split it into raw fields.  The fast parse handles
+			 * the residual fields from line_buf.cursor; anything it
+			 * cannot prove goes to the regular split below.
 			 */
+			if (cstate->fast_parse &&
+				cstate->stopped_processing_at_delim &&
+				cstate->line_buf.cursor <= cstate->line_buf.len &&
+				CopyFastParseFields(cstate, values, nulls,
+									attnumlist, attr_count, -1))
+				goto defaults;
+
 			if (cstate->stopped_processing_at_delim &&
 				cstate->line_buf.cursor <= cstate->line_buf.len)
 			{
@@ -5542,11 +6250,17 @@ NextCopyFromX(CopyState cstate, ExprContext *econtext,
 			field_strings = cstate->raw_fields;
 		}
 
-		/* 
+		/*
+		 * The regular path: field-count checks and the per-field
+		 * conversion loop.  Skipped when the fast parse produced the row.
+		 */
+		if (!fast_row)
+		{
+		/*
 		 * Check for overflowing fields.
-		 * GPDB: Change below condition compared to upstream to 
-		 * greater than or equal to 0 as in QE, 
-		 * attr_count may be equal to 0, 
+		 * GPDB: Change below condition compared to upstream to
+		 * greater than or equal to 0 as in QE,
+		 * attr_count may be equal to 0,
 		 * when all fields are processed in the QD.
 		 */
 		if (fldct > attr_count)
@@ -5640,6 +6354,7 @@ NextCopyFromX(CopyState cstate, ExprContext *econtext,
 		}
 
 		Assert(fieldno == attr_count);
+		}							/* end of !fast_row regular path */
 	}
 	else if (attr_count)
 	{
@@ -5715,6 +6430,7 @@ NextCopyFromX(CopyState cstate, ExprContext *econtext,
 	 * (We could improve this, and compute immutable defaults that don't
 	 * affect which segment the row belongs to, in the QE.)
 	 */
+defaults:;
   if (cstate->dispatch_mode != COPY_EXECUTOR)
   {
 	for (i = 0; i < num_defaults; i++)
@@ -6201,10 +6917,16 @@ SendCopyFromForwardedTuple(CopyState cstate,
 	frame->fld_count = num_sent_fields;
 	frame->delim_seen_at_end = cstate->stopped_processing_at_delim;
 
+	/* coalesce the frame into the target segment's batch buffer */
 	if (toAll)
-		cdbCopySendDataToAll(cdbCopy, msgbuf->data, msgbuf->len);
+	{
+		int			i;
+
+		for (i = 0; i < cdbCopy->total_segs; i++)
+			CopyDispatchAppendBatch(cstate, cdbCopy, i);
+	}
 	else
-		cdbCopySendData(cdbCopy, target_seg, msgbuf->data, msgbuf->len);
+		CopyDispatchAppendBatch(cstate, cdbCopy, target_seg);
 }
 
 static void
@@ -6220,6 +6942,69 @@ SendCopyFromForwardedHeader(CopyState cstate, CdbCopy *cdbCopy)
 	cdbCopySendDataToAll(cdbCopy, (char *) &header_frame, sizeof(header_frame));
 }
 
+/*
+ * Frames forwarded to a segment accumulate in that segment's batch buffer
+ * and go out as one libpq copy-data chunk per COPY_DISPATCH_BATCH_FLUSH
+ * bytes; the receiving side reads the copy stream through buffered
+ * pq_getcopydata, so the message boundaries are transparent to it.
+ */
+#define COPY_DISPATCH_BATCH_FLUSH	32768
+
+/* Send one segment's pending frames and clear its batch buffer. */
+static void
+CopyDispatchSendBatch(CopyState cstate, CdbCopy *cdbCopy, int target_seg)
+{
+	StringInfo	b;
+
+	if (cstate->dispatch_batch == NULL)
+		return;
+	b = cstate->dispatch_batch[target_seg];
+	if (b == NULL || b->len == 0)
+		return;
+
+	cdbCopySendData(cdbCopy, target_seg, b->data, b->len);
+	resetStringInfo(b);
+}
+
+/* Flush every segment's pending frames, preserving the frame order. */
+static void
+CopyDispatchFlushBatches(CopyState cstate, CdbCopy *cdbCopy)
+{
+	int			i;
+
+	if (cstate->dispatch_batch == NULL)
+		return;
+	for (i = 0; i < cstate->dispatch_nbatch; i++)
+		CopyDispatchSendBatch(cstate, cdbCopy, i);
+}
+
+/*
+ * Append the frame built in dispatch_msgbuf to the target segment's batch
+ * buffer, flushing the buffer when it reaches the batch size.
+ */
+static void
+CopyDispatchAppendBatch(CopyState cstate, CdbCopy *cdbCopy, int target_seg)
+{
+	StringInfo	b;
+
+	if (cstate->dispatch_batch == NULL)
+	{
+		cstate->dispatch_nbatch = cdbCopy->total_segs;
+		cstate->dispatch_batch = palloc0(cstate->dispatch_nbatch *
+										 sizeof(StringInfoData));
+	}
+	Assert(target_seg >= 0 && target_seg < cstate->dispatch_nbatch);
+	if (cstate->dispatch_batch[target_seg] == NULL)
+		cstate->dispatch_batch[target_seg] = makeStringInfo();
+
+	b = cstate->dispatch_batch[target_seg];
+	appendBinaryStringInfo(b, cstate->dispatch_msgbuf->data,
+						   cstate->dispatch_msgbuf->len);
+
+	if (b->len >= COPY_DISPATCH_BATCH_FLUSH)
+		CopyDispatchSendBatch(cstate, cdbCopy, target_seg);
+}
+
 static void
 SendCopyFromForwardedError(CopyState cstate, CdbCopy *cdbCopy, char *errormsg)
 {
@@ -6229,6 +7014,10 @@ SendCopyFromForwardedError(CopyState cstate, CdbCopy *cdbCopy, char *errormsg)
 	int			errormsg_len = strlen(errormsg);
 
 	msgbuf = cstate->dispatch_msgbuf;
+
+	/* pending row frames must precede the error frame in the stream */
+	CopyDispatchFlushBatches(cstate, cdbCopy);
+
 	resetStringInfo(msgbuf);
 	enlargeStringInfo(msgbuf, SizeOfCopyFromDispatchError);
 	/* allocate space for the header (we'll fill it in last). */
@@ -6389,6 +7178,7 @@ CopyReadLineText(CopyState cstate)
 	bool		first_char_in_line = true;
 	bool		in_quote = false,
 				last_was_esc = false;
+	bool		csv_bulk_at_line_start;
 	char		quotec = '\0';
 	char		escapec = '\0';
 
@@ -6427,6 +7217,15 @@ CopyReadLineText(CopyState cstate)
 	copy_raw_buf = cstate->raw_buf;
 	raw_buf_ptr = cstate->raw_buf_index;
 	copy_buf_len = cstate->raw_buf_len;
+
+	/*
+	 * The CSV bulk scan below derives the line end from the quote state,
+	 * so it is only valid at the start of a line; after the per-character
+	 * loop has consumed any characters the quote state is no longer
+	 * derivable from the remaining bytes.  The text bulk scan does not
+	 * need this: a newline always ends a line in text mode.
+	 */
+	csv_bulk_at_line_start = true;
 
 	for (;;)
 	{
@@ -6468,7 +7267,125 @@ CopyReadLineText(CopyState cstate)
 			need_data = false;
 		}
 
+		/*
+		 * Bulk scan: in plain text mode with a known LF line terminator,
+		 * a line containing no backslash can be transferred wholesale
+		 * with a couple of memchr calls.  Everything special (escapes,
+		 * the end-of-copy marker, CR-style line endings, unknown EOL on
+		 * the first line, ASCII-embedding encodings) is left to the
+		 * per-character loop below.
+		 */
+		if (!cstate->csv_mode && !cstate->encoding_embeds_ascii &&
+			cstate->eol_type == EOL_NL &&
+			raw_buf_ptr < copy_buf_len)
+		{
+			char	   *nl = memchr(copy_raw_buf + raw_buf_ptr, '\n',
+									 copy_buf_len - raw_buf_ptr);
+			int			nl_pos;
+
+			if (nl != NULL)
+			{
+				nl_pos = nl - copy_raw_buf;
+
+				if (raw_buf_ptr < nl_pos &&
+					memchr(copy_raw_buf + raw_buf_ptr, '\\',
+						   nl_pos - raw_buf_ptr) != NULL)
+				{
+					/*
+					 * A backslash anywhere in the line may be an escape
+					 * or the start of the end-of-copy marker; leave the
+					 * line to the per-character loop.
+					 */
+				}
+				else
+				{
+					/* consume through the newline; the tail REFILL
+					 * LINEBUF at the end of the function transfers the
+					 * line into line_buf */
+					raw_buf_ptr = nl_pos + 1;
+					break;
+				}
+			}
+		}
+		else if (csv_bulk_at_line_start &&
+				 cstate->csv_mode && !cstate->encoding_embeds_ascii &&
+				 cstate->eol_type == EOL_NL &&
+				 cstate->quote != NULL &&
+				 raw_buf_ptr < copy_buf_len)
+		{
+			/*
+			 * CSV bulk scan: with the default escape (equal to the quote,
+			 * so no special escape processing) the line end can be located
+			 * with strcspn jumps over the specials {quote, newline, \},
+			 * toggling the quote state only on the quote hits.  A \ jumps
+			 * to the per-character loop (a possible \. marker line);
+			 * running out of chunk before the newline does too, and the
+			 * per-character loop replays the same bytes from the line
+			 * start.  A non-default escape keeps its own state machine
+			 * and is left to the per-character loop entirely.
+			 */
+			int			p = raw_buf_ptr;
+			bool		in_quote = false;
+			int			nl_pos = -1;
+			bool		bail = false;
+			long		embedded_nl = 0;
+			char		quotec = cstate->quote[0];
+			char		escapec = cstate->escape[0];
+			char		scan_set[4];
+
+			if (quotec == escapec || escapec == '\0')
+				escapec = '\0';
+			else
+				bail = true;	/* non-default escape: per-character loop */
+
+			if (!bail)
+			{
+				scan_set[0] = quotec;
+				scan_set[1] = '\n';
+				scan_set[2] = '\\';
+				scan_set[3] = '\0';
+
+				while (p < copy_buf_len)
+				{
+					int			skip = strcspn(copy_raw_buf + p, scan_set);
+
+					p += skip;
+					if (p >= copy_buf_len)
+						break;	/* no specials left in the chunk */
+					if (copy_raw_buf[p] == '\\')
+					{
+						bail = true;
+						break;
+					}
+					if (copy_raw_buf[p] == '\n')
+					{
+						if (!in_quote)
+						{
+							nl_pos = p;
+							break;
+						}
+						embedded_nl++;	/* newline inside a quoted field */
+						p++;
+						continue;
+					}
+					/* a quote: toggle the state and skip it */
+					p++;
+					in_quote = !in_quote;
+				}
+			}
+
+			if (!bail && nl_pos >= 0)
+			{
+				if (embedded_nl)
+					cstate->cur_lineno += embedded_nl;
+				raw_buf_ptr = nl_pos + 1;
+				break;
+			}
+			/* otherwise the per-character loop replays from the line start */
+		}
+
 		/* OK to fetch a character */
+		csv_bulk_at_line_start = false;
 		prev_raw_ptr = raw_buf_ptr;
 		c = copy_raw_buf[raw_buf_ptr++];
 
@@ -8100,7 +9017,7 @@ open_program_pipes(CopyState cstate, bool forwrite)
 	return program_pipes;
 }
 
-static void
+void
 close_program_pipes(CopyState cstate, bool ifThrow)
 {
 	Assert(cstate->is_program);

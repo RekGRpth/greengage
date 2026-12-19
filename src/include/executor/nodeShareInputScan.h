@@ -23,6 +23,7 @@ extern ShareInputScanState *ExecInitShareInputScan(ShareInputScan *node, EState 
 extern void ExecEndShareInputScan(ShareInputScanState *node);
 extern void ExecReScanShareInputScan(ShareInputScanState *node);
 extern void ExecSquelchShareInputScan(ShareInputScanState *node);
+extern bool ShareInputScanPullSlot(ShareInputScanState *node, TupleTableSlot *slot);
 
 extern void ShareInputReaderNotifyDone(ShareInputScanState *node); /* obsolete */
 

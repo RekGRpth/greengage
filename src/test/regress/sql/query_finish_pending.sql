@@ -1,3 +1,9 @@
+-- The test injects finish_pending faults into the standard sort's
+-- spill machinery (execsort.c); the vectorized sort does not go through
+-- those code paths, so the faults would never fire.  Pin the row
+-- executor for the whole file.
+set gp_vectorized_execution = off;
+
 drop table if exists _tmp_table;
 create table _tmp_table (i1 int, i2 int, i3 int, i4 int);
 insert into _tmp_table select i, i % 100, i % 10000, i % 75 from generate_series(0,99999) i;

@@ -19,6 +19,8 @@
 #include "access/aocssegfiles.h"
 #include "access/aomd.h"
 #include "access/appendonlytid.h"
+#include "access/appendonly_visimap.h"
+#include "access/appendonly_visimap_entry.h"
 #include "access/appendonlywriter.h"
 #include "access/heapam.h"
 #include "access/hio.h"
@@ -38,6 +40,7 @@
 #include "cdb/cdbappendonlystoragewrite.h"
 #include "cdb/cdbvars.h"
 #include "executor/executor.h"
+#include "executor/vectorBatch.h"
 #include "commands/defrem.h"
 #include "fmgr.h"
 #include "miscadmin.h"
@@ -804,6 +807,7 @@ void
 aocs_rescan(AOCSScanDesc scan)
 {
 	close_cur_scan_seg(scan);
+	scan->batch_eof = false;
 	if (scan->columnScanInfo.ds)
 		close_ds_read(scan->columnScanInfo.ds, scan->columnScanInfo.relationTupleDesc->natts);
 	initscan_with_colinfo(scan);
@@ -1576,6 +1580,7 @@ ReadNext:
 	Assert(!"Never here");
 	return false;
 }
+
 
 
 /* Open next file segment for write.  See SetCurrentFileSegForWrite */

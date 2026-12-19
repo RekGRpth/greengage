@@ -10,6 +10,12 @@ begin;
 -- GPDB requires allow_system_table_mods=on to modify pg_class.reltuples.
 set allow_system_table_mods=on;
 
+-- GPDB: this test asserts on the standard hash join's batch machinery
+-- (hash_join_batches reads "Hash Batches" off the Hash plan node), so it
+-- must not run under the vectorized executor even when that is the
+-- session or cluster default.
+set gp_vectorized_execution = off;
+
 set local min_parallel_table_scan_size = 0;
 set local parallel_setup_cost = 0;
 set local enable_hashjoin = on;

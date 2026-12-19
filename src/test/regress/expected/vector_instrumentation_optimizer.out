@@ -1,0 +1,141 @@
+-- ---- Vector instrumentation canary ----
+-- EXPLAIN ANALYZE under force must report real work for the nodes the
+-- region machinery drives directly (motion, aggregate, hash build,
+-- scan fills), and must keep the honest never-executed marker for
+-- nodes that genuinely did not run (a probe behind an empty hash
+-- build).  TIMING OFF keeps the output deterministic; the matchsubs
+-- mask the run-varying memory and bucket lines.
+-- start_matchsubs
+-- m/Memory Usage: \d+\w?B/
+-- s/Memory Usage: \d+\w?B/Memory Usage: ###B/
+-- m/Buckets: \d+/
+-- s/Buckets: \d+/Buckets: ###/
+-- m/Batches: \d+/
+-- s/Batches: \d+/Batches: ###/
+-- m/Executor memory: \d+\w? bytes \(seg\d+\)/
+-- s/Executor memory: \d+\w? bytes \(seg\d+\)/Executor memory: ### bytes (seg#)/
+-- m/Executor memory: \d+\w? bytes/
+-- s/Executor memory: \d+\w? bytes/Executor memory: ### bytes/
+-- m/Memory used:\s+\d+\w?B/
+-- s/Memory used:\s+\d+\w?B/Memory used:  ###B/
+-- m/\d+\w? bytes max \(seg\d+\)/
+-- s/\d+\w? bytes max \(seg\d+\)/### bytes max (seg#)/
+-- m/Work_mem: \d+\w? bytes max/
+-- s/Work_mem: \d+\w? bytes max/Work_mem: ### bytes max/
+-- m/Hash chain length \d+\.\d avg, \d+ max, using \d+ of \d+ buckets/
+-- s/Hash chain length \d+\.\d avg, \d+ max, using \d+ of \d+ buckets/Hash chain length #.# avg, # max, using ### of ### buckets/
+-- m/Custom Scan \(VectorRegion\) \(actual rows=\d+ loops=\d+\)/
+-- s/Custom Scan \(VectorRegion\) \(actual rows=\d+ loops=\d+\)/Custom Scan (VectorRegion) (actual rows=### loops=1)/
+-- end_matchsubs
+SET client_min_messages = warning;
+DROP TABLE IF EXISTS vi_aocs CASCADE;
+DROP TABLE IF EXISTS vi_heap CASCADE;
+CREATE TABLE vi_aocs (a int, t text)
+WITH (appendonly = true, orientation = column) DISTRIBUTED BY (a);
+CREATE TABLE vi_heap (a int, t text) DISTRIBUTED BY (a);
+INSERT INTO vi_aocs SELECT g, 't' || (g % 5) FROM generate_series(1, 300) g;
+INSERT INTO vi_heap SELECT g, 'h' || (g % 11) FROM generate_series(1, 300) g;
+ANALYZE vi_aocs;
+ANALYZE vi_heap;
+SET gp_vectorized_execution = force;
+-- The instrumentation measures region internals on small fixtures: drop
+-- the volume bar so force keeps capturing them.
+SET gp_vectorized_min_rows = 0;
+-- the motion drain and the batch aggregate report their work
+-- explain_processing_off
+EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
+SELECT t, sum(a) FROM vi_aocs GROUP BY t ORDER BY t;
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
+   Merge Key: vector_region.t
+   ->  Finalize GroupAggregate (actual rows=3 loops=1)
+         Group Key: vector_region.t
+         ->  Sort (actual rows=9 loops=1)
+               Sort Key: vector_region.t
+               Sort Method:  quicksort  Memory: 75kB
+               Executor Memory: 83kB  Segments: 3  Max: 28kB (segment 1)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=9 loops=1)
+                     Hash Key: vector_region.t
+                     ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
+                           ->  Streaming Partial HashAggregate (actual rows=5 loops=1)
+                                 Group Key: vi_aocs.t
+                                 ->  Seq Scan on vi_aocs (actual rows=103 loops=1)
+(15 rows)
+
+-- explain_processing_on
+-- the hash build and the batch join probe report their work
+-- explain_processing_off
+EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
+SELECT count(*) FROM vi_aocs s JOIN vi_heap h ON s.a = h.a;
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
+               ->  Partial Aggregate (actual rows=1 loops=1)
+                     ->  Hash Join (actual rows=103 loops=1)
+                           Hash Cond: (s.a = vector_region.a)
+                           Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 103 of 524288 buckets.
+                           ->  Seq Scan on vi_aocs s (actual rows=103 loops=1)
+                           ->  Hash (actual rows=103 loops=1)
+                                 Buckets: 524288  Batches: 1  Memory Usage: 4100kB
+                                 ->  Custom Scan (VectorRegion) (actual rows=103 loops=1)
+                                       ->  Seq Scan on vi_heap h (never executed)
+(13 rows)
+
+-- explain_processing_on
+-- an empty build skips the probe: the marker stays honest
+-- explain_processing_off
+EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
+SELECT count(*) FROM vi_aocs s JOIN vi_heap h ON s.a = h.a
+WHERE h.a > 1000000;
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
+ Aggregate (actual rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
+         ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+               ->  Hash Join (actual rows=0 loops=1)
+                     Hash Cond: (s.a = vector_region.a)
+                     ->  Seq Scan on vi_aocs s (never executed)
+                           Filter: (a > 1000000)
+                     ->  Hash (actual rows=0 loops=1)
+                           Buckets: 262144  Batches: 1  Memory Usage: 2048kB
+                           ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+                                 ->  Seq Scan on vi_heap h (never executed)
+                                       Filter: (a > 1000000)
+(13 rows)
+
+-- explain_processing_on
+-- the heap scan fill reports its work
+-- explain_processing_off
+EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
+SELECT count(*) FROM vi_heap WHERE a < 10;
+                               QUERY PLAN                               
+------------------------------------------------------------------------
+ Finalize Aggregate (actual rows=1 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
+         ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
+               ->  Partial Aggregate (actual rows=1 loops=1)
+                     ->  Seq Scan on vi_heap (never executed)
+                           Filter: (a < 10)
+(7 rows)
+
+-- explain_processing_on
+-- the sort under the region reports its work
+-- explain_processing_off
+EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF)
+SELECT t FROM vi_aocs ORDER BY t LIMIT 5;
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
+ Limit (actual rows=5 loops=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
+         Merge Key: vector_region.t
+         ->  Limit (actual rows=5 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=5 loops=1)
+                     ->  Sort (actual rows=103 loops=1)
+                           Sort Key: vi_aocs.t
+                           ->  Seq Scan on vi_aocs (actual rows=103 loops=1)
+(9 rows)
+
+-- explain_processing_on
