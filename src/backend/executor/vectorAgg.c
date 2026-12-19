@@ -17,6 +17,8 @@
 #include "executor/executor.h"
 #include "nodes/nodeFuncs.h"
 #include "executor/vectorAgg.h"
+#include "executor/nodeAggInternal.h"
+#include "utils/faultinjector.h"
 #include "executor/vectorExpr.h"
 #include "miscadmin.h"
 #include "parser/parsetree.h"
@@ -3177,4 +3179,235 @@ VectorAggReset(VectorAggState *state)
 	state->output_done = false;
 	state->args_batch = NULL;
 	state->args_gen = 0;
+}
+
+/*
+ * Batch-executor entry points into the existing aggregate implementation
+ * (moved here from nodeAgg.c; nodeAgg internals in
+ * executor/nodeAggInternal.h).
+ */
+/* Batch-executor entry points into the existing aggregate implementation. */
+void
+VectorAggAdvanceTransition(AggState *aggstate, AggStatePerGroup pergroup,
+						   int transno, Datum *values, bool *isnull)
+{
+	AggStatePerTrans pertrans = &aggstate->pertrans[transno];
+	AggStatePerGroup pergroupstate = &pergroup[transno];
+	FunctionCallInfo fcinfo = pertrans->transfn_fcinfo;
+	int			argno;
+
+	for (argno = 0; argno < pertrans->numTransInputs; argno++)
+	{
+		fcinfo->args[argno + 1].value = values[argno];
+		fcinfo->args[argno + 1].isnull = isnull[argno];
+	}
+	advance_transition_function(aggstate, pertrans, pergroupstate);
+}
+
+void
+VectorAggInitializeEntry(AggState *aggstate, TupleHashEntry entry)
+{
+	initialize_hash_entry(aggstate, aggstate->perhash[0].hashtable, entry);
+}
+
+/*
+ * The vector aggregate's fast group table keeps per-group states in its own
+ * array: initialize one freshly appended entry the way a new hash entry
+ * would be, without a TupleHashEntry to hang it off.
+ */
+void
+VectorAggInitPergroup(AggState *aggstate, AggStatePerGroup pergroup)
+{
+	int			transno;
+
+	aggstate->hash_ngroups_current++;
+	if (aggstate->numtrans == 0)
+		return;
+	for (transno = 0; transno < aggstate->numtrans; transno++)
+		initialize_aggregate(aggstate, &aggstate->pertrans[transno],
+							 &pergroup[transno]);
+}
+
+/*
+ * The fast group table converts into the standard hash table when it
+ * outgrows the operator's memory; the rest of the stream then runs in the
+ * ordinary spill machinery.
+ */
+void
+VectorAggEnterSpillMode(AggState *aggstate)
+{
+	hash_agg_enter_spill_mode(aggstate);
+}
+
+void
+VectorAggSpillTuple(AggState *aggstate, TupleTableSlot *slot, uint32 hash)
+{
+	HashAggSpill *spill = &aggstate->hash_spills[0];
+
+	SIMPLE_FAULT_INJECTOR("vector_agg_spill");
+
+	if (spill->partitions == NULL)
+	{
+		hashagg_spill_init(aggstate, spill, aggstate->hash_tapeinfo, 0,
+						   aggstate->perhash[0].aggnode->numGroups,
+						   aggstate->hashentrysize);
+		aggstate->perhash[0].num_spill_parts += spill->npartitions;
+	}
+	hashagg_spill_tuple(aggstate, spill, slot, hash);
+}
+
+void
+VectorAggSpillTupleSet(AggState *aggstate, TupleTableSlot *slot, uint32 hash,
+					   int setno)
+{
+	HashAggSpill *spill = &aggstate->hash_spills[setno];
+
+	SIMPLE_FAULT_INJECTOR("vector_agg_spill");
+
+	if (spill->partitions == NULL)
+	{
+		hashagg_spill_init(aggstate, spill, aggstate->hash_tapeinfo, setno,
+						   aggstate->perhash[setno].aggnode->numGroups,
+						   aggstate->hashentrysize);
+		aggstate->perhash[setno].num_spill_parts += spill->npartitions;
+	}
+	hashagg_spill_tuple(aggstate, spill, slot, hash);
+}
+
+void
+VectorAggInitializePlain(AggState *aggstate)
+{
+	initialize_aggregates(aggstate, aggstate->pergroups, 0);
+}
+
+void
+VectorAggInitializeSet(AggState *aggstate, int numReset)
+{
+	initialize_aggregates(aggstate, aggstate->pergroups, numReset);
+}
+
+void
+VectorAggSelectSet(AggState *aggstate, int currentSet)
+{
+	select_current_set(aggstate, currentSet, false);
+}
+
+void
+VectorAggSelectHashSet(AggState *aggstate, int currentSet)
+{
+	select_current_set(aggstate, currentSet, true);
+}
+
+void
+VectorAggFinishInput(AggState *aggstate)
+{
+	aggstate->input_done = true;
+	if (aggstate->aggstrategy == AGG_HASHED ||
+		aggstate->aggstrategy == AGG_MIXED)
+	{
+		hashagg_finish_initial_spills(aggstate);
+		aggstate->table_filled = true;
+		select_current_set(aggstate, 0, true);
+		ResetTupleHashIterator(aggstate->perhash[0].hashtable,
+							   &aggstate->perhash[0].hashiter);
+	}
+}
+
+TupleTableSlot *
+VectorAggRetrievePlainSet(AggState *aggstate, int phaseidx, int phaseset,
+						  int setno)
+{
+	ExprContext *econtext = aggstate->ss.ps.ps_ExprContext;
+
+	ReScanExprContext(econtext);
+	econtext->ecxt_outertuple = aggstate->ss.ss_ScanTupleSlot;
+	aggstate->phase = &aggstate->phases[phaseidx];
+	prepare_projection_slot(aggstate, econtext->ecxt_outertuple, phaseset);
+	select_current_set(aggstate, setno, false);
+	finalize_aggregates(aggstate, aggstate->peragg, aggstate->pergroups[setno]);
+	return project_aggregates(aggstate);
+}
+
+TupleTableSlot *
+VectorAggRetrievePlain(AggState *aggstate)
+{
+	ExprContext *econtext = aggstate->ss.ps.ps_ExprContext;
+	TupleTableSlot *result;
+
+	ReScanExprContext(econtext);
+	econtext->ecxt_outertuple = aggstate->ss.ss_ScanTupleSlot;
+	prepare_projection_slot(aggstate, econtext->ecxt_outertuple, 0);
+	finalize_aggregates(aggstate, aggstate->peragg, aggstate->pergroups[0]);
+	result = project_aggregates(aggstate);
+	aggstate->agg_done = true;
+	return result;
+}
+
+bool
+VectorAggSameGroup(AggState *aggstate, TupleTableSlot *slot, int numCols)
+{
+	ExprContext *tmpcontext = aggstate->tmpcontext;
+
+	tmpcontext->ecxt_outertuple = slot;
+	tmpcontext->ecxt_innertuple = aggstate->ss.ss_ScanTupleSlot;
+	return ExecQualAndReset(aggstate->phase->eqfunctions[numCols - 1],
+							tmpcontext);
+}
+
+TupleTableSlot *
+VectorAggRetrieveGroup(AggState *aggstate, int currentSet)
+{
+	ExprContext *econtext = aggstate->ss.ps.ps_ExprContext;
+
+	ReScanExprContext(econtext);
+	econtext->ecxt_outertuple = aggstate->ss.ss_ScanTupleSlot;
+	prepare_projection_slot(aggstate, econtext->ecxt_outertuple, currentSet);
+	select_current_set(aggstate, currentSet, false);
+	finalize_aggregates(aggstate, aggstate->peragg, aggstate->pergroups[currentSet]);
+	return project_aggregates(aggstate);
+}
+
+TupleTableSlot *
+VectorAggRetrieveHashed(AggState *aggstate)
+{
+	TupleTableSlot *result;
+	MemoryContext oldcontext;
+
+	/*
+	 * The vectorized caller pulls groups from contexts that live for one
+	 * output batch only, while the retrieval keeps state across pulls
+	 * (the spill read slot's tuple, the batch bookkeeping).  Run the
+	 * whole retrieval in the per-query context; the caller copies the
+	 * returned group into its batch explicitly, and the per-group work
+	 * still recycles through tmpcontext inside the retrieval loop.
+	 */
+	oldcontext = MemoryContextSwitchTo(aggstate->ss.ps.state->es_query_cxt);
+	result = agg_retrieve_hash_table(aggstate);
+	MemoryContextSwitchTo(oldcontext);
+	return result;
+}
+
+/*
+ * Project one hashed group whose input slot and states the caller has
+ * prepared: the fast group table retrieves without a conversion pass into
+ * the standard hash table.  Mirrors the per-entry work of
+ * agg_retrieve_hash_table_in_memory.
+ */
+TupleTableSlot *
+VectorAggRetrieveHashedEntry(AggState *aggstate, AggStatePerGroup pergroup)
+{
+	ExprContext *econtext = aggstate->ss.ps.ps_ExprContext;
+	TupleTableSlot *result;
+
+	/*
+	 * Clear the per-output-tuple context for each group, without rescanning
+	 * it: aggregate shutdown callbacks must not run yet.
+	 */
+	ResetExprContext(econtext);
+	econtext->ecxt_outertuple = aggstate->ss.ss_ScanTupleSlot;
+	prepare_projection_slot(aggstate, econtext->ecxt_outertuple,
+							aggstate->current_set);
+	finalize_aggregates(aggstate, aggstate->peragg, pergroup);
+	result = project_aggregates(aggstate);
+	return result;
 }
