@@ -68,8 +68,8 @@ create index gist_tbl_point_index on gist_tbl using gist (p);
 -- check that the planner chooses an index-only scan
 explain (costs off)
 select p from gist_tbl where p <@ box(point(0,0), point(0.5, 0.5));
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                        
+---------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using gist_tbl_point_index on gist_tbl
          Index Cond: (p <@ '(0.5,0.5),(0,0)'::box)
@@ -81,16 +81,16 @@ select p from gist_tbl where p <@ box(point(0,0), point(0.5, 0.5));
 select p from gist_tbl where p <@ box(point(0,0), point(0.5, 0.5));
       p      
 -------------
- (0,0)
- (0.05,0.05)
- (0.1,0.1)
  (0.15,0.15)
- (0.2,0.2)
- (0.25,0.25)
- (0.3,0.3)
  (0.35,0.35)
  (0.4,0.4)
  (0.45,0.45)
+ (0.2,0.2)
+ (0.25,0.25)
+ (0.3,0.3)
+ (0,0)
+ (0.05,0.05)
+ (0.1,0.1)
  (0.5,0.5)
 (11 rows)
 
@@ -122,8 +122,8 @@ order by p <-> point(0.201, 0.201);
  (0.1,0.1)
  (0.35,0.35)
  (0.05,0.05)
- (0,0)
  (0.4,0.4)
+ (0,0)
  (0.45,0.45)
  (0.5,0.5)
 (11 rows)
@@ -152,8 +152,8 @@ order by point(0.101, 0.101) <-> p;
  (0.1,0.1)
  (0.15,0.15)
  (0.05,0.05)
- (0,0)
  (0.2,0.2)
+ (0,0)
  (0.25,0.25)
  (0.3,0.3)
  (0.35,0.35)
@@ -170,54 +170,54 @@ select p from
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl where p <@ bb order by p <-> bb[0] limit 2) ss;
-ERROR:  could not devise a query plan for the given query (pathnode.c:482)
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 select p from
   (values (box(point(0,0), point(0.5,0.5))),
           (box(point(0.5,0.5), point(0.75,0.75))),
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl where p <@ bb order by p <-> bb[0] limit 2) ss;
-ERROR:  could not devise a query plan for the given query (pathnode.c:482)
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 drop index gist_tbl_point_index;
 -- Test index-only scan with box opclass
 create index gist_tbl_box_index on gist_tbl using gist (b);
 -- check that the planner chooses an index-only scan
 explain (costs off)
 select b from gist_tbl where b <@ box(point(5,5), point(6,6));
-                         QUERY PLAN                         
-------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using gist_tbl_box_index on gist_tbl
          Index Cond: (b <@ '(6,6),(5,5)'::box)
          Filter: (b <@ '(6,6),(5,5)'::box)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.44.0
-(4 rows)
+(5 rows)
 
 -- execute the same
 select b from gist_tbl where b <@ box(point(5,5), point(6,6));
             b            
 -------------------------
  (5,5),(5,5)
- (5.05,5.05),(5.05,5.05)
- (5.1,5.1),(5.1,5.1)
- (5.15,5.15),(5.15,5.15)
- (5.2,5.2),(5.2,5.2)
- (5.25,5.25),(5.25,5.25)
- (5.3,5.3),(5.3,5.3)
- (5.35,5.35),(5.35,5.35)
- (5.4,5.4),(5.4,5.4)
- (5.45,5.45),(5.45,5.45)
- (5.5,5.5),(5.5,5.5)
  (5.55,5.55),(5.55,5.55)
  (5.6,5.6),(5.6,5.6)
  (5.65,5.65),(5.65,5.65)
  (5.7,5.7),(5.7,5.7)
+ (6,6),(6,6)
+ (5.05,5.05),(5.05,5.05)
+ (5.15,5.15),(5.15,5.15)
+ (5.35,5.35),(5.35,5.35)
+ (5.5,5.5),(5.5,5.5)
  (5.75,5.75),(5.75,5.75)
  (5.8,5.8),(5.8,5.8)
  (5.85,5.85),(5.85,5.85)
+ (5.1,5.1),(5.1,5.1)
+ (5.2,5.2),(5.2,5.2)
+ (5.25,5.25),(5.25,5.25)
+ (5.3,5.3),(5.3,5.3)
+ (5.4,5.4),(5.4,5.4)
+ (5.45,5.45),(5.45,5.45)
  (5.9,5.9),(5.9,5.9)
  (5.95,5.95),(5.95,5.95)
- (6,6),(6,6)
 (21 rows)
 
 drop index gist_tbl_box_index;
@@ -234,7 +234,7 @@ where p <@ box(point(5,5), point(6, 6));
          Index Cond: (p <@ '(6,6),(5,5)'::box)
          Filter: (p <@ '(6,6),(5,5)'::box)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.44.0
-(4 rows)
+(5 rows)
 
 -- execute the same
 select b, p from gist_tbl
@@ -243,15 +243,15 @@ and p <@ box(point(5,5), point(6, 6));
             b            |      p      
 -------------------------+-------------
  (5,5),(5,5)             | (5,5)
- (5.05,5.05),(5.05,5.05) | (5.05,5.05)
  (5.1,5.1),(5.1,5.1)     | (5.1,5.1)
- (5.15,5.15),(5.15,5.15) | (5.15,5.15)
  (5.2,5.2),(5.2,5.2)     | (5.2,5.2)
  (5.25,5.25),(5.25,5.25) | (5.25,5.25)
  (5.3,5.3),(5.3,5.3)     | (5.3,5.3)
- (5.35,5.35),(5.35,5.35) | (5.35,5.35)
  (5.4,5.4),(5.4,5.4)     | (5.4,5.4)
  (5.45,5.45),(5.45,5.45) | (5.45,5.45)
+ (5.05,5.05),(5.05,5.05) | (5.05,5.05)
+ (5.15,5.15),(5.15,5.15) | (5.15,5.15)
+ (5.35,5.35),(5.35,5.35) | (5.35,5.35)
  (5.5,5.5),(5.5,5.5)     | (5.5,5.5)
 (11 rows)
 
@@ -264,44 +264,46 @@ create index gist_tbl_multi_index on gist_tbl using gist (circle(p,1), p);
 explain (verbose, costs off)
 select circle(p,1) from gist_tbl
 where p <@ box(point(5, 5), point(5.3, 5.3));
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (circle(p, '1'::double precision))
-   ->  Seq Scan on public.gist_tbl
-         Output: circle(p, '1'::double precision)
-         Filter: (gist_tbl.p <@ '(5.3,5.3),(5,5)'::box)
+   Output: vector_region.circle
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.circle
+         ->  Seq Scan on public.gist_tbl
+               Output: circle(gist_tbl.p, '1'::double precision)
+               Filter: (gist_tbl.p <@ '(5.3,5.3),(5,5)'::box)
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(7 rows)
+(9 rows)
 
 select circle(p,1) from gist_tbl
 where p <@ box(point(5, 5), point(5.3, 5.3));
      circle      
 -----------------
- <(5,5),1>
  <(5.1,5.1),1>
- <(5.15,5.15),1>
- <(5.25,5.25),1>
- <(5.05,5.05),1>
  <(5.2,5.2),1>
+ <(5.25,5.25),1>
  <(5.3,5.3),1>
+ <(5,5),1>
+ <(5.05,5.05),1>
+ <(5.15,5.15),1>
 (7 rows)
 
 -- Similarly, test that index rechecks involving a non-returnable column
 -- are done correctly.
 explain (verbose, costs off)
 select p from gist_tbl where circle(p,1) @> circle(point(0,0),0.95);
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: p
-   ->  Seq Scan on public.gist_tbl
-         Output: p
-         Filter: (circle(gist_tbl.p, '1'::double precision) @> '<(0,0),0.95>'::circle)
+   Output: vector_region.p
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.p
+         ->  Seq Scan on public.gist_tbl
+               Output: gist_tbl.p
+               Filter: (circle(gist_tbl.p, '1'::double precision) @> '<(0,0),0.95>'::circle)
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(7 rows)
+(9 rows)
 
 select p from gist_tbl where circle(p,1) @> circle(point(0,0),0.95);
    p   
@@ -312,18 +314,19 @@ select p from gist_tbl where circle(p,1) @> circle(point(0,0),0.95);
 -- Also check that use_physical_tlist doesn't trigger in such cases.
 explain (verbose, costs off)
 select count(*) from gist_tbl;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    Output: count()
    ->  Gather Motion 3:1  (slice1; segments: 3)
          Output: (PARTIAL count())
-         ->  Partial Aggregate
-               Output: PARTIAL count()
-               ->  Seq Scan on public.gist_tbl
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL count())
+               ->  Partial Aggregate
+                     Output: PARTIAL count()
+                     ->  Seq Scan on public.gist_tbl
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(9 rows)
+(11 rows)
 
 select count(*) from gist_tbl;
  count 
@@ -334,25 +337,26 @@ select count(*) from gist_tbl;
 -- This case isn't supported, but it should at least EXPLAIN correctly.
 explain (verbose, costs off)
 select p from gist_tbl order by circle(p,1) <-> point(0,0) limit 1;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Result
-   Output: p
+   Output: vector_region.p
    ->  Limit
-         Output: p, ((circle(p, '1'::double precision) <-> '(0,0)'::point))
+         Output: vector_region.p, vector_region."?column?"
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: p, ((circle(p, '1'::double precision) <-> '(0,0)'::point))
-               Merge Key: ((circle(p, '1'::double precision) <-> '(0,0)'::point))
+               Output: vector_region.p, vector_region."?column?"
+               Merge Key: vector_region."?column?"
                ->  Limit
-                     Output: p, ((circle(p, '1'::double precision) <-> '(0,0)'::point))
+                     Output: vector_region.p, vector_region."?column?"
                      ->  Sort
-                           Output: p, ((circle(p, '1'::double precision) <-> '(0,0)'::point))
-                           Sort Key: ((circle(gist_tbl.p, '1'::double precision) <-> '(0,0)'::point))
-                           ->  Seq Scan on public.gist_tbl
-                                 Output: p, (circle(p, '1'::double precision) <-> '(0,0)'::point)
+                           Output: vector_region.p, vector_region."?column?"
+                           Sort Key: vector_region."?column?"
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region.p, vector_region."?column?"
+                                 ->  Seq Scan on public.gist_tbl
+                                       Output: gist_tbl.p, (circle(gist_tbl.p, '1'::double precision) <-> '(0,0)'::point)
  Optimizer: Pivotal Optimizer (GPORCA)
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
-(16 rows)
+(18 rows)
 
 -- GPDB_12_12_MERGE_FIXME, ORCA surprisingly supports this, but the ORDER BY is executed on the segments
 -- select p from gist_tbl order by circle(p,1) <-> point(0,0) limit 1;

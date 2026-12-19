@@ -232,8 +232,8 @@ SELECT a, coalesce(b, 'foo') FROM collate_test2 ORDER BY 2;
 SELECT a, lower(coalesce(x, 'foo')), lower(coalesce(y, 'foo')) FROM collate_test10;
  a | lower | lower 
 ---+-------+-------
- 1 | hij   | hij
  2 | hij   | hij
+ 1 | hij   | hij
 (2 rows)
 
 -- Current test frame work does not sort the output of
@@ -263,8 +263,8 @@ SELECT * FROM (SELECT a, b, greatest(b, 'CCC') FROM collate_test2 ORDER BY 3) r 
 SELECT a, x, y, lower(greatest(x, 'foo')), lower(greatest(y, 'foo')) FROM collate_test10;
  a |  x  |  y  | lower | lower 
 ---+-----+-----+-------+-------
- 1 | hij | hij | hij   | hij
  2 | HIJ | HIJ | foo   | foo
+ 1 | hij | hij | hij   | hij
 (2 rows)
 
 SELECT a, nullif(b, 'abc') FROM collate_test1 ORDER BY 2;
@@ -288,8 +288,8 @@ SELECT a, nullif(b, 'abc') FROM collate_test2 ORDER BY 2;
 SELECT a, lower(nullif(x, 'foo')), lower(nullif(y, 'foo')) FROM collate_test10;
  a | lower | lower 
 ---+-------+-------
- 1 | hij   | hij
  2 | hij   | hij
+ 1 | hij   | hij
 (2 rows)
 
 SELECT a, CASE b WHEN 'abc' THEN 'abcd' ELSE b END FROM collate_test1 ORDER BY 2;
@@ -435,10 +435,10 @@ SELECT a, b FROM collate_test1 UNION ALL SELECT a, b FROM collate_test2; -- ok
  a |  b  
 ---+-----
  1 | abc
+ 1 | abc
  2 | Abc
  3 | bbc
  4 | ABD
- 1 | abc
  2 | Abc
  3 | bbc
  4 | ABD
@@ -478,8 +478,8 @@ HINT:  Use the COLLATE clause to set the collation explicitly.
 select x || y from collate_test10; -- ok, because || is not collation aware
  ?column? 
 ----------
- hijhij
  HIJHIJ
+ hijhij
 (2 rows)
 
 select x, y from collate_test10 order by x || y; -- not so ok
@@ -507,8 +507,8 @@ SELECT a, b, a < b as lt FROM
 
 -- collation mismatch in subselects
 SELECT * FROM collate_test10 WHERE (x, y) NOT IN (SELECT y, x FROM collate_test10);
-ERROR:  could not determine which collation to use for string comparison  (seg1 slice1 127.0.0.1:40001 pid=24086)
 HINT:  Use the COLLATE clause to set the collation explicitly.
+ERROR:  could not determine which collation to use for string comparison
 -- now it works with overrides
 SELECT * FROM collate_test10 WHERE (x COLLATE "POSIX", y COLLATE "C") NOT IN (SELECT y, x FROM collate_test10);
  a | x | y 
@@ -626,27 +626,29 @@ RESET enable_nestloop;
 -- EXPLAIN
 EXPLAIN (COSTS OFF)
   SELECT * FROM collate_test10 ORDER BY x, y;
-                     QUERY PLAN                     
-----------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: x, y
-   ->  Sort
-         Sort Key: x COLLATE "C", y COLLATE "POSIX"
-         ->  Seq Scan on collate_test10
+   Merge Key: vector_region.x, vector_region.y
+   ->  Custom Scan (VectorRegion)
+         ->  Sort
+               Sort Key: collate_test10.x COLLATE "C", collate_test10.y COLLATE "POSIX"
+               ->  Seq Scan on collate_test10
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 EXPLAIN (COSTS OFF)
   SELECT * FROM collate_test10 ORDER BY x DESC, y COLLATE "C" ASC NULLS FIRST;
-                           QUERY PLAN                            
------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: x, y
+   Merge Key: vector_region.x, vector_region.y
    ->  Sort
-         Sort Key: x COLLATE "C" DESC, y COLLATE "C" NULLS FIRST
-         ->  Seq Scan on collate_test10
+         Sort Key: vector_region.x COLLATE "C" DESC, vector_region.y COLLATE "C" NULLS FIRST
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on collate_test10
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 -- CREATE/DROP COLLATION
 CREATE COLLATION mycoll1 FROM "C";

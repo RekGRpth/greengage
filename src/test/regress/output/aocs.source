@@ -60,7 +60,6 @@ LINE 1: ...d (like tenk_heap_for_aocs) with (appendonly=true orientatio...
 -- appendonly=false with orientation=column should not work
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (appendonly=false, orientation=column, compresslevel=6, checksum=true) distributed by(unique1);
 ERROR:  invalid option "orientation" for base relation
-HINT:  Table orientation only valid for Append Optimized relations, create an AO relation to use table orientation.
 -- block size must be between 8KB and 2MB w/ 8KB multiple
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (appendonly=true, orientation=column, blocksize=100) distributed by(unique1);
 ERROR:  value 100 out of bounds for option "blocksize"
@@ -71,7 +70,6 @@ ERROR:  compresstype "zlib" can't be used with compresslevel 0
 -- orientation=column must be combined with appendonly=true
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (orientation=column) distributed by(unique1);
 ERROR:  invalid option "orientation" for base relation
-HINT:  Table orientation only valid for Append Optimized relations, create an AO relation to use table orientation.
 --------------------
 -- catalog checks
 --------------------
@@ -104,11 +102,11 @@ SELECT c.relname, count(a.attnum) FROM pg_attribute_encoding a, pg_class c WHERE
 -- supported sql
 --------------------
 -- COPY
-COPY tenk_heap_for_aocs FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs1 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs2 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs3 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs4 FROM '@abs_srcdir@/data/tenk.data';
+COPY tenk_heap_for_aocs FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs1 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs2 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs3 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs4 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
 -- SELECT
 SELECT count(*) FROM tenk_heap_for_aocs;
  count 
@@ -202,16 +200,12 @@ SELECT count(*) FROM tenk_aocs4;
 --
 COPY tenk_aocs1 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
-CONTEXT:  COPY tenk_aocs1, line 2, column unique1: "bad data row"
 COPY tenk_aocs2 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
-CONTEXT:  COPY tenk_aocs2, line 2, column unique1: "bad data row"
 COPY tenk_aocs3 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
-CONTEXT:  COPY tenk_aocs3, line 2, column unique1: "bad data row"
 COPY tenk_aocs4 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
-CONTEXT:  COPY tenk_aocs4, line 2, column unique1: "bad data row"
 SELECT count(*) FROM tenk_aocs1;
  count 
 -------
@@ -538,35 +532,35 @@ SELECT count(*) FROM tenk_aocs4;
 -- Issue #15904
 set optimizer = off;
 EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aocs1;
-                   QUERY PLAN                    
--------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Finalize Aggregate
-   Output: max(unique1)
+   Output: max(vector_region.unique1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL max(unique1))
-         ->  Partial Aggregate
-               Output: PARTIAL max(unique1)
-               ->  Seq Scan on public.tenk_aocs1
-                     Output: unique1
- Optimizer: Postgres query optimizer
- Settings: optimizer = 'off'
-(10 rows)
+         Output: (PARTIAL max(vector_region.unique1))
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL max(vector_region.unique1))
+               ->  Partial Aggregate
+                     Output: PARTIAL max(tenk_aocs1.unique1)
+                     ->  Seq Scan on public.tenk_aocs1
+                           Output: tenk_aocs1.unique1
+(12 rows)
 
 CREATE TABLE tenk_aorow WITH(appendonly=true, orientation=row) AS SELECT * FROM tenk_heap_for_aocs;
 EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aorow;
-                   QUERY PLAN                    
--------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Finalize Aggregate
-   Output: max(unique1)
+   Output: max(vector_region.unique1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL max(unique1))
-         ->  Partial Aggregate
-               Output: PARTIAL max(unique1)
-               ->  Seq Scan on public.tenk_aorow
-                     Output: unique1
- Optimizer: Postgres query optimizer
- Settings: optimizer = 'off'
-(10 rows)
+         Output: (PARTIAL max(vector_region.unique1))
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL max(vector_region.unique1))
+               ->  Partial Aggregate
+                     Output: PARTIAL max(tenk_aorow.unique1)
+                     ->  Seq Scan on public.tenk_aorow
+                           Output: tenk_aorow.unique1
+(12 rows)
 
 reset optimizer;
 -- LIKE
@@ -734,8 +728,8 @@ insert into co values (9,1,'b'), (10,2,'bb'), (11,3,'bbb'), (12,4,'bbbb'),
 select * from co where j = 2;
  i  | j | k  
 ----+---+----
-  2 | 2 | aa
  10 | 2 | bb
+  2 | 2 | aa
 (2 rows)
 
 insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
@@ -743,12 +737,12 @@ insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
 select * from co where j = 2;
  i  | j |  k   
 ----+---+------
+ 10 | 2 | bb
   9 | 2 | b
+ 10 | 2 | bb
  11 | 2 | bbb
-  2 | 2 | aa
- 10 | 2 | bb
- 10 | 2 | bb
  12 | 2 | bbbb
+  2 | 2 | aa
 (6 rows)
 
 create index co_ij on co (i, j) with (fillfactor=10);
@@ -833,12 +827,12 @@ insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
 select * from co where j = 2;
  i  | j |  k   
 ----+---+------
-  2 | 2 | aa
- 10 | 2 | bb
- 10 | 2 | bb
  12 | 2 | bbbb
+ 10 | 2 | bb
   9 | 2 | b
+ 10 | 2 | bb
  11 | 2 | bbb
+  2 | 2 | aa
 (6 rows)
 
 -- Select specific columns.  This covers the case when block directory
@@ -847,20 +841,20 @@ select * from co where j = 2;
 select i from co where j = 2;
  i  
 ----
+ 10
   9
+ 10
  11
-  2
- 10
- 10
  12
+  2
 (6 rows)
 
 select j,i from co where k = 'aaa' or k = 'bbb';
  j | i  
 ---+----
- 3 |  3
  3 | 11
  2 | 11
+ 3 |  3
 (3 rows)
 
 -- small test on a performance bug in bitmap indexes due to large tid gaps
@@ -903,7 +897,7 @@ select count(*) from temp_tenk_aocs5;
 vacuum analyze temp_tenk_aocs5;
 truncate table temp_tenk_aocs5;
 \d temp_tenk_aocs5
-          Table "pg_temp_273.temp_tenk_aocs5"
+          Table "pg_temp_666.temp_tenk_aocs5"
    Column    |  Type   | Collation | Nullable | Default 
 -------------+---------+-----------+----------+---------
  unique1     | integer |           |          | 
@@ -924,7 +918,6 @@ truncate table temp_tenk_aocs5;
  string4     | name    |           |          | 
 Indexes:
     "temp_even_index" btree (even)
-Distributed by: (unique1)
 
 insert into temp_tenk_aocs5(unique1, unique2) values (99998888, 99998888);
 select unique1 from temp_tenk_aocs5;
@@ -1143,16 +1136,16 @@ begin;
 select * from aocs_truncate_multiple_times;
  a | b 
 ---+---
- 8 | 8
+ 5 | 5
+ 6 | 6
  9 | 9
- 0 | 0
- 1 | 1
  2 | 2
  3 | 3
  4 | 4
- 5 | 5
- 6 | 6
  7 | 7
+ 8 | 8
+ 0 | 0
+ 1 | 1
 (10 rows)
 
 truncate table aocs_truncate_multiple_times;
@@ -1165,16 +1158,16 @@ insert into aocs_truncate_multiple_times select i from generate_series(10, 19)i;
 select * from aocs_truncate_multiple_times;
  a  | b 
 ----+---
+ 12 |  
+ 15 |  
  10 |  
  11 |  
- 12 |  
- 18 |  
- 19 |  
  13 |  
  14 |  
- 15 |  
- 16 |  
  17 |  
+ 16 |  
+ 18 |  
+ 19 |  
 (10 rows)
 
 truncate table aocs_truncate_multiple_times;
@@ -1187,32 +1180,32 @@ insert into aocs_truncate_multiple_times select i,i from generate_series(20, 29)
 select * from aocs_truncate_multiple_times;
  a  | b  
 ----+----
- 28 | 28
- 29 | 29
- 23 | 23
- 24 | 24
- 25 | 25
- 26 | 26
- 27 | 27
  20 | 20
+ 23 | 23
+ 26 | 26
  21 | 21
+ 25 | 25
+ 28 | 28
  22 | 22
+ 24 | 24
+ 27 | 27
+ 29 | 29
 (10 rows)
 
 abort;
 select * from aocs_truncate_multiple_times;
  a | b 
 ---+---
+ 5 | 5
+ 6 | 6
+ 9 | 9
  0 | 0
  1 | 1
  2 | 2
- 8 | 8
- 9 | 9
  3 | 3
  4 | 4
- 5 | 5
- 6 | 6
  7 | 7
+ 8 | 8
 (10 rows)
 
 -- test case for append optimized columnar bitmap scan when row level bitmap is promoted to page level
@@ -1326,8 +1319,6 @@ reset enable_seqscan;
 create table aocs_small_and_dense_content (a int, b int) with
 (appendonly =true, orientation=column, blocksize=409600,
  compresstype=rle_type, compresslevel=4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into aocs_small_and_dense_content select i,i from
 generate_series(1,800000)i;
 -- Inject fault on one primary segment that will cause compression to

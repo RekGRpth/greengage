@@ -33,8 +33,8 @@ INSERT INTO arrtest (a, b[1:2], c, d[1:2])
 SELECT * FROM arrtest;
       a      |        b        |     c     |       d       |        e        |        f        |      g      
 -------------+-----------------+-----------+---------------+-----------------+-----------------+-------------
- {1,2,3,4,5} | {{{0,0},{1,2}}} | {}        | {}            | [0:1]={1.1,2.2} | {}              | {}
  {11,12,23}  | {{3,4},{4,5}}   | {foobar}  | {{elt1,elt2}} | {3.4,6.7}       | {"abc  ",abcde} | {abc,abcde}
+ {1,2,3,4,5} | {{{0,0},{1,2}}} | {}        | {}            | [0:1]={1.1,2.2} | {}              | {}
  {}          | {3,4}           | {foo,bar} | {bar,foo}     |                 |                 | 
 (3 rows)
 
@@ -46,8 +46,8 @@ SELECT arrtest.a[1],
    FROM arrtest;
  a  | b |   c    |  d   |  e  
 ----+---+--------+------+-----
-  1 | 0 |        |      | 1.1
  11 |   | foobar | elt1 |    
+  1 | 0 |        |      | 1.1
     |   | foo    |      |    
 (3 rows)
 
@@ -55,8 +55,8 @@ SELECT a[1], b[1][1][1], c[1], d[1][1], e[0]
    FROM arrtest;
  a  | b |   c    |  d   |  e  
 ----+---+--------+------+-----
-  1 | 0 |        |      | 1.1
  11 |   | foobar | elt1 |    
+  1 | 0 |        |      | 1.1
     |   | foo    |      |    
 (3 rows)
 
@@ -67,8 +67,8 @@ SELECT a[1:3],
    FROM arrtest;
      a      |        b        |     c     |       d       
 ------------+-----------------+-----------+---------------
- {1,2,3}    | {{{0,0},{1,2}}} | {}        | {}
  {11,12,23} | {}              | {foobar}  | {{elt1,elt2}}
+ {1,2,3}    | {{{0,0},{1,2}}} | {}        | {}
  {}         | {}              | {foo,bar} | {}
 (3 rows)
 
@@ -77,16 +77,16 @@ SELECT array_ndims(a) AS a,array_ndims(b) AS b,array_ndims(c) AS c
  a | b | c 
 ---+---+---
  1 | 3 |  
- 1 | 2 | 1
    | 1 | 1
+ 1 | 2 | 1
 (3 rows)
 
 SELECT array_ndims(a) AS a,array_ndims(b) AS b,array_ndims(c) AS c
    FROM arrtest;
  a | b | c 
 ---+---+---
- 1 | 3 |  
  1 | 2 | 1
+ 1 | 3 |  
    | 1 | 1
 (3 rows)
 
@@ -95,8 +95,8 @@ SELECT array_dims(a) AS a,array_dims(b) AS b,array_dims(c) AS c
    a   |        b        |   c   
 -------+-----------------+-------
  [1:5] | [1:1][1:2][1:2] | 
- [1:3] | [1:2][1:2]      | [1:1]
        | [1:2]           | [1:2]
+ [1:3] | [1:2][1:2]      | [1:1]
 (3 rows)
 
 -- returns nothing
@@ -143,18 +143,18 @@ SELECT b[1:1][2][2],
    FROM arrtest;
            b           |       d       
 -----------------------+---------------
+ {}                    | {{elt1,elt2}}
  {{{113,142},{1,147}}} | {}
  {}                    | {}
- {}                    | {{elt1,elt2}}
 (3 rows)
 
 INSERT INTO arrtest(a) VALUES('{1,null,3}');
 SELECT a FROM arrtest;
        a       
 ---------------
+ {16,25,23}
  {16,25,3,4,5}
  {}
- {16,25,23}
  {1,NULL,3}
 (4 rows)
 
@@ -170,8 +170,8 @@ DELETE FROM arrtest WHERE a[2] IS NULL AND b IS NULL;
 SELECT a,b,c FROM arrtest;
        a       |           b           |         c         
 ---------------+-----------------------+-------------------
- {16,25,3,4,5} | {{{113,142},{1,147}}} | {}
  {16,25,23}    | {{3,4},{4,5}}         | {foobar,new_word}
+ {16,25,3,4,5} | {{{113,142},{1,147}}} | {}
  [4:4]={NULL}  | {3,4}                 | {foo,new_word}
 (3 rows)
 
@@ -295,8 +295,8 @@ UPDATE arrtest_s SET a[:] = '{11, 12, 13, 14, 15}';
 SELECT * FROM arrtest_s;
            a            |                   b                   
 ------------------------+---------------------------------------
- [0:4]={11,12,13,14,15} | [0:2][0:2]={{1,2,3},{4,5,6},{7,8,25}}
  {11,12,13,14,15}       | {{11,12,3},{14,25,26},{7,28,29}}
+ [0:4]={11,12,13,14,15} | [0:2][0:2]={{1,2,3},{4,5,6},{7,8,25}}
 (2 rows)
 
 UPDATE arrtest_s SET a[:] = '{23, 24, 25}';  -- fail, too small
@@ -516,14 +516,15 @@ SELECT ARRAY(select f2 from arrtest_f order by f2) AS "ARRAY" ORDER BY 1; -- MPP
 
 -- check no merge on Motion
 EXPLAIN SELECT ARRAY(select f2 from arrtest_f) AS "ARRAY";
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
- Result  (cost=1.03..1.04 rows=1 width=32)
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
+ Result  (cost=770.67..770.68 rows=1 width=32)
    InitPlan 1 (returns $0)  (slice1)
-     ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-           ->  Seq Scan on arrtest_f  (cost=0.00..1.01 rows=1 width=8)
+     ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..770.67 rows=44200 width=8)
+           ->  Custom Scan (VectorRegion)  (cost=0.00..181.33 rows=14733 width=8)
+                 ->  Seq Scan on arrtest_f  (cost=0.00..181.33 rows=14733 width=8)
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 -- with nulls
 SELECT '{1,null,3}'::int[];

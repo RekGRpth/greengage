@@ -14,18 +14,28 @@ set enable_mergejoin to true;
 -- partitioned by a single column
 --
 CREATE TABLE prt1 (a int, b int, c varchar) PARTITION BY RANGE(a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt1_p1 PARTITION OF prt1 FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_p3 PARTITION OF prt1 FOR VALUES FROM (500) TO (600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_p2 PARTITION OF prt1 FOR VALUES FROM (250) TO (500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt1 SELECT i, i % 25, to_char(i, 'FM0000') FROM generate_series(0, 599) i WHERE i % 2 = 0;
 CREATE INDEX iprt1_p1_a on prt1_p1(a);
 CREATE INDEX iprt1_p2_a on prt1_p2(a);
 CREATE INDEX iprt1_p3_a on prt1_p3(a);
 ANALYZE prt1;
 CREATE TABLE prt2 (a int, b int, c varchar) PARTITION BY RANGE(b);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt2_p1 PARTITION OF prt2 FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_p2 PARTITION OF prt2 FOR VALUES FROM (250) TO (500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_p3 PARTITION OF prt2 FOR VALUES FROM (500) TO (600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2 SELECT i % 25, i, to_char(i, 'FM0000') FROM generate_series(0, 599) i WHERE i % 3 = 0;
 CREATE INDEX iprt2_p1_b on prt2_p1(b);
 CREATE INDEX iprt2_p2_b on prt2_p2(b);
@@ -62,7 +72,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b =
                            ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                  ->  Seq Scan on prt1_p3 t1_2
                                        Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (27 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b = 0 ORDER BY t1.a, t2.b;
@@ -99,7 +109,7 @@ SELECT t1, t2 FROM prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b WHERE t1.b = 0 ORDER
                                  Filter: (b = 0)
                            ->  Seq Scan on prt1_p3 t1_2
                                  Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (21 rows)
 
 SELECT t1, t2 FROM prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b WHERE t1.b = 0 ORDER BY t1.a, t2.b;
@@ -153,7 +163,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1 RIGHT JOIN prt2 t2 ON t1.a = t2.b WHE
                                  Hash Key: t2_2.b
                                  ->  Seq Scan on prt2_p3 t2_2
                                        Filter: (a = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (30 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1 RIGHT JOIN prt2 t2 ON t1.a = t2.b WHERE t2.a = 0 ORDER BY t1.a, t2.b;
@@ -209,7 +219,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT 50 phv, * FROM prt1 WHERE prt1.b = 0)
                                  Hash Key: prt2_p3.b
                                  ->  Seq Scan on prt2_p3
                                        Filter: (a = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (36 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT 50 phv, * FROM prt1 WHERE prt1.b = 0) t1 FULL JOIN (SELECT 75 phv, * FROM prt2 WHERE prt2.a = 0) t2 ON (t1.a = t2.b) WHERE t1.phv = t1.a OR t2.phv = t2.b ORDER BY t1.a, t2.b;
@@ -236,7 +246,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.a <
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)
                            ->  Seq Scan on prt1_p2 t1
                                  Filter: ((a < 450) AND (a > 250) AND (b = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.a < 450 AND t2.b > 250 AND t1.b = 0 ORDER BY t1.a, t2.b;
@@ -269,7 +279,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 LEFT JO
                                  Filter: ((a < 450) AND (b = 0))
                            ->  Seq Scan on prt1_p2
                                  Filter: ((a < 450) AND (b = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (20 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 LEFT JOIN (SELECT * FROM prt2 WHERE b > 250) t2 ON t1.a = t2.b WHERE t1.b = 0 ORDER BY t1.a, t2.b;
@@ -311,7 +321,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 FULL JO
                                        Filter: (b > 250)
                                  ->  Seq Scan on prt2_p3
                                        Filter: (b > 250)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (21 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a < 450) t1 FULL JOIN (SELECT * FROM prt2 WHERE b > 250) t2 ON t1.a = t2.b WHERE t1.b = 0 OR t2.a = 0 ORDER BY t1.a, t2.b;
@@ -368,7 +378,7 @@ SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t2.b FROM prt2 t2 WHERE t2.a = 0)
                                  Hash Key: t2_2.b
                                  ->  Seq Scan on prt2_p3 t2_2
                                        Filter: (a = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (33 rows)
 
 SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t2.b FROM prt2 t2 WHERE t2.a = 0) AND t1.b = 0 ORDER BY t1.a;
@@ -410,7 +420,7 @@ SELECT sum(t1.a), avg(t1.a), sum(t1.b), avg(t1.b) FROM prt1 t1 WHERE NOT EXISTS 
                                  ->  Redistribute Motion 3:3  (slice4; segments: 3)
                                        Hash Key: t2_2.b
                                        ->  Seq Scan on prt2_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (26 rows)
 
 SELECT sum(t1.a), avg(t1.a), sum(t1.b), avg(t1.b) FROM prt1 t1 WHERE NOT EXISTS (SELECT 1 FROM prt2 t2 WHERE t1.a = t2.b);
@@ -429,11 +439,11 @@ EXPLAIN (COSTS OFF)
 SELECT * FROM prt1 t1 LEFT JOIN LATERAL
 			  (SELECT t2.a AS t2a, t3.a AS t3a, least(t1.a,t2.a,t3.b) FROM prt1 t2 JOIN prt2 t3 ON (t2.a = t3.b)) ss
 			  ON t1.a = ss.t2a WHERE t1.b = 0 ORDER BY t1.a;
-ERROR:  could not devise a query plan for the given query
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 SELECT * FROM prt1 t1 LEFT JOIN LATERAL
 			  (SELECT t2.a AS t2a, t3.a AS t3a, least(t1.a,t2.a,t3.b) FROM prt1 t2 JOIN prt2 t3 ON (t2.a = t3.b)) ss
 			  ON t1.a = ss.t2a WHERE t1.b = 0 ORDER BY t1.a;
-ERROR:  could not devise a query plan for the given query
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 EXPLAIN (COSTS OFF)
 SELECT t1.a, ss.t2a, ss.t2c FROM prt1 t1 LEFT JOIN LATERAL
 			  (SELECT t2.a AS t2a, t3.a AS t3a, t2.b t2b, t2.c t2c, least(t1.a,t2.a,t3.b) FROM prt1 t2 JOIN prt2 t3 ON (t2.a = t3.b)) ss
@@ -478,7 +488,7 @@ SELECT t1.a, ss.t2a, ss.t2c FROM prt1 t1 LEFT JOIN LATERAL
                                              ->  Redistribute Motion 3:3  (slice6; segments: 3)
                                                    Hash Key: t3_2.b
                                                    ->  Seq Scan on prt2_p3 t3_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (39 rows)
 
 SELECT t1.a, ss.t2a, ss.t2c FROM prt1 t1 LEFT JOIN LATERAL
@@ -654,7 +664,7 @@ SELECT a, b FROM prt1 FULL JOIN prt2 p2(b,a,c) USING(a,b)
                                        ->  Redistribute Motion 3:3  (slice5; segments: 3)
                                              Hash Key: p2_2.a
                                              ->  Seq Scan on prt2_p3 p2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (43 rows)
 
 SELECT a, b FROM prt1 FULL JOIN prt2 p2(b,a,c) USING(a,b)
@@ -684,18 +694,28 @@ RESET enable_hashjoin;
 -- partitioned by expression
 --
 CREATE TABLE prt1_e (a int, b int, c int) PARTITION BY RANGE(((a + b)/2));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt1_e_p1 PARTITION OF prt1_e FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_e_p2 PARTITION OF prt1_e FOR VALUES FROM (250) TO (500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_e_p3 PARTITION OF prt1_e FOR VALUES FROM (500) TO (600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt1_e SELECT i, i, i % 25 FROM generate_series(0, 599, 2) i;
 CREATE INDEX iprt1_e_p1_ab2 on prt1_e_p1(((a+b)/2));
 CREATE INDEX iprt1_e_p2_ab2 on prt1_e_p2(((a+b)/2));
 CREATE INDEX iprt1_e_p3_ab2 on prt1_e_p3(((a+b)/2));
 ANALYZE prt1_e;
 CREATE TABLE prt2_e (a int, b int, c int) PARTITION BY RANGE(((b + a)/2));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt2_e_p1 PARTITION OF prt2_e FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_e_p2 PARTITION OF prt2_e FOR VALUES FROM (250) TO (500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_e_p3 PARTITION OF prt2_e FOR VALUES FROM (500) TO (600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2_e SELECT i, i, i % 25 FROM generate_series(0, 599, 3) i;
 ANALYZE prt2_e;
 EXPLAIN (COSTS OFF)
@@ -728,7 +748,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_e t1, prt2_e t2 WHERE (t1.a + t1.b)/2 = 
                            ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                  ->  Seq Scan on prt1_e_p3 t1_2
                                        Filter: (c = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (27 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_e t1, prt2_e t2 WHERE (t1.a + t1.b)/2 = (t2.b + t2.a)/2 AND t1.c = 0 ORDER BY t1.a, t2.b;
@@ -788,7 +808,7 @@ SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM prt1 t1, prt2 t2, prt1_e t
                                                    Filter: (b = 0)
                      ->  Index Scan using iprt1_e_p3_ab2 on prt1_e_p3 t3_2
                            Index Cond: (((a + b) / 2) = t2_2.b)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (42 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM prt1 t1, prt2 t2, prt1_e t3 WHERE t1.a = t2.b AND t1.a = (t3.a + t3.b)/2 AND t1.b = 0 ORDER BY t1.a, t2.b;
@@ -851,7 +871,7 @@ SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2
                                  ->  Hash
                                        ->  Seq Scan on prt1_p3 t1_2
                                              Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (48 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b) LEFT JOIN prt1_e t3 ON (t1.a = (t3.a + t3.b)/2) WHERE t1.b = 0 ORDER BY t1.a, t2.b, t3.a + t3.b;
@@ -873,8 +893,8 @@ SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2
 
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b) RIGHT JOIN prt1_e t3 ON (t1.a = (t3.a + t3.b)/2) WHERE t3.c = 0 ORDER BY t1.a, t2.b, t3.a + t3.b;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: t1.a, t2.b, ((t3.a + t3.b))
    ->  Sort
@@ -927,7 +947,7 @@ SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2
                                                    Filter: (c = 0)
                                        ->  Index Scan using iprt1_p3_a on prt1_p3 t1_2
                                              Index Cond: (a = ((t3_2.a + t3_2.b) / 2))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (53 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b) RIGHT JOIN prt1_e t3 ON (t1.a = (t3.a + t3.b)/2) WHERE t3.c = 0 ORDER BY t1.a, t2.b, t3.a + t3.b;
@@ -1009,7 +1029,7 @@ SELECT t1.a, t1.phv, t2.b, t2.phv, t3.a + t3.b, t3.phv FROM ((SELECT 50 phv, * F
                                  Hash Key: ((prt1_e_p3.a + prt1_e_p3.b) / 2)
                                  ->  Seq Scan on prt1_e_p3
                                        Filter: (c = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (57 rows)
 
 SELECT t1.a, t1.phv, t2.b, t2.phv, t3.a + t3.b, t3.phv FROM ((SELECT 50 phv, * FROM prt1 WHERE prt1.b = 0) t1 FULL JOIN (SELECT 75 phv, * FROM prt2 WHERE prt2.a = 0) t2 ON (t1.a = t2.b)) FULL JOIN (SELECT 50 phv, * FROM prt1_e WHERE prt1_e.c = 0) t3 ON (t1.a = (t3.a + t3.b)/2) WHERE t1.a = t1.phv OR t2.b = t2.phv OR (t3.a + t3.b)/2 = t3.phv ORDER BY t1.a, t2.b, t3.a + t3.b;
@@ -1085,7 +1105,7 @@ SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1, prt1_e t2 WHER
                      ->  Index Scan using iprt1_p3_a on prt1_p3 t1_2
                            Index Cond: (a = ((t2_2.a + t2_2.b) / 2))
                            Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (62 rows)
 
 SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1, prt1_e t2 WHERE t1.a = 0 AND t1.b = (t2.a + t2.b)/2) AND t1.b = 0 ORDER BY t1.a;
@@ -1160,7 +1180,7 @@ SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1 WHERE t1.b IN (
                                        ->  Index Scan using iprt1_p3_a on prt1_p3 t1_2
                                              Index Cond: (a = t1_5.b)
                                              Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (60 rows)
 
 SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1 WHERE t1.b IN (SELECT (t1.a + t1.b)/2 FROM prt1_e t1 WHERE t1.c = 0)) AND t1.b = 0 ORDER BY t1.a;
@@ -1250,7 +1270,7 @@ SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1 WHERE t1.b IN (
                                        ->  Broadcast Motion 3:3  (slice10; segments: 3)
                                              ->  Seq Scan on prt1_p3 t1_2
                                                    Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (72 rows)
 
 SELECT t1.* FROM prt1 t1 WHERE t1.a IN (SELECT t1.b FROM prt2 t1 WHERE t1.b IN (SELECT (t1.a + t1.b)/2 FROM prt1_e t1 WHERE t1.c = 0)) AND t1.b = 0 ORDER BY t1.a;
@@ -1336,7 +1356,7 @@ SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2
                                        Hash Key: ((t3_2.a + t3_2.b) / 2)
                                        ->  Seq Scan on prt1_e_p3 t3_2
                                              Filter: (c = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (71 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c, t3.a + t3.b, t3.c FROM (prt1 t1 LEFT JOIN prt2 t2 ON t1.a = t2.b) RIGHT JOIN prt1_e t3 ON (t1.a = (t3.a + t3.b)/2) WHERE t3.c = 0 ORDER BY t1.a, t2.b, t3.a + t3.b;
@@ -1384,7 +1404,7 @@ SELECT t1.a, t2.b FROM (SELECT * FROM prt1 WHERE a < 450) t1 LEFT JOIN (SELECT *
                                        Filter: (b > 250)
                                  ->  Seq Scan on prt2_p3
                                        Filter: (b > 250)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (23 rows)
 
 SELECT t1.a, t2.b FROM (SELECT * FROM prt1 WHERE a < 450) t1 LEFT JOIN (SELECT * FROM prt2 WHERE b > 250) t2 ON t1.a = t2.b WHERE t1.b = 0 ORDER BY t1.a, t2.b;
@@ -1429,7 +1449,7 @@ SELECT t1.a, t2.b FROM prt1 t1, prt2 t2 WHERE t1::text = t2::text AND t1.a = t2.
                                        ->  Seq Scan on prt2_p1 t2
                                        ->  Seq Scan on prt2_p2 t2_1
                                        ->  Seq Scan on prt2_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (23 rows)
 
 SELECT t1.a, t2.b FROM prt1 t1, prt2 t2 WHERE t1::text = t2::text AND t1.a = t2.b ORDER BY t1.a;
@@ -1448,15 +1468,25 @@ RESET enable_nestloop;
 -- partitioned by multiple columns
 --
 CREATE TABLE prt1_m (a int, b int, c int) PARTITION BY RANGE(a, ((a + b)/2));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt1_m_p1 PARTITION OF prt1_m FOR VALUES FROM (0, 0) TO (250, 250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_m_p2 PARTITION OF prt1_m FOR VALUES FROM (250, 250) TO (500, 500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_m_p3 PARTITION OF prt1_m FOR VALUES FROM (500, 500) TO (600, 600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt1_m SELECT i, i, i % 25 FROM generate_series(0, 599, 2) i;
 ANALYZE prt1_m;
 CREATE TABLE prt2_m (a int, b int, c int) PARTITION BY RANGE(((b + a)/2), b);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt2_m_p1 PARTITION OF prt2_m FOR VALUES FROM (0, 0) TO (250, 250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_m_p2 PARTITION OF prt2_m FOR VALUES FROM (250, 250) TO (500, 500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_m_p3 PARTITION OF prt2_m FOR VALUES FROM (500, 500) TO (600, 600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2_m SELECT i, i, i % 25 FROM generate_series(0, 599, 3) i;
 ANALYZE prt2_m;
 EXPLAIN (COSTS OFF)
@@ -1495,7 +1525,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_m WHERE prt1_m.c = 0) t1 
                                  Hash Key: ((prt2_m_p3.b + prt2_m_p3.a) / 2)
                                  ->  Seq Scan on prt2_m_p3
                                        Filter: (c = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (33 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_m WHERE prt1_m.c = 0) t1 FULL JOIN (SELECT * FROM prt2_m WHERE prt2_m.c = 0) t2 ON (t1.a = (t2.b + t2.a)/2 AND t2.b = (t1.a + t1.b)/2) ORDER BY t1.a, t2.b;
@@ -1523,24 +1553,39 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_m WHERE prt1_m.c = 0) t1 
 -- tests for list partitioned tables.
 --
 CREATE TABLE plt1 (a int, b int, c text) PARTITION BY LIST(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE plt1_p1 PARTITION OF plt1 FOR VALUES IN ('0000', '0003', '0004', '0010');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt1_p2 PARTITION OF plt1 FOR VALUES IN ('0001', '0005', '0002', '0009');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt1_p3 PARTITION OF plt1 FOR VALUES IN ('0006', '0007', '0008', '0011');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO plt1 SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE plt1;
 CREATE TABLE plt2 (a int, b int, c text) PARTITION BY LIST(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE plt2_p1 PARTITION OF plt2 FOR VALUES IN ('0000', '0003', '0004', '0010');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt2_p2 PARTITION OF plt2 FOR VALUES IN ('0001', '0005', '0002', '0009');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt2_p3 PARTITION OF plt2 FOR VALUES IN ('0006', '0007', '0008', '0011');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO plt2 SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 3) i;
 ANALYZE plt2;
 --
 -- list partitioned by expression
 --
 CREATE TABLE plt1_e (a int, b int, c text) PARTITION BY LIST(ltrim(c, 'A'));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE plt1_e_p1 PARTITION OF plt1_e FOR VALUES IN ('0000', '0003', '0004', '0010');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt1_e_p2 PARTITION OF plt1_e FOR VALUES IN ('0001', '0005', '0002', '0009');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE plt1_e_p3 PARTITION OF plt1_e FOR VALUES IN ('0006', '0007', '0008', '0011');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO plt1_e SELECT i, i, 'A' || to_char(i/50, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE plt1_e;
 -- test partition matching with N-way join
@@ -1590,7 +1635,7 @@ SELECT avg(t1.a), avg(t2.b), avg(t3.a + t3.b), t1.c, t2.c, t3.c FROM plt1 t1, pl
                                                          ->  Seq Scan on plt2_p3 t2_2
                                                    ->  Hash
                                                          ->  Seq Scan on plt1_p3 t1_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (43 rows)
 
 SELECT avg(t1.a), avg(t2.b), avg(t3.a + t3.b), t1.c, t2.c, t3.c FROM plt1 t1, plt2 t2, plt1_e t3 WHERE t1.b = t2.b AND t1.c = t2.c AND ltrim(t3.c, 'A') = t1.c GROUP BY t1.c, t2.c, t3.c ORDER BY t1.c, t2.c, t3.c;
@@ -1613,19 +1658,21 @@ SELECT avg(t1.a), avg(t2.b), avg(t3.a + t3.b), t1.c, t2.c, t3.c FROM plt1 t1, pl
 -- joins where one of the relations is proven empty
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.a = 1 AND t1.a = 2;
-        QUERY PLAN        
---------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
-(2 rows)
+ Optimizer: Postgres-based planner
+(3 rows)
 
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a = 1 AND a = 2) t1 LEFT JOIN prt2 t2 ON t1.a = t2.b;
-        QUERY PLAN        
---------------------------
+            QUERY PLAN             
+-----------------------------------
  Result
    One-Time Filter: false
-(2 rows)
+ Optimizer: Postgres-based planner
+(3 rows)
 
 EXPLAIN (COSTS OFF)
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a = 1 AND a = 2) t1 RIGHT JOIN prt2 t2 ON t1.a = t2.b, prt1 t3 WHERE t2.b = t3.a;
@@ -1659,7 +1706,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a = 1 AND a = 2) t1
          ->  Hash
                ->  Result
                      One-Time Filter: false
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (29 rows)
 
 EXPLAIN (COSTS OFF)
@@ -1682,31 +1729,46 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1 WHERE a = 1 AND a = 2) t1
                ->  Hash
                      ->  Result
                            One-Time Filter: false
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (17 rows)
 
 --
 -- tests for hash partitioned tables.
 --
 CREATE TABLE pht1 (a int, b int, c text) PARTITION BY HASH(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE pht1_p1 PARTITION OF pht1 FOR VALUES WITH (MODULUS 3, REMAINDER 0);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht1_p2 PARTITION OF pht1 FOR VALUES WITH (MODULUS 3, REMAINDER 1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht1_p3 PARTITION OF pht1 FOR VALUES WITH (MODULUS 3, REMAINDER 2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO pht1 SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE pht1;
 CREATE TABLE pht2 (a int, b int, c text) PARTITION BY HASH(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE pht2_p1 PARTITION OF pht2 FOR VALUES WITH (MODULUS 3, REMAINDER 0);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht2_p2 PARTITION OF pht2 FOR VALUES WITH (MODULUS 3, REMAINDER 1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht2_p3 PARTITION OF pht2 FOR VALUES WITH (MODULUS 3, REMAINDER 2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO pht2 SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 3) i;
 ANALYZE pht2;
 --
 -- hash partitioned by expression
 --
 CREATE TABLE pht1_e (a int, b int, c text) PARTITION BY HASH(ltrim(c, 'A'));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE pht1_e_p1 PARTITION OF pht1_e FOR VALUES WITH (MODULUS 3, REMAINDER 0);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht1_e_p2 PARTITION OF pht1_e FOR VALUES WITH (MODULUS 3, REMAINDER 1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE pht1_e_p3 PARTITION OF pht1_e FOR VALUES WITH (MODULUS 3, REMAINDER 2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO pht1_e SELECT i, i, 'A' || to_char(i/50, 'FM0000') FROM generate_series(0, 299, 2) i;
 ANALYZE pht1_e;
 -- test partition matching with N-way join
@@ -1760,7 +1822,7 @@ SELECT avg(t1.a), avg(t2.b), avg(t3.a + t3.b), t1.c, t2.c, t3.c FROM pht1 t1, ph
                                                          ->  Seq Scan on pht2_p3 t2_2
                                                    ->  Hash
                                                          ->  Seq Scan on pht1_p3 t1_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (47 rows)
 
 SELECT avg(t1.a), avg(t2.b), avg(t3.a + t3.b), t1.c, t2.c, t3.c FROM pht1 t1, pht2 t2, pht1_e t3 WHERE t1.b = t2.b AND t1.c = t2.c AND ltrim(t3.c, 'A') = t1.c GROUP BY t1.c, t2.c, t3.c ORDER BY t1.c, t2.c, t3.c;
@@ -1811,7 +1873,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b =
                            ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                  ->  Seq Scan on prt1_p3 t1_2
                                        Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (27 rows)
 
 -- test default partition behavior for list
@@ -1857,30 +1919,48 @@ SELECT avg(t1.a), avg(t2.b), t1.c, t2.c FROM plt1 t1 RIGHT JOIN plt2 t2 ON t1.c 
                                              ->  Broadcast Motion 3:3  (slice5; segments: 3)
                                                    ->  Seq Scan on plt1_p3 t1_2
                                                          Filter: ((a % 25) = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (33 rows)
 
 --
 -- multiple levels of partitioning
 --
 CREATE TABLE prt1_l (a int, b int, c varchar) PARTITION BY RANGE(a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt1_l_p1 PARTITION OF prt1_l FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p2 PARTITION OF prt1_l FOR VALUES FROM (250) TO (500) PARTITION BY LIST (c);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p2_p1 PARTITION OF prt1_l_p2 FOR VALUES IN ('0000', '0001');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p2_p2 PARTITION OF prt1_l_p2 FOR VALUES IN ('0002', '0003');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p3 PARTITION OF prt1_l FOR VALUES FROM (500) TO (600) PARTITION BY RANGE (b);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p3_p1 PARTITION OF prt1_l_p3 FOR VALUES FROM (0) TO (13);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_l_p3_p2 PARTITION OF prt1_l_p3 FOR VALUES FROM (13) TO (25);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt1_l SELECT i, i % 25, to_char(i % 4, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE prt1_l;
 CREATE TABLE prt2_l (a int, b int, c varchar) PARTITION BY RANGE(b);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt2_l_p1 PARTITION OF prt2_l FOR VALUES FROM (0) TO (250);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p2 PARTITION OF prt2_l FOR VALUES FROM (250) TO (500) PARTITION BY LIST (c);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p2_p1 PARTITION OF prt2_l_p2 FOR VALUES IN ('0000', '0001');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p2_p2 PARTITION OF prt2_l_p2 FOR VALUES IN ('0002', '0003');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p3 PARTITION OF prt2_l FOR VALUES FROM (500) TO (600) PARTITION BY RANGE (a);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p3_p1 PARTITION OF prt2_l_p3 FOR VALUES FROM (0) TO (13);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_l_p3_p2 PARTITION OF prt2_l_p3 FOR VALUES FROM (13) TO (25);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2_l SELECT i % 25, i, to_char(i % 4, 'FM0000') FROM generate_series(0, 599, 3) i;
 ANALYZE prt2_l;
 -- inner join, qual covering only top-level partitions
@@ -1921,7 +2001,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1, prt2_l t2 WHERE t1.a = t2.b AND t1
                            ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                  ->  Seq Scan on prt1_l_p3_p1 t1_3
                                        Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (34 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1, prt2_l t2 WHERE t1.a = t2.b AND t1.b = 0 ORDER BY t1.a, t2.b;
@@ -1979,7 +2059,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1 LEFT JOIN prt2_l t2 ON t1.a = t2.b 
                                  Hash Key: t1_3.a, t1_3.c
                                  ->  Seq Scan on prt1_l_p3_p1 t1_3
                                        Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (42 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1 LEFT JOIN prt2_l t2 ON t1.a = t2.b AND t1.c = t2.c WHERE t1.b = 0 ORDER BY t1.a, t2.b;
@@ -2043,7 +2123,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1 RIGHT JOIN prt2_l t2 ON t1.a = t2.b
                      ->  Hash
                            ->  Seq Scan on prt2_l_p3_p1 t2_3
                                  Filter: (a = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (40 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_l t1 RIGHT JOIN prt2_l t2 ON t1.a = t2.b AND t1.c = t2.c WHERE t2.a = 0 ORDER BY t1.a, t2.b;
@@ -2105,7 +2185,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_l WHERE prt1_l.b = 0) t1 
                      ->  Hash
                            ->  Seq Scan on prt2_l_p3_p1
                                  Filter: (a = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (42 rows)
 
 SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_l WHERE prt1_l.b = 0) t1 FULL JOIN (SELECT * FROM prt2_l WHERE prt2_l.a = 0) t2 ON (t1.a = t2.b AND t1.c = t2.c) ORDER BY t1.a, t2.b;
@@ -2139,11 +2219,11 @@ EXPLAIN (COSTS OFF)
 SELECT * FROM prt1_l t1 LEFT JOIN LATERAL
 			  (SELECT t2.a AS t2a, t2.c AS t2c, t2.b AS t2b, t3.b AS t3b, least(t1.a,t2.a,t3.b) FROM prt1_l t2 JOIN prt2_l t3 ON (t2.a = t3.b AND t2.c = t3.c)) ss
 			  ON t1.a = ss.t2a AND t1.c = ss.t2c WHERE t1.b = 0 ORDER BY t1.a;
-ERROR:  could not devise a query plan for the given query
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 SELECT * FROM prt1_l t1 LEFT JOIN LATERAL
 			  (SELECT t2.a AS t2a, t2.c AS t2c, t2.b AS t2b, t3.b AS t3b, least(t1.a,t2.a,t3.b) FROM prt1_l t2 JOIN prt2_l t3 ON (t2.a = t3.b AND t2.c = t3.c)) ss
 			  ON t1.a = ss.t2a AND t1.c = ss.t2c WHERE t1.b = 0 ORDER BY t1.a;
-ERROR:  could not devise a query plan for the given query
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 SET max_parallel_workers_per_gather = 0;
 -- If there are lateral references to the other relation in sample scan,
 -- we cannot generate a partitionwise join.
@@ -2188,12 +2268,12 @@ SELECT COUNT(*) FROM prt1_l t1 LEFT JOIN LATERAL
 			  (SELECT t1.b AS t1b, t2.* FROM prt2_l t2) s
 			  ON t1.a = s.b AND t1.b = s.a AND t1.c = s.c
 			  WHERE s.t1b = s.a;
-ERROR:  could not pull up equivalence class using projected target list
+ERROR:  could not pull up equivalence class using projected target list (pathkeys.c:1539)
 SELECT COUNT(*) FROM prt1_l t1 LEFT JOIN LATERAL
 			  (SELECT t1.b AS t1b, t2.* FROM prt2_l t2) s
 			  ON t1.a = s.b AND t1.b = s.a AND t1.c = s.c
 			  WHERE s.t1b = s.a;
-ERROR:  could not pull up equivalence class using projected target list
+ERROR:  could not pull up equivalence class using projected target list (pathkeys.c:1539)
 RESET max_parallel_workers_per_gather;
 -- join with one side empty
 EXPLAIN (COSTS OFF)
@@ -2212,7 +2292,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM (SELECT * FROM prt1_l WHERE a = 1 AND a = 2) 
          ->  Hash
                ->  Result
                      One-Time Filter: false
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 -- Test case to verify proper handling of subqueries in a partitioned delete.
@@ -2280,32 +2360,50 @@ WHERE EXISTS (
                                                    ->  Materialize
                                                          ->  Gather Motion 3:1  (slice12; segments: 3)
                                                                ->  Seq Scan on int8_tbl int8_tbl_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (53 rows)
 
 --
 -- negative testcases
 --
 CREATE TABLE prt1_n (a int, b int, c varchar) PARTITION BY RANGE(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt1_n_p1 PARTITION OF prt1_n FOR VALUES FROM ('0000') TO ('0250');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt1_n_p2 PARTITION OF prt1_n FOR VALUES FROM ('0250') TO ('0500');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt1_n SELECT i, i, to_char(i, 'FM0000') FROM generate_series(0, 499, 2) i;
 ANALYZE prt1_n;
 CREATE TABLE prt2_n (a int, b int, c text) PARTITION BY LIST(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt2_n_p1 PARTITION OF prt2_n FOR VALUES IN ('0000', '0003', '0004', '0010', '0006', '0007');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt2_n_p2 PARTITION OF prt2_n FOR VALUES IN ('0001', '0005', '0002', '0009', '0008', '0011');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2_n SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE prt2_n;
 CREATE TABLE prt3_n (a int, b int, c text) PARTITION BY LIST(c);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt3_n_p1 PARTITION OF prt3_n FOR VALUES IN ('0000', '0004', '0006', '0007');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt3_n_p2 PARTITION OF prt3_n FOR VALUES IN ('0001', '0002', '0008', '0010');
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt3_n_p3 PARTITION OF prt3_n FOR VALUES IN ('0003', '0005', '0009', '0011');
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt2_n SELECT i, i, to_char(i/50, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE prt3_n;
 CREATE TABLE prt4_n (a int, b int, c text) PARTITION BY RANGE(a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE prt4_n_p1 PARTITION OF prt4_n FOR VALUES FROM (0) TO (300);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt4_n_p2 PARTITION OF prt4_n FOR VALUES FROM (300) TO (500);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE TABLE prt4_n_p3 PARTITION OF prt4_n FOR VALUES FROM (500) TO (600);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO prt4_n SELECT i, i, to_char(i, 'FM0000') FROM generate_series(0, 599, 2) i;
 ANALYZE prt4_n;
 -- partitionwise join can not be applied if the partition ranges differ
@@ -2327,7 +2425,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt4_n t2 WHERE t1.a = t2.a;
                            ->  Seq Scan on prt4_n_p1 t2
                            ->  Seq Scan on prt4_n_p2 t2_1
                            ->  Seq Scan on prt4_n_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 EXPLAIN (COSTS OFF)
@@ -2366,7 +2464,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt4_n t2, prt2 t3 WHERE t1.a = t2.a
                                        ->  Redistribute Motion 3:3  (slice4; segments: 3)
                                              Hash Key: t3_2.b
                                              ->  Seq Scan on prt2_p3 t3_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (33 rows)
 
 -- partitionwise join can not be applied if there are no equi-join conditions
@@ -2388,7 +2486,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1 LEFT JOIN prt2 t2 ON (t1.a < t2.b);
                            ->  Seq Scan on prt2_p1 t2
                            ->  Seq Scan on prt2_p2 t2_1
                            ->  Seq Scan on prt2_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 -- equi-join with join condition on partial keys does not qualify for
@@ -2413,7 +2511,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_m t1, prt2_m t2 WHERE t1.a = (t2.b + t2.
                                  ->  Seq Scan on prt2_m_p1 t2
                                  ->  Seq Scan on prt2_m_p2 t2_1
                                  ->  Seq Scan on prt2_m_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (17 rows)
 
 -- equi-join between out-of-order partition key columns does not qualify for
@@ -2436,7 +2534,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_m t1 LEFT JOIN prt2_m t2 ON t1.a = t2.b;
                            ->  Seq Scan on prt2_m_p1 t2
                            ->  Seq Scan on prt2_m_p2 t2_1
                            ->  Seq Scan on prt2_m_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 -- equi-join between non-key columns does not qualify for partitionwise join
@@ -2460,7 +2558,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_m t1 LEFT JOIN prt2_m t2 ON t1.c = t2.c;
                            ->  Seq Scan on prt2_m_p1 t2
                            ->  Seq Scan on prt2_m_p2 t2_1
                            ->  Seq Scan on prt2_m_p3 t2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (17 rows)
 
 -- partitionwise join can not be applied for a join between list and range
@@ -2483,7 +2581,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_n t1 LEFT JOIN prt2_n t2 ON (t1.c = t2.c
                      ->  Append
                            ->  Seq Scan on prt1_n_p1 t1
                            ->  Seq Scan on prt1_n_p2 t1_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 -- partitionwise join can not be applied between tables with different
@@ -2515,7 +2613,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_n t1 JOIN prt2_n t2 ON (t1.c = t2.c) JOI
                      ->  Append
                            ->  Seq Scan on prt2_n_p1 t2
                            ->  Seq Scan on prt2_n_p2 t2_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (24 rows)
 
 -- partitionwise join can not be applied for a join between key column and
@@ -2539,7 +2637,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1_n t1 FULL JOIN prt1 t2 ON (t1.c = t2.c);
                      ->  Append
                            ->  Seq Scan on prt1_n_p1 t1
                            ->  Seq Scan on prt1_n_p2 t1_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (16 rows)
 
 -- partitionwise join can not be applied if only one of joining tables has
@@ -2572,7 +2670,7 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b =
                                              Filter: (b = 0)
                                        ->  Seq Scan on prt1_p3 t1_2
                                              Filter: (b = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (22 rows)
 
 --
@@ -2581,14 +2679,24 @@ SELECT t1.a, t1.c, t2.b, t2.c FROM prt1 t1, prt2 t2 WHERE t1.a = t2.b AND t1.b =
 --
 create temp table prtx1 (a integer, b integer, c integer)
   partition by range (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table prtx1_1 partition of prtx1 for values from (1) to (11);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table prtx1_2 partition of prtx1 for values from (11) to (21);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table prtx1_3 partition of prtx1 for values from (21) to (31);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table prtx2 (a integer, b integer, c integer)
   partition by range (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create temp table prtx2_1 partition of prtx2 for values from (1) to (11);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table prtx2_2 partition of prtx2 for values from (11) to (21);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create temp table prtx2_3 partition of prtx2 for values from (21) to (31);
+NOTICE:  table has parent, setting distribution columns to match parent table
 insert into prtx1 select 1 + i%30, i, i
   from generate_series(1,1000) i;
 insert into prtx2 select 1 + i%30, i, i
@@ -2622,7 +2730,7 @@ where not exists (select 1 from prtx2
                ->  Hash
                      ->  Seq Scan on prtx2_2
                            Filter: (c = 123)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (19 rows)
 
 select * from prtx1
@@ -2657,7 +2765,7 @@ where not exists (select 1 from prtx2
                      Filter: ((a < 20) AND (c = 91))
                ->  Hash
                      ->  Seq Scan on prtx2_2
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (17 rows)
 
 select * from prtx1

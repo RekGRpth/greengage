@@ -29,19 +29,14 @@
 -- s/\(cost=.*\)//
 -- end_matchsubs
 drop schema if exists dpe_single cascade;
-NOTICE:  schema "dpe_single" does not exist, skipping
 create schema dpe_single;
 set search_path='dpe_single';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 drop table if exists pt;
-NOTICE:  table "pt" does not exist, skipping
 drop table if exists pt1;
-NOTICE:  table "pt1" does not exist, skipping
 drop table if exists t;
-NOTICE:  table "t" does not exist, skipping
 drop table if exists t1;
-NOTICE:  table "t1" does not exist, skipping
 create table pt(dist int, pt1 text, pt2 text, pt3 text, ptid int)
 DISTRIBUTED BY (dist)
 PARTITION BY RANGE(ptid)
@@ -67,16 +62,12 @@ PARTITION BY RANGE(ptid)
           )
 ;
 create table t(dist int, tid int, t1 text, t2 text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create index pt1_idx on pt using btree (pt1);
 create index ptid_idx on pt using btree (ptid);
 create index ptid_pt1_idx on pt using btree (ptid, pt1);
 insert into pt select i, 'hello' || i, 'world', 'drop this', i % 6 from generate_series(0,53) i;
 insert into t select i, i % 6, 'hello' || i, 'bar' from generate_series(0,1) i;
 create table t1(dist int, tid int, t1 text, t2 text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 select i, i % 6, 'hello' || i, 'bar' from generate_series(1,2) i;
 insert into pt1 select * from pt;
 insert into pt1 select dist, pt1, pt2, pt3, ptid-100 from pt;
@@ -100,30 +91,29 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid = t.tid)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
     0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
+    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
+    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
+    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
+    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
+    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
+    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid + 1 = ptid;
@@ -138,27 +128,26 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid = (t.tid + 1))
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where tid + 1 = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    0 |   0 | hello0 | bar |    1 | hello1  | world | drop this |    1
-    0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
     0 |   0 | hello0 | bar |   13 | hello13 | world | drop this |    1
-    0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
     0 |   0 | hello0 | bar |   25 | hello25 | world | drop this |    1
-    0 |   0 | hello0 | bar |   31 | hello31 | world | drop this |    1
-    0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
     0 |   0 | hello0 | bar |   43 | hello43 | world | drop this |    1
-    0 |   0 | hello0 | bar |   49 | hello49 | world | drop this |    1
+    1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
+    1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
+    0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
+    0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
+    0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |    2 | hello2  | world | drop this |    2
     1 |   1 | hello1 | bar |    8 | hello8  | world | drop this |    2
-    1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
+    0 |   0 | hello0 | bar |    1 | hello1  | world | drop this |    1
+    0 |   0 | hello0 | bar |   31 | hello31 | world | drop this |    1
+    0 |   0 | hello0 | bar |   49 | hello49 | world | drop this |    1
     1 |   1 | hello1 | bar |   20 | hello20 | world | drop this |    2
     1 |   1 | hello1 | bar |   26 | hello26 | world | drop this |    2
-    1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
     1 |   1 | hello1 | bar |   38 | hello38 | world | drop this |    2
     1 |   1 | hello1 | bar |   44 | hello44 | world | drop this |    2
     1 |   1 | hello1 | bar |   50 | hello50 | world | drop this |    2
@@ -177,30 +166,29 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid = t.tid)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (11 rows)
 
 select * from t, pt where tid = ptid and t1 = 'hello' || tid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
-    0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
     0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
+    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
+    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
+    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
+    0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
     0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
+    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
+    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where t1 = pt1 and ptid = tid;
@@ -215,7 +203,6 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: ((ptid = t.tid) AND (pt1 = t.t1))
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where t1 = pt1 and ptid = tid;
@@ -244,35 +231,34 @@ explain (costs off, timing off, summary off, analyze) select * from pt where pti
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select * from pt where ptid in (select tid from t where t1 = 'hello' || tid);
  dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+---------+-------+-----------+------
-    1 | hello1  | world | drop this |    1
-    7 | hello7  | world | drop this |    1
-   13 | hello13 | world | drop this |    1
-   19 | hello19 | world | drop this |    1
-   25 | hello25 | world | drop this |    1
-   31 | hello31 | world | drop this |    1
-   37 | hello37 | world | drop this |    1
-   43 | hello43 | world | drop this |    1
-   49 | hello49 | world | drop this |    1
-    0 | hello0  | world | drop this |    0
     6 | hello6  | world | drop this |    0
-   12 | hello12 | world | drop this |    0
+   13 | hello13 | world | drop this |    1
+   25 | hello25 | world | drop this |    1
+   43 | hello43 | world | drop this |    1
    18 | hello18 | world | drop this |    0
    24 | hello24 | world | drop this |    0
+   42 | hello42 | world | drop this |    0
+    7 | hello7  | world | drop this |    1
+   19 | hello19 | world | drop this |    1
+   37 | hello37 | world | drop this |    1
+    0 | hello0  | world | drop this |    0
+   12 | hello12 | world | drop this |    0
    30 | hello30 | world | drop this |    0
    36 | hello36 | world | drop this |    0
-   42 | hello42 | world | drop this |    0
    48 | hello48 | world | drop this |    0
+    1 | hello1  | world | drop this |    1
+   31 | hello31 | world | drop this |    1
+   49 | hello49 | world | drop this |    1
 (18 rows)
 
 explain (costs off, timing off, summary off, analyze) select ptid from pt where ptid in (select tid from t where t1 = 'hello' || tid) and pt1 = 'hello1';
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=1 loops=1)
    ->  Hash Semi Join (actual rows=1 loops=1)
          Hash Cond: (pt.ptid = t.tid)
@@ -288,7 +274,6 @@ explain (costs off, timing off, summary off, analyze) select ptid from pt where 
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
- Optimizer: GPORCA
 (16 rows)
 
 select ptid from pt where ptid in (select tid from t where t1 = 'hello' || tid) and pt1 = 'hello1';
@@ -297,9 +282,6 @@ select ptid from pt where ptid in (select tid from t where t1 = 'hello' || tid) 
     1
 (1 row)
 
--- start_ignore
--- Known_opt_diff: MPP-21320
--- end_ignore
 -- Disable 'CXformSelect2DynamicIndexGet' to avoid picking Dynamic Index Scan and use this test
 -- to showcase dpe alternative
 select disable_xform('CXformSelect2DynamicIndexGet');
@@ -325,30 +307,29 @@ explain (costs off, timing off, summary off, analyze) select * from pt where exi
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=2 loops=1)
                            ->  Seq Scan on t (actual rows=2 loops=1)
                                  Filter: (t1 = ('hello'::text || (tid)::text))
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 select * from pt where exists (select 1 from t where tid = ptid and t1 = 'hello' || tid);
  dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+---------+-------+-----------+------
-   49 | hello49 | world | drop this |    1
-   43 | hello43 | world | drop this |    1
-   37 | hello37 | world | drop this |    1
-   31 | hello31 | world | drop this |    1
-   25 | hello25 | world | drop this |    1
-   19 | hello19 | world | drop this |    1
-   13 | hello13 | world | drop this |    1
-    7 | hello7  | world | drop this |    1
-    1 | hello1  | world | drop this |    1
-   48 | hello48 | world | drop this |    0
-   42 | hello42 | world | drop this |    0
-   36 | hello36 | world | drop this |    0
-   30 | hello30 | world | drop this |    0
-   24 | hello24 | world | drop this |    0
-   18 | hello18 | world | drop this |    0
-   12 | hello12 | world | drop this |    0
     6 | hello6  | world | drop this |    0
+   13 | hello13 | world | drop this |    1
+   25 | hello25 | world | drop this |    1
+   43 | hello43 | world | drop this |    1
+   18 | hello18 | world | drop this |    0
+   24 | hello24 | world | drop this |    0
+   42 | hello42 | world | drop this |    0
+    7 | hello7  | world | drop this |    1
+   19 | hello19 | world | drop this |    1
+   37 | hello37 | world | drop this |    1
     0 | hello0  | world | drop this |    0
+   12 | hello12 | world | drop this |    0
+   30 | hello30 | world | drop this |    0
+   36 | hello36 | world | drop this |    0
+   48 | hello48 | world | drop this |    0
+    1 | hello1  | world | drop this |    1
+   31 | hello31 | world | drop this |    1
+   49 | hello49 | world | drop this |    1
 (18 rows)
 
 -- enable xform
@@ -376,7 +357,6 @@ explain (costs off, timing off, summary off, analyze) select count(*) from t, pt
                            Heap Fetches: 0
                            Number of partitions to scan: 6 (out of 6)
                            Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select count(*) from t, pt where tid = ptid;
@@ -407,8 +387,7 @@ explain (costs off, timing off, summary off, analyze) select *, rank() over (ord
                            Index Cond: (ptid = t.tid)
                            Number of partitions to scan: 6 (out of 6)
                            Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(16 rows)
+(17 rows)
 
 select *, rank() over (order by ptid,pt1) from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid | rank 
@@ -459,7 +438,6 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      Index Cond: (ptid = (t_1.tid + 2))
                      Number of partitions to scan: 6 (out of 6)
                      Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 select * from t, pt where tid = ptid
@@ -467,42 +445,42 @@ select * from t, pt where tid = ptid
 	  select * from t, pt where tid + 2 = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
     1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
     1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    1 |   1 | hello1 | bar |    3 | hello3  | world | drop this |    3
+    0 |   0 | hello0 | bar |   14 | hello14 | world | drop this |    2
+    0 |   0 | hello0 | bar |   32 | hello32 | world | drop this |    2
     1 |   1 | hello1 | bar |    9 | hello9  | world | drop this |    3
-    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
     1 |   1 | hello1 | bar |   21 | hello21 | world | drop this |    3
-    1 |   1 | hello1 | bar |   27 | hello27 | world | drop this |    3
     1 |   1 | hello1 | bar |   33 | hello33 | world | drop this |    3
+    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
+    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
+    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
+    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
+    0 |   0 | hello0 | bar |    2 | hello2  | world | drop this |    2
+    0 |   0 | hello0 | bar |    8 | hello8  | world | drop this |    2
+    1 |   1 | hello1 | bar |    3 | hello3  | world | drop this |    3
+    1 |   1 | hello1 | bar |   27 | hello27 | world | drop this |    3
     1 |   1 | hello1 | bar |   39 | hello39 | world | drop this |    3
     1 |   1 | hello1 | bar |   45 | hello45 | world | drop this |    3
     1 |   1 | hello1 | bar |   51 | hello51 | world | drop this |    3
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
     0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
-    0 |   0 | hello0 | bar |    2 | hello2  | world | drop this |    2
-    0 |   0 | hello0 | bar |    8 | hello8  | world | drop this |    2
-    0 |   0 | hello0 | bar |   14 | hello14 | world | drop this |    2
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
     0 |   0 | hello0 | bar |   20 | hello20 | world | drop this |    2
     0 |   0 | hello0 | bar |   26 | hello26 | world | drop this |    2
-    0 |   0 | hello0 | bar |   32 | hello32 | world | drop this |    2
     0 |   0 | hello0 | bar |   38 | hello38 | world | drop this |    2
     0 |   0 | hello0 | bar |   44 | hello44 | world | drop this |    2
     0 |   0 | hello0 | bar |   50 | hello50 | world | drop this |    2
+    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
 (36 rows)
 
 --
@@ -535,7 +513,6 @@ explain (costs off, timing off, summary off, analyze) select count(*) from
                                  Index Cond: (ptid = (t_1.tid + 2))
                                  Number of partitions to scan: 6 (out of 6)
                                  Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (21 rows)
 
 select count(*) from
@@ -566,30 +543,29 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid = t.tid)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
     0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
-    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
     0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
+    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
+    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
+    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
+    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
+    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
+    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
 (18 rows)
 
 --
@@ -600,9 +576,6 @@ set enable_seqscan=off;
 set enable_indexscan=on;
 set enable_bitmapscan=off;
 set enable_hashjoin=off;
--- start_ignore
--- Known_opt_diff: MPP-21322
--- end_ignore
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid = ptid and pt1 = 'hello0';
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
@@ -618,8 +591,7 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      Index Cond: (pt1 = 'hello0'::text)
                      Number of partitions to scan: 6 (out of 6)
                      Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(12 rows)
+(13 rows)
 
 select * from t, pt where tid = ptid and pt1 = 'hello0';
  dist | tid |   t1   | t2  | dist |  pt1   |  pt2  |    pt3    | ptid 
@@ -646,30 +618,29 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid = t.tid)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where tid = ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |    6 | hello6  | world | drop this |    0
+    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
+    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
+    0 |   0 | hello0 | bar |    0 | hello0  | world | drop this |    0
     0 |   0 | hello0 | bar |   12 | hello12 | world | drop this |    0
-    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
-    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
     0 |   0 | hello0 | bar |   30 | hello30 | world | drop this |    0
     0 |   0 | hello0 | bar |   36 | hello36 | world | drop this |    0
-    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
     0 |   0 | hello0 | bar |   48 | hello48 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |   18 | hello18 | world | drop this |    0
+    0 |   0 | hello0 | bar |   24 | hello24 | world | drop this |    0
+    0 |   0 | hello0 | bar |   42 | hello42 | world | drop this |    0
+    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
 (18 rows)
 
 --
@@ -691,14 +662,13 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (pt1 = t.t1)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where t1 = pt1;
  dist | tid |   t1   | t2  | dist |  pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+--------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 | hello1 | world | drop this |    1
     0 |   0 | hello0 | bar |    0 | hello0 | world | drop this |    0
+    1 |   1 | hello1 | bar |    1 | hello1 | world | drop this |    1
 (2 rows)
 
 explain (costs off, timing off, summary off, analyze) select * from t, pt where tid < ptid;
@@ -713,93 +683,92 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Index Cond: (ptid > t.tid)
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 3 workers of 2 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where tid < ptid;
  dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    2 | hello2  | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 | hello2  | world | drop this |    2
-    1 |   1 | hello1 | bar |    8 | hello8  | world | drop this |    2
-    0 |   0 | hello0 | bar |    8 | hello8  | world | drop this |    2
-    1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
-    0 |   0 | hello0 | bar |   14 | hello14 | world | drop this |    2
-    1 |   1 | hello1 | bar |   20 | hello20 | world | drop this |    2
-    0 |   0 | hello0 | bar |   20 | hello20 | world | drop this |    2
-    1 |   1 | hello1 | bar |   26 | hello26 | world | drop this |    2
-    0 |   0 | hello0 | bar |   26 | hello26 | world | drop this |    2
-    1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
-    0 |   0 | hello0 | bar |   32 | hello32 | world | drop this |    2
-    1 |   1 | hello1 | bar |   38 | hello38 | world | drop this |    2
-    0 |   0 | hello0 | bar |   38 | hello38 | world | drop this |    2
-    1 |   1 | hello1 | bar |   44 | hello44 | world | drop this |    2
-    0 |   0 | hello0 | bar |   44 | hello44 | world | drop this |    2
-    1 |   1 | hello1 | bar |   50 | hello50 | world | drop this |    2
-    0 |   0 | hello0 | bar |   50 | hello50 | world | drop this |    2
-    1 |   1 | hello1 | bar |    4 | hello4  | world | drop this |    4
-    0 |   0 | hello0 | bar |    4 | hello4  | world | drop this |    4
-    1 |   1 | hello1 | bar |   10 | hello10 | world | drop this |    4
-    0 |   0 | hello0 | bar |   10 | hello10 | world | drop this |    4
-    1 |   1 | hello1 | bar |   16 | hello16 | world | drop this |    4
-    0 |   0 | hello0 | bar |   16 | hello16 | world | drop this |    4
-    1 |   1 | hello1 | bar |   22 | hello22 | world | drop this |    4
-    0 |   0 | hello0 | bar |   22 | hello22 | world | drop this |    4
-    1 |   1 | hello1 | bar |   28 | hello28 | world | drop this |    4
-    0 |   0 | hello0 | bar |   28 | hello28 | world | drop this |    4
-    1 |   1 | hello1 | bar |   34 | hello34 | world | drop this |    4
-    0 |   0 | hello0 | bar |   34 | hello34 | world | drop this |    4
-    1 |   1 | hello1 | bar |   40 | hello40 | world | drop this |    4
-    0 |   0 | hello0 | bar |   40 | hello40 | world | drop this |    4
-    1 |   1 | hello1 | bar |   46 | hello46 | world | drop this |    4
-    0 |   0 | hello0 | bar |   46 | hello46 | world | drop this |    4
-    1 |   1 | hello1 | bar |   52 | hello52 | world | drop this |    4
-    0 |   0 | hello0 | bar |   52 | hello52 | world | drop this |    4
-    1 |   1 | hello1 | bar |    5 | hello5  | world | drop this |    5
-    0 |   0 | hello0 | bar |    5 | hello5  | world | drop this |    5
-    1 |   1 | hello1 | bar |   11 | hello11 | world | drop this |    5
-    0 |   0 | hello0 | bar |   11 | hello11 | world | drop this |    5
-    1 |   1 | hello1 | bar |   17 | hello17 | world | drop this |    5
-    0 |   0 | hello0 | bar |   17 | hello17 | world | drop this |    5
-    1 |   1 | hello1 | bar |   23 | hello23 | world | drop this |    5
-    0 |   0 | hello0 | bar |   23 | hello23 | world | drop this |    5
-    1 |   1 | hello1 | bar |   29 | hello29 | world | drop this |    5
-    0 |   0 | hello0 | bar |   29 | hello29 | world | drop this |    5
-    1 |   1 | hello1 | bar |   35 | hello35 | world | drop this |    5
-    0 |   0 | hello0 | bar |   35 | hello35 | world | drop this |    5
-    1 |   1 | hello1 | bar |   41 | hello41 | world | drop this |    5
-    0 |   0 | hello0 | bar |   41 | hello41 | world | drop this |    5
-    1 |   1 | hello1 | bar |   47 | hello47 | world | drop this |    5
-    0 |   0 | hello0 | bar |   47 | hello47 | world | drop this |    5
-    1 |   1 | hello1 | bar |   53 | hello53 | world | drop this |    5
-    0 |   0 | hello0 | bar |   53 | hello53 | world | drop this |    5
     0 |   0 | hello0 | bar |    1 | hello1  | world | drop this |    1
-    0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
-    0 |   0 | hello0 | bar |   13 | hello13 | world | drop this |    1
-    0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
-    0 |   0 | hello0 | bar |   25 | hello25 | world | drop this |    1
     0 |   0 | hello0 | bar |   31 | hello31 | world | drop this |    1
-    0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
-    0 |   0 | hello0 | bar |   43 | hello43 | world | drop this |    1
     0 |   0 | hello0 | bar |   49 | hello49 | world | drop this |    1
-    1 |   1 | hello1 | bar |    3 | hello3  | world | drop this |    3
-    0 |   0 | hello0 | bar |    3 | hello3  | world | drop this |    3
-    1 |   1 | hello1 | bar |    9 | hello9  | world | drop this |    3
-    0 |   0 | hello0 | bar |    9 | hello9  | world | drop this |    3
-    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
+    0 |   0 | hello0 | bar |   20 | hello20 | world | drop this |    2
+    0 |   0 | hello0 | bar |   26 | hello26 | world | drop this |    2
+    0 |   0 | hello0 | bar |   38 | hello38 | world | drop this |    2
+    0 |   0 | hello0 | bar |   44 | hello44 | world | drop this |    2
+    0 |   0 | hello0 | bar |   50 | hello50 | world | drop this |    2
     0 |   0 | hello0 | bar |   15 | hello15 | world | drop this |    3
-    1 |   1 | hello1 | bar |   21 | hello21 | world | drop this |    3
+    0 |   0 | hello0 | bar |   40 | hello40 | world | drop this |    4
+    0 |   0 | hello0 | bar |   46 | hello46 | world | drop this |    4
+    0 |   0 | hello0 | bar |   23 | hello23 | world | drop this |    5
+    0 |   0 | hello0 | bar |   35 | hello35 | world | drop this |    5
+    0 |   0 | hello0 | bar |   47 | hello47 | world | drop this |    5
+    1 |   1 | hello1 | bar |   20 | hello20 | world | drop this |    2
+    1 |   1 | hello1 | bar |   26 | hello26 | world | drop this |    2
+    1 |   1 | hello1 | bar |   38 | hello38 | world | drop this |    2
+    1 |   1 | hello1 | bar |   44 | hello44 | world | drop this |    2
+    1 |   1 | hello1 | bar |   50 | hello50 | world | drop this |    2
+    1 |   1 | hello1 | bar |   15 | hello15 | world | drop this |    3
+    1 |   1 | hello1 | bar |   40 | hello40 | world | drop this |    4
+    1 |   1 | hello1 | bar |   46 | hello46 | world | drop this |    4
+    1 |   1 | hello1 | bar |   23 | hello23 | world | drop this |    5
+    1 |   1 | hello1 | bar |   35 | hello35 | world | drop this |    5
+    1 |   1 | hello1 | bar |   47 | hello47 | world | drop this |    5
+    0 |   0 | hello0 | bar |   13 | hello13 | world | drop this |    1
+    0 |   0 | hello0 | bar |   25 | hello25 | world | drop this |    1
+    0 |   0 | hello0 | bar |   43 | hello43 | world | drop this |    1
+    0 |   0 | hello0 | bar |   14 | hello14 | world | drop this |    2
+    0 |   0 | hello0 | bar |   32 | hello32 | world | drop this |    2
+    0 |   0 | hello0 | bar |    9 | hello9  | world | drop this |    3
     0 |   0 | hello0 | bar |   21 | hello21 | world | drop this |    3
-    1 |   1 | hello1 | bar |   27 | hello27 | world | drop this |    3
-    0 |   0 | hello0 | bar |   27 | hello27 | world | drop this |    3
-    1 |   1 | hello1 | bar |   33 | hello33 | world | drop this |    3
     0 |   0 | hello0 | bar |   33 | hello33 | world | drop this |    3
-    1 |   1 | hello1 | bar |   39 | hello39 | world | drop this |    3
+    0 |   0 | hello0 | bar |   10 | hello10 | world | drop this |    4
+    0 |   0 | hello0 | bar |   28 | hello28 | world | drop this |    4
+    0 |   0 | hello0 | bar |   52 | hello52 | world | drop this |    4
+    0 |   0 | hello0 | bar |    5 | hello5  | world | drop this |    5
+    0 |   0 | hello0 | bar |   11 | hello11 | world | drop this |    5
+    0 |   0 | hello0 | bar |   17 | hello17 | world | drop this |    5
+    1 |   1 | hello1 | bar |   14 | hello14 | world | drop this |    2
+    1 |   1 | hello1 | bar |   32 | hello32 | world | drop this |    2
+    1 |   1 | hello1 | bar |    9 | hello9  | world | drop this |    3
+    1 |   1 | hello1 | bar |   21 | hello21 | world | drop this |    3
+    1 |   1 | hello1 | bar |   33 | hello33 | world | drop this |    3
+    1 |   1 | hello1 | bar |   10 | hello10 | world | drop this |    4
+    1 |   1 | hello1 | bar |   28 | hello28 | world | drop this |    4
+    1 |   1 | hello1 | bar |   52 | hello52 | world | drop this |    4
+    1 |   1 | hello1 | bar |    5 | hello5  | world | drop this |    5
+    1 |   1 | hello1 | bar |   11 | hello11 | world | drop this |    5
+    1 |   1 | hello1 | bar |   17 | hello17 | world | drop this |    5
+    0 |   0 | hello0 | bar |    7 | hello7  | world | drop this |    1
+    0 |   0 | hello0 | bar |   19 | hello19 | world | drop this |    1
+    0 |   0 | hello0 | bar |   37 | hello37 | world | drop this |    1
+    0 |   0 | hello0 | bar |    2 | hello2  | world | drop this |    2
+    0 |   0 | hello0 | bar |    8 | hello8  | world | drop this |    2
+    0 |   0 | hello0 | bar |    3 | hello3  | world | drop this |    3
+    0 |   0 | hello0 | bar |   27 | hello27 | world | drop this |    3
     0 |   0 | hello0 | bar |   39 | hello39 | world | drop this |    3
-    1 |   1 | hello1 | bar |   45 | hello45 | world | drop this |    3
     0 |   0 | hello0 | bar |   45 | hello45 | world | drop this |    3
-    1 |   1 | hello1 | bar |   51 | hello51 | world | drop this |    3
     0 |   0 | hello0 | bar |   51 | hello51 | world | drop this |    3
+    0 |   0 | hello0 | bar |    4 | hello4  | world | drop this |    4
+    0 |   0 | hello0 | bar |   16 | hello16 | world | drop this |    4
+    0 |   0 | hello0 | bar |   22 | hello22 | world | drop this |    4
+    0 |   0 | hello0 | bar |   34 | hello34 | world | drop this |    4
+    0 |   0 | hello0 | bar |   29 | hello29 | world | drop this |    5
+    0 |   0 | hello0 | bar |   41 | hello41 | world | drop this |    5
+    0 |   0 | hello0 | bar |   53 | hello53 | world | drop this |    5
+    1 |   1 | hello1 | bar |    2 | hello2  | world | drop this |    2
+    1 |   1 | hello1 | bar |    8 | hello8  | world | drop this |    2
+    1 |   1 | hello1 | bar |    3 | hello3  | world | drop this |    3
+    1 |   1 | hello1 | bar |   27 | hello27 | world | drop this |    3
+    1 |   1 | hello1 | bar |   39 | hello39 | world | drop this |    3
+    1 |   1 | hello1 | bar |   45 | hello45 | world | drop this |    3
+    1 |   1 | hello1 | bar |   51 | hello51 | world | drop this |    3
+    1 |   1 | hello1 | bar |    4 | hello4  | world | drop this |    4
+    1 |   1 | hello1 | bar |   16 | hello16 | world | drop this |    4
+    1 |   1 | hello1 | bar |   22 | hello22 | world | drop this |    4
+    1 |   1 | hello1 | bar |   34 | hello34 | world | drop this |    4
+    1 |   1 | hello1 | bar |   29 | hello29 | world | drop this |    5
+    1 |   1 | hello1 | bar |   41 | hello41 | world | drop this |    5
+    1 |   1 | hello1 | bar |   53 | hello53 | world | drop this |    5
 (81 rows)
 
 reset enable_indexscan;
@@ -829,28 +798,11 @@ explain (costs off, timing off, summary off, analyze) select * from t, t1, pt wh
          Buckets: 262144  Batches: 1  Memory Usage: 2049kB
          ->  Gather Motion 3:1  (slice3; segments: 3) (actual rows=2 loops=1)
                ->  Seq Scan on t (actual rows=2 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(16 rows)
+(17 rows)
 
 select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
  dist | tid |   t1   | t2  | dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |    2 | hello2  | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |    2 | hello2  | world | drop this |    2
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |    8 | hello8  | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |    8 | hello8  | world | drop this |    2
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
-    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
     1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   20 | hello20 | world | drop this |    2
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   20 | hello20 | world | drop this |    2
     1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   26 | hello26 | world | drop this |    2
@@ -861,16 +813,32 @@ select * from t, t1, pt where t1.t2 = t.t2 and t1.tid = ptid;
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   44 | hello44 | world | drop this |    2
     1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   50 | hello50 | world | drop this |    2
     0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   50 | hello50 | world | drop this |    2
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |    2 | hello2  | world | drop this |    2
+    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |    2 | hello2  | world | drop this |    2
+    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |    8 | hello8  | world | drop this |    2
+    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |    8 | hello8  | world | drop this |    2
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
+    0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
+    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
+    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
+    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
+    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
     0 |   0 | hello0 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   14 | hello14 | world | drop this |    2
-    1 |   1 | hello1 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
-    0 |   0 | hello0 | bar |    2 |   2 | hello2 | bar |   32 | hello32 | world | drop this |    2
 (36 rows)
 
 -- Both joined tables can be used for partition elimination. Only partitions
@@ -903,21 +871,20 @@ explain (costs off, timing off, summary off, analyze) select * from t, t1, pt wh
                                  Index Cond: (ptid = t1.tid)
                                  Number of partitions to scan: 6 (out of 6)
                                  Partitions scanned:  Avg 6.0 x 3 workers of 12 scans.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
+(20 rows)
 
 select * from t, t1, pt where t1.tid = ptid and t.tid = ptid;
  dist | tid |   t1   | t2  | dist | tid |   t1   | t2  | dist |   pt1   |  pt2  |    pt3    | ptid 
 ------+-----+--------+-----+------+-----+--------+-----+------+---------+-------+-----------+------
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
-    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
     1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   49 | hello49 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   31 | hello31 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    1 | hello1  | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   37 | hello37 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   19 | hello19 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |    7 | hello7  | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   43 | hello43 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   25 | hello25 | world | drop this |    1
+    1 |   1 | hello1 | bar |    1 |   1 | hello1 | bar |   13 | hello13 | world | drop this |    1
 (9 rows)
 
 rollback;
@@ -929,8 +896,8 @@ begin;
 set local from_collapse_limit = 1;
 set local join_collapse_limit = 1;
 explain (costs off, timing off, summary off, analyze) select * from t1 inner join (select pt1.*, pt2.ptid as ptid2 from pt as pt1, pt as pt2 WHERE pt1.ptid <= pt2.ptid and pt1.dist = pt2.dist ) as ptx ON t1.dist = ptx.dist and t1.tid = ptx.ptid and t1.tid = ptx.ptid2;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
    ->  Nested Loop (actual rows=1 loops=1)
          Join Filter: true
@@ -947,7 +914,6 @@ explain (costs off, timing off, summary off, analyze) select * from t1 inner joi
                Filter: ((ptid <= pt2.ptid) AND (ptid = pt2.ptid) AND (dist = pt2.dist))
                Number of partitions to scan: 6 (out of 6)
                Partitions scanned:  Avg 6.0 x 2 workers.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (17 rows)
 
 rollback;
@@ -978,8 +944,7 @@ explain (costs off, timing off, summary off, analyze) select * from pt, pt1 wher
                                        Index Cond: (pt1 = 'hello0'::text)
                                        Number of partitions to scan: 6 (out of 6)
                                        Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
+(21 rows)
 
 select * from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0' order by pt1.dist;
  dist |  pt1   |  pt2  |    pt3    | ptid | dist |   pt1   |  pt2  |    pt3    | ptid 
@@ -996,8 +961,8 @@ select * from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0' order by pt
 (9 rows)
 
 explain (costs off, timing off, summary off, analyze) select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
  Finalize Aggregate (actual rows=1 loops=1)
    ->  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
          ->  Partial Aggregate (actual rows=1 loops=1)
@@ -1016,7 +981,6 @@ explain (costs off, timing off, summary off, analyze) select count(*) from pt, p
                                              Heap Fetches: 0
                                              Number of partitions to scan: 6 (out of 6)
                                              Partitions scanned:  Avg 6.0 x 3 workers.  Max 6 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
@@ -1031,8 +995,6 @@ select count(*) from pt, pt1 where pt.ptid = pt1.ptid and pt.pt1 = 'hello0';
 drop table if exists pt;
 drop table if exists t;
 create table t(id int, a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(id int, b int) DISTRIBUTED BY (id) PARTITION BY RANGE(b) (START (0) END (5) EVERY (1));
 insert into t select i, i from generate_series(0,4) i;
 insert into pt select i, i from generate_series(0,4) i;
@@ -1043,8 +1005,8 @@ set enable_hashjoin=off;
 set enable_seqscan=on;
 set enable_nestloop=on;
 explain (costs off, timing off, summary off, analyze) select * from t, pt where a = b;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
    ->  Hash Join (actual rows=3 loops=1)
          Hash Cond: (t.a = pt.b)
@@ -1059,8 +1021,7 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                      ->  Dynamic Seq Scan on pt (actual rows=3 loops=1)
                            Number of partitions to scan: 5 (out of 5)
                            Partitions scanned:  Avg 5.0 x 3 workers.  Max 5 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(14 rows)
+(15 rows)
 
 select * from t, pt where a = b;
  id | a | id | b 
@@ -1079,8 +1040,6 @@ rollback;
 drop table if exists t;
 drop table if exists pt;
 create table t(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(b int) DISTRIBUTED BY (b) PARTITION BY RANGE(b)
 (START (0) END (5) EVERY (1));
 begin;
@@ -1109,7 +1068,6 @@ explain (costs off, timing off, summary off, analyze) select * from t, pt where 
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=4 loops=1)
                      ->  Seq Scan on t (actual rows=4 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from t, pt where a = b;
@@ -1122,14 +1080,11 @@ rollback;
 -- Multi-level partitions
 --
 drop schema if exists dpe_multi cascade;
-NOTICE:  schema "dpe_multi" does not exist, skipping
 create schema dpe_multi;
 set search_path='dpe_multi';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 create table dim1(dist int, pid int, code text, t1 text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into dim1 values (1, 0, 'OH', 'world1');
 insert into dim1 values (1, 1, 'OH', 'world2');
 insert into dim1 values (1, 100, 'GA', 'world2'); -- should not have a match at all
@@ -1148,8 +1103,6 @@ subpartition template
  end (4)
  every (1)
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'dist' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into fact1 select 1, i % 4 , 'OH', i from generate_series (1,100) i;
 insert into fact1 select 1, i % 4 , 'CA', i + 10000 from generate_series (1,100) i;
 --
@@ -1157,36 +1110,36 @@ insert into fact1 select 1, i % 4 , 'CA', i + 10000 from generate_series (1,100)
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.u
+   Merge Key: vector_region.c4
    ->  Sort (actual rows=50 loops=1)
-         Sort Key: fact1_1_prt_1_2_prt_ca.u
+         Sort Key: vector_region.c4
          Sort Method:  quicksort  Memory: 79kB
          Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
          ->  Hash Join (actual rows=50 loops=1)
-               Hash Cond: ((fact1_1_prt_1_2_prt_ca.pid = dim1.pid) AND (fact1_1_prt_1_2_prt_ca.code = dim1.code))
+               Hash Cond: ((vector_region.c2 = dim1.pid) AND (vector_region.c3 = dim1.code))
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 131072 buckets.
-               ->  Append (actual rows=200 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (actual rows=0 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                     ->  Append (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                ->  Hash (actual rows=3 loops=1)
                      Buckets: 131072  Batches: 1  Memory Usage: 1025kB
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                            ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(25 rows)
+(28 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -1245,38 +1198,38 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.c
 
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
-                                                    QUERY PLAN                                                    
-------------------------------------------------------------------------------------------------------------------
+                                            QUERY PLAN                                             
+---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.u
+   Merge Key: vector_region.c4
    ->  Sort (actual rows=50 loops=1)
-         Sort Key: fact1_1_prt_1_2_prt_ca.u
+         Sort Key: vector_region.c4
          Sort Method:  quicksort  Memory: 79kB
          Executor Memory: 79kB  Segments: 3  Max: 29kB (segment 1)
          ->  Hash Join (actual rows=50 loops=1)
-               Hash Cond: ((fact1_1_prt_1_2_prt_ca.pid = dim1.pid) AND (fact1_1_prt_1_2_prt_ca.code = dim1.code))
+               Hash Cond: ((vector_region.c2 = dim1.pid) AND (vector_region.c3 = dim1.code))
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 131072 buckets.
-               ->  Append (actual rows=50 loops=1)
-                     Partition Selectors: $0
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
+               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                     ->  Append (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                ->  Hash (actual rows=3 loops=1)
                      Buckets: 131072  Batches: 1  Memory Usage: 1025kB
                      ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(27 rows)
+(30 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.code) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -1338,36 +1291,36 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid and dim1.code=fact1.c
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
-                                         QUERY PLAN                                          
+                                           QUERY PLAN                                            
 -------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=100 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.u
+   Merge Key: vector_region.c4
    ->  Sort (actual rows=100 loops=1)
-         Sort Key: fact1_1_prt_1_2_prt_ca.u
+         Sort Key: vector_region.c4
          Sort Method:  quicksort  Memory: 83kB
          Executor Memory: 82kB  Segments: 3  Max: 32kB (segment 1)
          ->  Hash Join (actual rows=100 loops=1)
-               Hash Cond: (fact1_1_prt_1_2_prt_ca.pid = dim1.pid)
+               Hash Cond: (vector_region.c2 = dim1.pid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 131072 buckets.
-               ->  Append (actual rows=200 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (actual rows=0 loops=1)
+               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                     ->  Append (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                ->  Hash (actual rows=3 loops=1)
                      Buckets: 131072  Batches: 1  Memory Usage: 1025kB
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                            ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(25 rows)
+(28 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |   u   
@@ -1479,35 +1432,35 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                                             QUERY PLAN                                             
 ---------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=100 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.u
+   Merge Key: vector_region.c4
    ->  Sort (actual rows=100 loops=1)
-         Sort Key: fact1_1_prt_1_2_prt_ca.u
+         Sort Key: vector_region.c4
          Sort Method:  quicksort  Memory: 83kB
          Executor Memory: 82kB  Segments: 3  Max: 32kB (segment 1)
          ->  Hash Join (actual rows=100 loops=1)
-               Hash Cond: (fact1_1_prt_1_2_prt_ca.pid = dim1.pid)
+               Hash Cond: (vector_region.c2 = dim1.pid)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 131072 buckets.
-               ->  Append (actual rows=100 loops=1)
-                     Partition Selectors: $0
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
+               ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                     ->  Append (never executed)
+                           Partition Selectors: $0
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                           ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                ->  Hash (actual rows=3 loops=1)
                      Buckets: 131072  Batches: 1  Memory Usage: 1025kB
                      ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(27 rows)
+(30 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |   u   
@@ -1620,30 +1573,30 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) order by fact1.u;
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze)
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
    ->  Hash Join (actual rows=200 loops=1)
-         Hash Cond: ((fact1_1_prt_1_2_prt_ca.dist = dim1.dist) AND (fact1_1_prt_1_2_prt_ca.code = dim1.code))
+         Hash Cond: ((vector_region.c1 = dim1.dist) AND (vector_region.c3 = dim1.code))
          Extra Text: (seg1)   Hash chain length 1.5 avg, 2 max, using 2 of 262144 buckets.
-         ->  Append (actual rows=200 loops=1)
-               ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_ca (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_wa (actual rows=0 loops=1)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_ca (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_wa (actual rows=0 loops=1)
+         ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+               ->  Append (never executed)
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
          ->  Hash (actual rows=3 loops=1)
                Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(20 rows)
+(22 rows)
 
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -1853,32 +1806,32 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
 set gp_dynamic_partition_pruning=on;
 explain (costs off, timing off, summary off, analyze)
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
-                                                  QUERY PLAN                                                  
---------------------------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=200 loops=1)
    ->  Hash Join (actual rows=200 loops=1)
-         Hash Cond: ((fact1_1_prt_1_2_prt_ca.dist = dim1.dist) AND (fact1_1_prt_1_2_prt_ca.code = dim1.code))
+         Hash Cond: ((vector_region.c1 = dim1.dist) AND (vector_region.c3 = dim1.code))
          Extra Text: (seg1)   Hash chain length 1.5 avg, 2 max, using 2 of 262144 buckets.
-         ->  Append (actual rows=100 loops=1)
-               Partition Selectors: $0
-               ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
-               ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_oh (actual rows=25 loops=1)
-               ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
+         ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+               ->  Append (never executed)
+                     Partition Selectors: $0
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                     ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
          ->  Hash (actual rows=3 loops=1)
                Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(22 rows)
+(24 rows)
 
 select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fact1.code);
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2090,8 +2043,8 @@ select * from dim1 inner join fact1 on (dim1.dist = fact1.dist and dim1.code=fac
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=50 loops=1)
    Merge Key: fact1_1_prt_1_2_prt_oh.u
    ->  Sort (actual rows=50 loops=1)
@@ -2114,8 +2067,7 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      Buckets: 131072  Batches: 1  Memory Usage: 1025kB
                      ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                            ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(21 rows)
+(23 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2200,8 +2152,7 @@ explain (costs off, timing off, summary off, analyze) select * from dim1 inner j
                      ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                            ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=3 loops=1)
                                  ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(23 rows)
+(25 rows)
 
 select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH' order by fact1.u;
  dist | pid | code |   t1   | dist | pid | code |  u  
@@ -2263,40 +2214,40 @@ select * from dim1 inner join fact1 on (dim1.pid=fact1.pid) and fact1.code = 'OH
 --
 set gp_dynamic_partition_pruning=off;
 explain (costs off, timing off, summary off, analyze) select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.code
+   Merge Key: vector_region.c1
    ->  GroupAggregate (actual rows=2 loops=1)
-         Group Key: fact1_1_prt_1_2_prt_ca.code
+         Group Key: vector_region.c1
          ->  Sort (actual rows=100 loops=1)
-               Sort Key: fact1_1_prt_1_2_prt_ca.code
+               Sort Key: vector_region.c1
                Sort Method:  quicksort  Memory: 80kB
                Executor Memory: 86kB  Segments: 3  Max: 31kB (segment 1)
                ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=100 loops=1)
-                     Hash Key: fact1_1_prt_1_2_prt_ca.code
+                     Hash Key: vector_region.c1
                      ->  Hash Join (actual rows=100 loops=1)
-                           Hash Cond: (fact1_1_prt_1_2_prt_ca.pid = dim1.pid)
+                           Hash Cond: (vector_region.c2 = dim1.pid)
                            Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
-                           ->  Append (actual rows=200 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_wa (actual rows=0 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_wa (actual rows=0 loops=1)
+                           ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                                 ->  Append (never executed)
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                            ->  Hash (actual rows=3 loops=1)
                                  Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                                  ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
                                        ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(29 rows)
+(32 rows)
 
 select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
  code | count 
@@ -2310,39 +2261,39 @@ explain (costs off, timing off, summary off, analyze) select fact1.code, count(*
                                                   QUERY PLAN                                                   
 ---------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
-   Merge Key: fact1_1_prt_1_2_prt_ca.code
+   Merge Key: vector_region.c1
    ->  GroupAggregate (actual rows=2 loops=1)
-         Group Key: fact1_1_prt_1_2_prt_ca.code
+         Group Key: vector_region.c1
          ->  Sort (actual rows=100 loops=1)
-               Sort Key: fact1_1_prt_1_2_prt_ca.code
+               Sort Key: vector_region.c1
                Sort Method:  quicksort  Memory: 80kB
                Executor Memory: 86kB  Segments: 3  Max: 31kB (segment 1)
                ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=100 loops=1)
-                     Hash Key: fact1_1_prt_1_2_prt_ca.code
+                     Hash Key: vector_region.c1
                      ->  Hash Join (actual rows=100 loops=1)
-                           Hash Cond: (fact1_1_prt_1_2_prt_ca.pid = dim1.pid)
+                           Hash Cond: (vector_region.c2 = dim1.pid)
                            Extra Text: (seg1)   Hash chain length 1.0 avg, 1 max, using 3 of 262144 buckets.
-                           ->  Append (actual rows=100 loops=1)
-                                 Partition Selectors: $0
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_1_2_prt_wa (actual rows=0 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_ca (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_oh (actual rows=25 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_2_2_prt_wa (actual rows=0 loops=1)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
-                                 ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
+                           ->  Custom Scan (VectorRegion) (actual rows=200 loops=1)
+                                 ->  Append (never executed)
+                                       Partition Selectors: $0
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_1_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_2_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_3_2_prt_wa (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_ca (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_oh (never executed)
+                                       ->  Seq Scan on fact1_1_prt_4_2_prt_wa (never executed)
                            ->  Hash (actual rows=3 loops=1)
                                  Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                                  ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                                        ->  Broadcast Motion 3:3  (slice3; segments: 3) (actual rows=3 loops=1)
                                              ->  Seq Scan on dim1 (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(31 rows)
+(34 rows)
 
 select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) group by 1 order by 1;
  code | count 
@@ -2361,7 +2312,6 @@ select fact1.code, count(*) from dim1 inner join fact1 on (dim1.pid=fact1.pid) g
 -- very interesting anymore.
 --
 drop schema if exists dpe_malp cascade;
-NOTICE:  schema "dpe_malp" does not exist, skipping
 create schema dpe_malp;
 set search_path='dpe_malp';
 set gp_segments_for_planner=2;
@@ -2371,11 +2321,8 @@ create table malp (i int, j int, t text)
 distributed by (i)
 partition by list ((row(i, j)::malp_key));
 create table malp_p1 partition of malp for values in (row(1, 10));
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table malp_p2 partition of malp for values in (row(2, 20));
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table malp_p3 partition of malp for values in (row(3, 30));
-NOTICE:  table has parent, setting distribution columns to match parent table
 insert into malp select 1, 10, 'hello1';
 insert into malp select 1, 10, 'hello2';
 insert into malp select 1, 10, 'hello3';
@@ -2390,8 +2337,8 @@ analyze dim;
 -- ORCA doesn't do multi-attribute partitioning currently,so this falls
 -- back to the Postgres planner
 explain (costs off, timing off, summary off, analyze) select * from dim inner join malp on (dim.i = malp.i);
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=3 loops=1)
    ->  Hash Join (actual rows=3 loops=1)
          Hash Cond: (malp_p1.i = dim.i)
@@ -2405,8 +2352,7 @@ explain (costs off, timing off, summary off, analyze) select * from dim inner jo
                ->  Redistribute Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
                      Hash Key: dim.i
                      ->  Seq Scan on dim (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 set gp_dynamic_partition_pruning = off;
 select * from dim inner join malp on (dim.i = malp.i);
@@ -2441,14 +2387,8 @@ select * from dim inner join malp on (dim.i = malp.i and dim.j = malp.j);
 -- of the join.
 --
 create table apart (id int4, t text) partition by range (id) (start (1) end (1000) every (200));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table b (id int4, t text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table c (id int4, t text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into apart select g, g from generate_series(1, 999) g;
 insert into b select g, g from generate_series(1, 5) g;
 insert into c select g, g from generate_series(1, 20) g;
@@ -2457,8 +2397,8 @@ analyze b;
 analyze c;
 set gp_dynamic_partition_pruning = off;
 explain (costs off, timing off, summary off, analyze) select * from apart as a, b, c where a.t = b.t and a.id = c.id;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
    ->  Hash Join (actual rows=3 loops=1)
          Hash Cond: (a.id = c.id)
@@ -2477,23 +2417,22 @@ explain (costs off, timing off, summary off, analyze) select * from apart as a, 
                Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                ->  Partition Selector (selector id: $0) (actual rows=8 loops=1)
                      ->  Seq Scan on c (actual rows=8 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(19 rows)
 
 select * from apart as a, b, c where a.t = b.t and a.id = c.id;
  id | t | id | t | id | t 
 ----+---+----+---+----+---
+  1 | 1 |  1 | 1 |  1 | 1
+  2 | 2 |  2 | 2 |  2 | 2
   3 | 3 |  3 | 3 |  3 | 3
   4 | 4 |  4 | 4 |  4 | 4
   5 | 5 |  5 | 5 |  5 | 5
-  1 | 1 |  1 | 1 |  1 | 1
-  2 | 2 |  2 | 2 |  2 | 2
 (5 rows)
 
 set gp_dynamic_partition_pruning = on;
 explain (costs off, timing off, summary off, analyze) select * from apart as a, b, c where a.t = b.t and a.id = c.id;
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=5 loops=1)
    ->  Hash Join (actual rows=3 loops=1)
          Hash Cond: (a.id = c.id)
@@ -2512,40 +2451,31 @@ explain (costs off, timing off, summary off, analyze) select * from apart as a, 
                Buckets: 262144  Batches: 1  Memory Usage: 2049kB
                ->  Partition Selector (selector id: $0) (actual rows=8 loops=1)
                      ->  Seq Scan on c (actual rows=8 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(19 rows)
 
 select * from apart as a, b, c where a.t = b.t and a.id = c.id;
  id | t | id | t | id | t 
 ----+---+----+---+----+---
+  1 | 1 |  1 | 1 |  1 | 1
+  5 | 5 |  5 | 5 |  5 | 5
+  2 | 2 |  2 | 2 |  2 | 2
   3 | 3 |  3 | 3 |  3 | 3
   4 | 4 |  4 | 4 |  4 | 4
-  5 | 5 |  5 | 5 |  5 | 5
-  1 | 1 |  1 | 1 |  1 | 1
-  2 | 2 |  2 | 2 |  2 | 2
 (5 rows)
 
 --
 -- DPE: assertion failed with window function
 --
 drop schema if exists dpe_bugs cascade;
-NOTICE:  schema "dpe_bugs" does not exist, skipping
 create schema dpe_bugs;
 set search_path='dpe_bugs';
 set gp_segments_for_planner=2;
 set optimizer_segments=2;
 create table pat(a int, b date) partition by range (b) (start ('2010-01-01') end ('2010-01-05') every (1), default partition other);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into pat select i,date '2010-01-01' + i from generate_series(1, 10)i;
 create table jpat(a int, b date);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into jpat values(1, '2010-01-02');
 analyze jpat;
--- start_ignore
--- Known_opt_diff: MPP-21323
--- end_ignore
 explain (costs off, timing off, summary off, analyze) select * from (select count(*) over (order by a rows between 1 preceding and 1 following), a, b from jpat)jpat inner join pat using(b);
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
@@ -2567,8 +2497,7 @@ explain (costs off, timing off, summary off, analyze) select * from (select coun
                ->  Dynamic Seq Scan on pat (actual rows=5 loops=1)
                      Number of partitions to scan: 5 (out of 5)
                      Partitions scanned:  Avg 5.0 x 3 workers.  Max 5 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+(19 rows)
 
 select * from (select count(*) over (order by a rows between 1 preceding and 1 following), a, b from jpat)jpat inner join pat using(b);
      b      | count | a | a 
@@ -2580,28 +2509,15 @@ select * from (select count(*) over (order by a rows between 1 preceding and 1 f
 -- Partitioning on an expression
 --
 drop table if exists t;
-NOTICE:  table "t" does not exist, skipping
 drop table if exists pt;
-NOTICE:  table "pt" does not exist, skipping
 create table t(id int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt(id int, b int) partition by range (id);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table pt1 partition of pt for values from (1) to (2);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptx (id int, b int) partition by list (((b) % 2));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table ptx_even partition of ptx for values in (0);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptx_odd partition of ptx for values in (1);
-NOTICE:  table has parent, setting distribution columns to match parent table
 alter table pt attach partition ptx for values from (4) to (20);
 insert into t values (1, 1);
 insert into t values (2, 2);
@@ -2611,8 +2527,8 @@ analyze pt;
 -- Prune on the simple partition columns, but not on the expression
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=2 loops=1)
    ->  Hash Join (actual rows=1 loops=1)
          Hash Cond: (pt1.id = t.id)
@@ -2628,14 +2544,13 @@ select * from pt, t where t.id = pt.id;
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=1 loops=1)
                      ->  Seq Scan on t (actual rows=1 loops=1)
- Optimizer: Postgres query optimizer
-(15 rows)
+(16 rows)
 
 insert into t values (4, 4), (6, 6), (8, 8), (10, 10);
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
    ->  Hash Join (actual rows=2 loops=1)
          Hash Cond: (pt1.id = t.id)
@@ -2651,15 +2566,14 @@ select * from pt, t where t.id = pt.id;
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on t (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(15 rows)
+(16 rows)
 
 -- Plan-time pruning based on the 'id' partitioning column, and
 -- run-time join pruning based on the expression
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where pt.id = 4 and t.id = 4 and (t.b % 2) = (pt.b % 2);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1) (actual rows=1 loops=1)
    ->  Hash Join (actual rows=1 loops=1)
          Hash Cond: ((ptx_even.b % 2) = (t.b % 2))
@@ -2676,15 +2590,14 @@ select * from pt, t where pt.id = 4 and t.id = 4 and (t.b % 2) = (pt.b % 2);
                      ->  Seq Scan on t (actual rows=1 loops=1)
                            Filter: (id = 4)
                            Rows Removed by Filter: 2
- Optimizer: Postgres query optimizer
-(16 rows)
+(17 rows)
 
 -- Mixed case
 insert into pt values (4, 5);
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.id = pt.id and (t.b % 2) = (pt.b % 2);
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=4 loops=1)
    ->  Hash Join (actual rows=2 loops=1)
          Hash Cond: ((pt1.id = t.id) AND ((pt1.b % 2) = (t.b % 2)))
@@ -2700,8 +2613,7 @@ select * from pt, t where t.id = pt.id and (t.b % 2) = (pt.b % 2);
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=3 loops=1)
                      ->  Seq Scan on t (actual rows=3 loops=1)
- Optimizer: Postgres query optimizer
-(15 rows)
+(16 rows)
 
 --
 -- Join pruning on an inequality qual
@@ -2711,17 +2623,11 @@ drop table if exists pt;
 create table t(dist int, tid int) distributed by (dist);
 create table pt(dist int, ptid int) distributed by (dist) partition by range (ptid);
 create table pt1 partition of pt for values from (1) to (2);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt4 partition of pt for values from (4) to (5);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt5 partition of pt for values from (5) to (6);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptdefault partition of pt default;
-NOTICE:  table has parent, setting distribution columns to match parent table
 insert into t values (0, 4);
 insert into t values (0, 3);
 insert into pt select 0, i from generate_series(1,9) i;
@@ -2729,8 +2635,8 @@ analyze t;
 analyze pt;
 explain (analyze, costs off, timing off, summary off)
 select * from pt, t where t.dist = pt.dist and t.tid < pt.ptid;
-                                   QUERY PLAN                                   
---------------------------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=11 loops=1)
    ->  Hash Join (actual rows=11 loops=1)
          Hash Cond: (pt.dist = t.dist)
@@ -2744,8 +2650,7 @@ select * from pt, t where t.dist = pt.dist and t.tid < pt.ptid;
                Buckets: 524288  Batches: 1  Memory Usage: 4097kB
                ->  Partition Selector (selector id: $0) (actual rows=2 loops=1)
                      ->  Seq Scan on t (actual rows=2 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+(14 rows)
 
 --
 -- Test join pruning with a MergeAppend
@@ -2755,17 +2660,11 @@ drop table if exists pt;
 create table t(dist int, tid int, sk int) distributed by (dist);
 create table pt(dist int, ptid int, sk int) distributed by (dist) partition by range (ptid);
 create table pt1 partition of pt for values from (1) to (2);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt2 partition of pt for values from (2) to (3);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt3 partition of pt for values from (3) to (4);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt4 partition of pt for values from (4) to (5);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table pt5 partition of pt for values from (5) to (6);
-NOTICE:  table has parent, setting distribution columns to match parent table
 create table ptdefault partition of pt default;
-NOTICE:  table has parent, setting distribution columns to match parent table
 insert into t values (1, 1, 1);
 insert into t values (2, 2, 2);
 insert into t select i, i, i from generate_series(5,100) i;
@@ -2781,13 +2680,13 @@ explain (analyze, timing off, summary off)
 select * from pt, t where t.dist = pt.dist and t.tid = pt.ptid order by t.tid, t.sk;
                                                          QUERY PLAN                                                          
 -----------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.10 rows=98 width=24) (actual rows=5 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.11 rows=98 width=24) (actual rows=5 loops=1)
    Merge Key: t.tid, t.sk
-   ->  Sort  (cost=0.00..862.09 rows=33 width=24) (actual rows=2 loops=1)
+   ->  Sort  (cost=0.00..862.10 rows=33 width=24) (actual rows=2 loops=1)
          Sort Key: t.tid, t.sk
          Sort Method:  quicksort  Memory: 75kB
          Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 0)
-         ->  Hash Join  (cost=0.00..862.05 rows=33 width=24) (actual rows=2 loops=1)
+         ->  Hash Join  (cost=0.00..862.06 rows=33 width=24) (actual rows=2 loops=1)
                Hash Cond: ((pt.dist = t.dist) AND (pt.ptid = t.tid))
                Extra Text: (seg0)   Hash chain length 1.0 avg, 1 max, using 36 of 262144 buckets.
                ->  Dynamic Seq Scan on pt  (cost=0.00..431.00 rows=33 width=12) (actual rows=36 loops=1)
@@ -2797,6 +2696,5 @@ select * from pt, t where t.dist = pt.dist and t.tid = pt.ptid order by t.tid, t
                      Buckets: 262144  Batches: 1  Memory Usage: 2050kB
                      ->  Partition Selector (selector id: $0)  (cost=0.00..431.00 rows=33 width=12) (actual rows=37 loops=1)
                            ->  Seq Scan on t  (cost=0.00..431.00 rows=33 width=12) (actual rows=37 loops=1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+(17 rows)
 

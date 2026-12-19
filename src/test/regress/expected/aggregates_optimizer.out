@@ -588,10 +588,10 @@ having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
    2 |   2
-   6 |   2
-   0 |   2
    8 |   2
    4 |   2
+   0 |   2
+   6 |   2
 (5 rows)
 
 -- this should fail because subquery has an agg of its own in WHERE
@@ -846,7 +846,7 @@ FROM bool_test;
 -- Basic cases
 explain (costs off)
   select min(unique1) from tenk1;
-                              QUERY PLAN
+                              QUERY PLAN                              
 ----------------------------------------------------------------------
  Aggregate
    ->  Limit
@@ -866,7 +866,7 @@ select min(unique1) from tenk1;
 
 explain (costs off)
   select max(unique1) from tenk1;
-                                  QUERY PLAN
+                                  QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Aggregate
    ->  Limit
@@ -886,8 +886,8 @@ select max(unique1) from tenk1;
 
 explain (costs off)
   select max(unique1) from tenk1 where unique1 < 42;
-                        QUERY PLAN                         
------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
@@ -904,8 +904,8 @@ select max(unique1) from tenk1 where unique1 < 42;
 
 explain (costs off)
   select max(unique1) from tenk1 where unique1 > 42;
-                   QUERY PLAN                   
-------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
@@ -931,8 +931,8 @@ set local enable_seqscan=off;
 set local enable_bitmapscan=off;
 explain (costs off)
   select max(unique1) from tenk1 where unique1 > 42000;
-                        QUERY PLAN                         
------------------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
@@ -951,8 +951,8 @@ rollback;
 -- multi-column index (uses tenk1_thous_tenthous)
 explain (costs off)
   select max(tenthous) from tenk1 where thousand = 33;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
@@ -969,8 +969,8 @@ select max(tenthous) from tenk1 where thousand = 33;
 
 explain (costs off)
   select min(tenthous) from tenk1 where thousand = 33;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
@@ -991,36 +991,38 @@ select min(tenthous) from tenk1 where thousand = 33;
 explain (costs off)
   select f1, (select min(unique1) from tenk1 where unique1 > f1) AS gt
     from int4_tbl;
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                              QUERY PLAN                              
+----------------------------------------------------------------------
  Result
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on int4_tbl
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on int4_tbl
    SubPlan 1
      ->  Aggregate
            ->  Result
-                 Filter: (tenk1.unique1 > int4_tbl.f1)
+                 Filter: (vector_region_1.unique1 > vector_region.f1)
                  ->  Materialize
                        ->  Gather Motion 3:1  (slice2; segments: 3)
-                             ->  Seq Scan on tenk1
+                             ->  Custom Scan (VectorRegion)
+                                   ->  Seq Scan on tenk1
  Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
-(11 rows)
+(13 rows)
 
 select f1, (select min(unique1) from tenk1 where unique1 > f1) AS gt
   from int4_tbl;
      f1      | gt 
 -------------+----
       123456 |   
- -2147483647 |  0
-           0 |  1
      -123456 |  0
+           0 |  1
   2147483647 |   
+ -2147483647 |  0
 (5 rows)
 
 -- check some cases that were handled incorrectly in 8.3.0
 explain (costs off)
   select distinct max(unique2) from tenk1;
-                                  QUERY PLAN
+                                  QUERY PLAN                                   
 -------------------------------------------------------------------------------
  Aggregate
    ->  Limit
@@ -1040,8 +1042,8 @@ select distinct max(unique2) from tenk1;
 
 explain (costs off)
   select max(unique2) from tenk1 order by 1;
-                      QUERY PLAN                      
-------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Sort
    Sort Key: (max(unique2))
    ->  Aggregate
@@ -1062,8 +1064,8 @@ select max(unique2) from tenk1 order by 1;
 
 explain (costs off)
   select max(unique2) from tenk1 order by max(unique2);
-                      QUERY PLAN                      
-------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Sort
    Sort Key: (max(unique2))
    ->  Aggregate
@@ -1088,13 +1090,14 @@ explain (costs off)
 ------------------------------------------------------------
  Result
    ->  Sort
-         Sort Key: ((max(unique2) + 1))
+         Sort Key: ((max(vector_region.unique2_1) + 1))
          ->  Finalize Aggregate
                ->  Gather Motion 3:1  (slice1; segments: 3)
-                     ->  Partial Aggregate
-                           ->  Seq Scan on tenk1
+                     ->  Custom Scan (VectorRegion)
+                           ->  Partial Aggregate
+                                 ->  Seq Scan on tenk1
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(8 rows)
+(9 rows)
 
 select max(unique2) from tenk1 order by max(unique2)+1;
  max  
@@ -1104,8 +1107,8 @@ select max(unique2) from tenk1 order by max(unique2)+1;
 
 explain (costs off)
   select max(unique2), generate_series(1,3) as g from tenk1 order by g desc;
-                         QUERY PLAN                         
-------------------------------------------------------------
+                                        QUERY PLAN                                         
+-------------------------------------------------------------------------------------------
  Sort
    Sort Key: (generate_series(1, 3)) DESC
    ->  ProjectSet
@@ -1130,14 +1133,15 @@ select max(unique2), generate_series(1,3) as g from tenk1 order by g desc;
 -- interesting corner case: constant gets optimized into a seqscan
 explain (costs off)
   select max(100) from tenk1;
-                      QUERY PLAN                      
-------------------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
  Optimizer: Pivotal Optimizer (GPORCA) version 3.78.0
-(5 rows)
+(6 rows)
 
 select max(100) from tenk1;
  max 
@@ -1204,7 +1208,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                              Index Cond: (f1 IS NOT NULL)
                        ->  Index Only Scan Backward using minmaxtest3i on minmaxtest3 minmaxtest3_1
  Optimizer: Postgres query optimizer
-(30 rows)
+(28 rows)
 
 select min(f1), max(f1) from minmaxtest;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -1220,22 +1224,23 @@ explain (costs off)
   select distinct min(f1), max(f1) from minmaxtest;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inherited tables
-                          QUERY PLAN                          
---------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Unique
-   Group Key: (min(minmaxtest.f1)), (max(minmaxtest.f1))
+   Group Key: (min(vector_region.c1)), (max(vector_region.c1))
    ->  Sort
-         Sort Key: (min(minmaxtest.f1)), (max(minmaxtest.f1))
+         Sort Key: (min(vector_region.c1)), (max(vector_region.c1))
          ->  Finalize Aggregate
                ->  Gather Motion 3:1  (slice1; segments: 3)
                      ->  Partial Aggregate
-                           ->  Append
-                                 ->  Seq Scan on minmaxtest
-                                 ->  Seq Scan on minmaxtest1
-                                 ->  Seq Scan on minmaxtest2
-                                 ->  Seq Scan on minmaxtest3
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Append
+                                       ->  Seq Scan on minmaxtest
+                                       ->  Seq Scan on minmaxtest1
+                                       ->  Seq Scan on minmaxtest2
+                                       ->  Seq Scan on minmaxtest3
  Optimizer: Postgres query optimizer
-(13 rows)
+(14 rows)
 
 select distinct min(f1), max(f1) from minmaxtest;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -1258,21 +1263,24 @@ set local enable_sort = off;
 explain (costs off)
   select f1, (select distinct min(t1.f1) from int4_tbl t1 where t1.f1 = t0.f1)
   from int4_tbl t0;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                          QUERY PLAN                                           
+-----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on int4_tbl t0
-         SubPlan 1
-           ->  GroupAggregate
-                 Group Key: min(t1.f1)
-                 ->  Aggregate
-                       ->  Result
-                             Filter: (t1.f1 = t0.f1)
-                             ->  Materialize
-                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                         ->  Seq Scan on int4_tbl t1
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on int4_tbl t0
+               SubPlan 1
+                 ->  Custom Scan (VectorRegion)
+                       ->  GroupAggregate
+                             Group Key: min(vector_region_1.f1)
+                             ->  Aggregate
+                                   ->  Result
+                                         Filter: (vector_region_1.f1 = t0.f1)
+                                         ->  Materialize
+                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                                     ->  Custom Scan (VectorRegion)
+                                                           ->  Seq Scan on int4_tbl t1
  Optimizer: GPORCA
-(12 rows)
+(15 rows)
 
 select f1, (select distinct min(t1.f1) from int4_tbl t1 where t1.f1 = t0.f1)
 from int4_tbl t0;
@@ -1309,70 +1317,76 @@ create temp table t2 (x int, y int, z int, primary key (x, y));
 create temp table t3 (a int, b int, c int, primary key(a, b) deferrable);
 -- Non-primary-key columns can be removed from GROUP BY
 explain (costs off) select * from t1 group by a,b,c,d;
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t1
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t1
  Optimizer: Pivotal Optimizer (GPORCA) version 3.78.0
-(3 rows)
+(4 rows)
 
 -- No removal can happen if the complete PK is not present in GROUP BY
 explain (costs off) select a,c from t1 group by a,c,d;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, c, d
-         ->  Sort
-               Sort Key: a, c, d
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: a, c, d
-                     ->  Seq Scan on t1
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region.a, vector_region.c, vector_region.d
+               ->  Sort
+                     Sort Key: vector_region.a, vector_region.c, vector_region.d
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.a, vector_region.c, vector_region.d
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on t1
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(11 rows)
 
 -- Test removal across multiple relations
 explain (costs off) select *
 from t1 inner join t2 on t1.a = t2.x and t1.b = t2.y
 group by t1.a,t1.b,t1.c,t1.d,t2.x,t2.y,t2.z;
-                      QUERY PLAN                       
--------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
-         ->  Seq Scan on t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
          ->  Index Scan using t2_pkey on t2
-               Index Cond: ((x = t1.a) AND (y = t1.b))
+               Index Cond: ((x = vector_region.a) AND (y = vector_region.b))
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 -- Test case where t1 can be optimized but not t2
 explain (costs off) select t1.*,t2.x,t2.z
 from t1 inner join t2 on t1.a = t2.x and t1.b = t2.y
 group by t1.a,t1.b,t1.c,t1.d,t2.x,t2.z;
-                      QUERY PLAN                       
--------------------------------------------------------
+                                 QUERY PLAN                                  
+-----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
-         ->  Seq Scan on t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1
          ->  Index Scan using t2_pkey on t2
-               Index Cond: ((x = t1.a) AND (y = t1.b))
+               Index Cond: ((x = vector_region.a) AND (y = vector_region.b))
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 -- Cannot optimize when PK is deferrable
 explain (costs off) select * from t3 group by a,b,c;
-                QUERY PLAN                
-------------------------------------------
+                   QUERY PLAN                   
+------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: a, b, c
-         ->  Sort
-               Sort Key: a, b, c
-               ->  Seq Scan on t3
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t3.a, t3.b, t3.c
+               ->  Sort
+                     Sort Key: t3.a, t3.b, t3.c
+                     ->  Seq Scan on t3
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 create temp table t1c () inherits (t1);
 NOTICE:  table has parent, setting distribution columns to match parent table
@@ -1380,16 +1394,18 @@ NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off) select * from t1 group by a,b,c,d;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inherited tables
-                QUERY PLAN                 
--------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: t1.a, t1.b, t1.c, t1.d
-         ->  Append
-               ->  Seq Scan on t1
-               ->  Seq Scan on t1c
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: vector_region.c1, vector_region.c2, vector_region.c3, vector_region.c4
+               ->  Custom Scan (VectorRegion)
+                     ->  Append
+                           ->  Seq Scan on t1
+                           ->  Seq Scan on t1c
  Optimizer: Postgres query optimizer
-(7 rows)
+(9 rows)
 
 -- Okay to remove columns if we're only querying the parent.
 explain (costs off) select * from only t1 group by a,b,c,d;
@@ -1398,11 +1414,12 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  HashAggregate
-         Group Key: a, b
-         ->  Seq Scan on t1
+   ->  Custom Scan (VectorRegion)
+         ->  HashAggregate
+               Group Key: t1.a, t1.b
+               ->  Seq Scan on t1
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 create temp table p_t1 (
   a int,
@@ -1803,14 +1820,14 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -----+-----
    0 |    
    1 |    
-   2 |    
-   3 |    
-   4 |    
-   5 |    
    6 |    
-   7 |    
-   8 |    
    9 |    
+   5 |    
+   4 |    
+   2 |    
+   8 |    
+   7 |    
+   3 |    
 (10 rows)
 
 select ten, sum(distinct four) filter (where four > 10) from onek a
@@ -1821,10 +1838,10 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  ten | sum 
 -----+-----
    0 |    
-   2 |    
    4 |    
-   6 |    
+   2 |    
    8 |    
+   6 |    
 (5 rows)
 
 select max(foo COLLATE "C") filter (where (bar collate "POSIX") > '0')
@@ -2240,14 +2257,14 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -----+-----
    0 |    
    1 |    
-   2 |    
-   3 |    
-   4 |    
-   5 |    
    6 |    
-   7 |    
-   8 |    
    9 |    
+   5 |    
+   4 |    
+   2 |    
+   8 |    
+   7 |    
+   3 |    
 (10 rows)
 
 select ten, sum(distinct four) filter (where four > 10) from onek a
@@ -2258,10 +2275,10 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
  ten | sum 
 -----+-----
    0 |    
-   2 |    
    4 |    
-   6 |    
+   2 |    
    8 |    
+   6 |    
 (5 rows)
 
 select max(foo COLLATE "C") filter (where (bar collate "POSIX") > '0')
@@ -2499,14 +2516,14 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 -----+--------
    0 | HHHHxx
    1 | OOOOxx
+   5 | HHHHxx
+   6 | OOOOxx
+   9 | VVVVxx
    2 | VVVVxx
    3 | OOOOxx
    4 | HHHHxx
-   5 | HHHHxx
-   6 | OOOOxx
    7 | AAAAxx
    8 | VVVVxx
-   9 | VVVVxx
 (10 rows)
 
 select percentile_disc(array[0.25,0.5,0.75]) within group (order by x)
@@ -2965,10 +2982,11 @@ EXPLAIN (COSTS OFF) SELECT balk(hundred) FROM tenk1;
 ------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Partial Aggregate
-               ->  Seq Scan on tenk1
+         ->  Custom Scan (VectorRegion)
+               ->  Partial Aggregate
+                     ->  Seq Scan on tenk1
  Optimizer: Postgres query optimizer
-(5 rows)
+(6 rows)
 
 SELECT balk(hundred) FROM tenk1;
  balk 
@@ -2996,26 +3014,28 @@ FROM (SELECT * FROM tenk1
       UNION ALL SELECT * FROM tenk1) u;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-default collation
-                                                                                      QUERY PLAN                                                                                       
----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                            QUERY PLAN                                                                                             
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
-   Output: variance(tenk1.unique1), sum((tenk1.unique1)::bigint), regr_count((tenk1.unique1)::double precision, (tenk1.unique1)::double precision)
+   Output: variance(vector_region.c1), sum((vector_region.c1)::bigint), regr_count((vector_region.c1)::double precision, (vector_region.c1)::double precision)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL variance(tenk1.unique1)), (PARTIAL sum((tenk1.unique1)::bigint)), (PARTIAL regr_count((tenk1.unique1)::double precision, (tenk1.unique1)::double precision))
+         Output: (PARTIAL variance(vector_region.c1)), (PARTIAL sum((vector_region.c1)::bigint)), (PARTIAL regr_count((vector_region.c1)::double precision, (vector_region.c1)::double precision))
          ->  Partial Aggregate
-               Output: PARTIAL variance(tenk1.unique1), PARTIAL sum((tenk1.unique1)::bigint), PARTIAL regr_count((tenk1.unique1)::double precision, (tenk1.unique1)::double precision)
-               ->  Append
-                     ->  Seq Scan on public.tenk1
-                           Output: tenk1.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_1
-                           Output: tenk1_1.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_2
-                           Output: tenk1_2.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_3
-                           Output: tenk1_3.unique1
+               Output: PARTIAL variance(vector_region.c1), PARTIAL sum((vector_region.c1)::bigint), PARTIAL regr_count((vector_region.c1)::double precision, (vector_region.c1)::double precision)
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1
+                     ->  Append
+                           ->  Seq Scan on public.tenk1
+                                 Output: tenk1.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_1
+                                 Output: tenk1_1.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_2
+                                 Output: tenk1_2.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_3
+                                 Output: tenk1_3.unique1
  Optimizer: Postgres query optimizer
  Settings: enable_indexonlyscan = 'off', min_parallel_table_scan_size = '0', parallel_setup_cost = '0', parallel_tuple_cost = '0'
-(17 rows)
+(19 rows)
 
 SELECT variance(unique1::int4), sum(unique1::int8), regr_count(unique1::float8, unique1::float8)
 FROM (SELECT * FROM tenk1
@@ -3042,23 +3062,25 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                                             QUERY PLAN                                                            
 ----------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
-   Output: variance((tenk1.unique1)::bigint), avg((tenk1.unique1)::numeric)
+   Output: variance((vector_region.c1)::bigint), avg((vector_region.c1)::numeric)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL variance((tenk1.unique1)::bigint)), (PARTIAL avg((tenk1.unique1)::numeric))
+         Output: (PARTIAL variance((vector_region.c1)::bigint)), (PARTIAL avg((vector_region.c1)::numeric))
          ->  Partial Aggregate
-               Output: PARTIAL variance((tenk1.unique1)::bigint), PARTIAL avg((tenk1.unique1)::numeric)
-               ->  Append
-                     ->  Seq Scan on public.tenk1
-                           Output: tenk1.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_1
-                           Output: tenk1_1.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_2
-                           Output: tenk1_2.unique1
-                     ->  Seq Scan on public.tenk1 tenk1_3
-                           Output: tenk1_3.unique1
+               Output: PARTIAL variance((vector_region.c1)::bigint), PARTIAL avg((vector_region.c1)::numeric)
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1
+                     ->  Append
+                           ->  Seq Scan on public.tenk1
+                                 Output: tenk1.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_1
+                                 Output: tenk1_1.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_2
+                                 Output: tenk1_2.unique1
+                           ->  Seq Scan on public.tenk1 tenk1_3
+                                 Output: tenk1_3.unique1
  Optimizer: Postgres query optimizer
  Settings: enable_indexonlyscan = 'off', min_parallel_table_scan_size = '0', parallel_setup_cost = '0', parallel_tuple_cost = '0'
-(17 rows)
+(19 rows)
 
 SELECT variance(unique1::int8), avg(unique1::numeric)
 FROM (SELECT * FROM tenk1
@@ -3124,23 +3146,25 @@ explain (costs off)
    where (hundred, thousand) in (select twothousand, twothousand from onek);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-Scalar Subquery
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
-         ->  HashAggregate
-               Group Key: (RowIdExpr)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: (RowIdExpr)
-                     ->  Hash Join
-                           Hash Cond: (onek.twothousand = tenk1.hundred)
-                           ->  Seq Scan on onek
-                           ->  Hash
-                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                       ->  Seq Scan on tenk1
-                                             Filter: (hundred = thousand)
+         ->  Custom Scan (VectorRegion)
+               ->  HashAggregate
+                     Group Key: vector_region.c1
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Hash Join
+                                       Hash Cond: (onek.twothousand = tenk1.hundred)
+                                       ->  Seq Scan on onek
+                                       ->  Hash
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                   ->  Seq Scan on tenk1
+                                                         Filter: (hundred = thousand)
  Optimizer: Postgres query optimizer
-(14 rows)
+(16 rows)
 
 --
 -- Hash Aggregation Spill tests
@@ -3347,17 +3371,16 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Queries on coordinator-only tables
                                                       QUERY PLAN                                                       
 -----------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=10000000047.27..10000000047.28 rows=1 width=8) (actual time=0.435..0.437 rows=1 loops=1)
-   ->  Nested Loop  (cost=10000000000.02..10000000045.02 rows=899 width=0) (actual time=0.026..0.344 rows=881 loops=1)
-         ->  Aggregate  (cost=0.02..0.03 rows=1 width=1) (actual time=0.007..0.007 rows=1 loops=1)
-               ->  Result  (cost=0.00..0.01 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=1)
-         ->  Seq Scan on pg_class  (cost=0.00..35.99 rows=899 width=0) (actual time=0.016..0.218 rows=881 loops=1)
+ Aggregate  (cost=10000000019.57..10000000019.58 rows=1 width=8) (actual time=3.217..3.227 rows=1 loops=1)
+   ->  Nested Loop  (cost=10000000000.02..10000000018.18 rows=557 width=0) (actual time=0.026..2.428 rows=790 loops=1)
+         ->  Aggregate  (cost=0.02..0.03 rows=1 width=1) (actual time=0.008..0.012 rows=1 loops=1)
+               ->  Result  (cost=0.00..0.01 rows=1 width=8) (actual time=0.002..0.004 rows=1 loops=1)
+         ->  Seq Scan on pg_class  (cost=0.00..12.57 rows=557 width=0) (actual time=0.015..0.864 rows=790 loops=1)
  Optimizer: Postgres query optimizer
- Planning Time: 10.063 ms
-   (slice0)    Executor memory: 29K bytes.
+ Planning Time: 5.667 ms
+   (slice0)    Executor memory: 50K bytes.
  Memory used:  128000kB
- Optimizer: Postgres query optimizer
- Execution Time: 0.198 ms
+ Execution Time: 3.323 ms
 (10 rows)
 
 reset enable_indexonlyscan;

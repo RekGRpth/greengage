@@ -19,16 +19,18 @@ create table nhtest (i numeric(10, 2)) distributed by (i);
 insert into nhtest values(100000.22);
 insert into nhtest values(300000.19);
 explain select * from nhtest a join nhtest b using (i);
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.02..2.07 rows=2 width=11)
-   ->  Hash Join  (cost=1.02..2.07 rows=2 width=11)
-         Hash Cond: (a.i = b.i)
-         ->  Seq Scan on nhtest a  (cost=0.00..1.01 rows=1 width=11)
-         ->  Hash  (cost=1.01..1.01 rows=1 width=11)
-               ->  Seq Scan on nhtest b  (cost=0.00..1.01 rows=1 width=11)
- Settings:  enable_hashjoin=on; enable_mergejoin=off; enable_nestloop=off
-(7 rows)
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=567.25..155362.25 rows=5055210 width=16)
+   ->  Custom Scan (VectorRegion)  (cost=567.25..87959.45 rows=1685070 width=16)
+         ->  Hash Join  (cost=567.25..87959.45 rows=1685070 width=16)
+               Hash Cond: (a.i = vector_region.c1)
+               ->  Seq Scan on nhtest a  (cost=0.00..271.00 rows=23700 width=16)
+               ->  Hash  (cost=271.00..271.00 rows=23700 width=16)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..271.00 rows=23700 width=16)
+                           ->  Seq Scan on nhtest b  (cost=0.00..271.00 rows=23700 width=16)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select * from nhtest a join nhtest b using (i);
      i     
@@ -73,7 +75,9 @@ set enable_hashjoin to off;
 set enable_mergejoin to on;
 set enable_nestloop to off;
 DROP TABLE IF EXISTS alpha;
+NOTICE:  table "alpha" does not exist, skipping
 DROP TABLE IF EXISTS theta;
+NOTICE:  table "theta" does not exist, skipping
 CREATE TABLE alpha (i int, j int) distributed by (i);
 CREATE TABLE theta (i int, j char(10000000)) distributed by (i);
 INSERT INTO alpha values (1, 1), (2, 2);
@@ -108,16 +112,16 @@ analyze t2;
 explain select count(*) from t1,t2 where t1.x = 100 and t1.x = t2.x;
                                               QUERY PLAN                                              
 ------------------------------------------------------------------------------------------------------
- Aggregate  (cost=10000000008.60..10000000008.61 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000008.60 rows=4 width=0)
-         ->  Nested Loop  (cost=10000000000.00..10000000008.53 rows=2 width=0)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..4.27 rows=1 width=4)
+ Aggregate  (cost=10000000002.92..10000000002.93 rows=1 width=8)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000002.91 rows=3 width=0)
+         ->  Nested Loop  (cost=10000000000.00..10000000002.86 rows=1 width=0)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.44 rows=1 width=4)
                      Hash Key: t1.x
-                     ->  Seq Scan on t1  (cost=0.00..4.25 rows=1 width=4)
+                     ->  Seq Scan on t1  (cost=0.00..1.42 rows=1 width=4)
                            Filter: (x = 100)
-               ->  Seq Scan on t2  (cost=0.00..4.25 rows=1 width=4)
+               ->  Seq Scan on t2  (cost=0.00..1.42 rows=1 width=4)
                      Filter: (x = 100)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (10 rows)
 
 select count(*) from t1,t2 where t1.x = 100 and t1.x = t2.x;
@@ -132,16 +136,16 @@ select count(*) from t1,t2 where t1.x = 100 and t1.x = t2.x;
 explain select * from t1,t2 where t1.x = 100 and t2.x >= t1.x;
                                             QUERY PLAN                                            
 --------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000002.97 rows=3 width=24)
-   ->  Nested Loop  (cost=10000000000.00..10000000002.93 rows=1 width=24)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000002.91 rows=3 width=24)
+   ->  Nested Loop  (cost=10000000000.00..10000000002.87 rows=1 width=24)
          Join Filter: (t2.x >= t1.x)
          ->  Seq Scan on t1  (cost=0.00..1.42 rows=1 width=12)
                Filter: (x = 100)
-         ->  Materialize  (cost=0.00..1.47 rows=3 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.46 rows=3 width=12)
+         ->  Materialize  (cost=0.00..1.44 rows=1 width=12)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.44 rows=1 width=12)
                      ->  Seq Scan on t2  (cost=0.00..1.42 rows=1 width=12)
                            Filter: (x >= 100)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (10 rows)
 
 select * from t1,t2 where t1.x = 100 and t2.x >= t1.x;
@@ -157,18 +161,17 @@ set optimizer_segments=2;
 explain select * from t1,t2 where t1.x = 100 and t1.x = t2.y and t1.x <= t2.x;
                                             QUERY PLAN                                            
 --------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..9.14 rows=4 width=24)
-   ->  Nested Loop  (cost=0.00..9.14 rows=2 width=24)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10000000003.08 rows=3 width=24)
+   ->  Nested Loop  (cost=10000000000.00..10000000003.03 rows=1 width=24)
          Join Filter: (t1.x <= t2.x)
-         ->  Seq Scan on t1  (cost=0.00..4.25 rows=1 width=12)
-               Filter: x = 100
-         ->  Materialize  (cost=0.00..4.85 rows=1 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..4.79 rows=1 width=12)
-                     ->  Seq Scan on t2  (cost=0.00..4.75 rows=1 width=12)
+         ->  Seq Scan on t1  (cost=0.00..1.42 rows=1 width=12)
+               Filter: (x = 100)
+         ->  Materialize  (cost=0.00..1.61 rows=1 width=12)
+               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.60 rows=1 width=12)
+                     ->  Seq Scan on t2  (cost=0.00..1.58 rows=1 width=12)
                            Filter: ((100 <= x) AND (y <= x) AND (y = 100))
- Settings:  optimizer=off; optimizer_segments=2
- Optimizer status: Postgres query optimizer
-(11 rows)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 reset optimizer_segments;
 select * from t1,t2 where t1.x = 100 and t1.x = t2.y and t1.x <= t2.x;
@@ -212,10 +215,10 @@ select * from int4_tbl a join int4_tbl b on (a.f1 = (select f1 from int4_tbl c w
      f1      |     f1      
 -------------+-------------
  -2147483647 | -2147483647
-      123456 |      123456
-     -123456 |     -123456
            0 |           0
   2147483647 |  2147483647
+      123456 |      123456
+     -123456 |     -123456
 (5 rows)
 
 -- Same as the last query, but with a partitioned table (which requires a
@@ -231,9 +234,9 @@ insert into part4_tbl values
 select * from part4_tbl a join part4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
    f1    |   f1    
 ---------+---------
-  123456 |  123456
- -123456 | -123456
        0 |       0
+ -123456 | -123456
+  123456 |  123456
 (3 rows)
 
 --
@@ -254,18 +257,18 @@ from tjoin1
 left outer join (tjoin2 left outer join tjoin3 on tjoin2.id=tjoin3.id) on tjoin1.id=tjoin3.id;
  id |  t  |  t  
 ----+-----+-----
-  1 | 2-1 | 2-1
   1 | 2-1 | 1-1
-  1 | 1-1 | 2-1
-  1 | 1-1 | 1-1
-  3 |     | 
-  1 | 2-1 | 2-1
   1 | 2-1 | 1-1
-  1 | 1-1 | 2-1
+  1 | 2-1 | 2-1
+  1 | 2-1 | 2-1
   1 | 1-1 | 1-1
-  3 |     | 
+  1 | 1-1 | 1-1
+  1 | 1-1 | 2-1
+  1 | 1-1 | 2-1
   2 |     | 
   2 |     | 
+  3 |     | 
+  3 |     | 
 (12 rows)
 
 set enable_hashjoin to off;
@@ -297,9 +300,9 @@ select count(*) from hjn_test, (select 3 as bar) foo where hjn_test.i = least (f
 select * from int4_tbl a join int4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
      f1      |     f1      
 -------------+-------------
- -2147483647 | -2147483647
-      123456 |      123456
      -123456 |     -123456
+      123456 |      123456
+ -2147483647 | -2147483647
            0 |           0
   2147483647 |  2147483647
 (5 rows)
@@ -317,11 +320,11 @@ create table bar (c int, d int) distributed randomly;
 insert into foo select generate_series(1,10);
 insert into bar select generate_series(1,10);
 explain select a from foo where a<1 and a>1 and not exists (select c from bar where c=a);
-                QUERY PLAN
+                QUERY PLAN                
 ------------------------------------------
- Result  (cost=0.00..0.01 rows=1 width=0)
+ Result  (cost=0.00..0.00 rows=0 width=4)
    One-Time Filter: false
- Optimizer status: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 select a from foo where a<1 and a>1 and not exists (select c from bar where c=a);
@@ -341,9 +344,9 @@ select * from foo where a not in (select c from bar where c <= 5);
 ----+---
   6 |  
   7 |  
+ 10 |  
   8 |  
   9 |  
- 10 |  
 (5 rows)
 
 set enable_nestloop to off;
@@ -460,8 +463,8 @@ insert into test_timestamp_t2 values(11 ,'2018-1-11'::timestamp);
 select * from test_timestamp_t1 t1 full outer join test_timestamp_t2 t2 on T1.id = T2.id and T1.field_dt = t2.field_tms;
  id |  field_dt  | id |        field_tms         
 ----+------------+----+--------------------------
- 10 | 01-10-2018 | 10 | Wed Jan 10 00:00:00 2018
  11 | 01-11-2018 | 11 | Thu Jan 11 00:00:00 2018
+ 10 | 01-10-2018 | 10 | Wed Jan 10 00:00:00 2018
 (2 rows)
 
 -- test float type
@@ -475,8 +478,8 @@ insert into test_float2 values(3, 10), (4, 20);
 select t1.id, t1.data, t2.id, t2.data from test_float1 t1, test_float2 t2 where t1.data = t2.data;
  id | data | id | data 
 ----+------+----+------
-  2 |   20 |  4 |   20
   1 |   10 |  3 |   10
+  2 |   20 |  4 |   20
 (2 rows)
 
 -- test int type
@@ -495,19 +498,20 @@ select t1.id, t1.data, t2.id, t2.data from test_int1 t1, test_int2 t2 where t1.d
 create table input_table(a varchar(30), b varchar(30)) distributed by (a);
 set enable_hashjoin = off;
 explain (costs off) select X.a from input_table X full join (select a from input_table) Y ON X.a = Y.a;
-                        QUERY PLAN                         
------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Merge Full Join
-         Merge Cond: ((x.a)::text = (input_table.a)::text)
-         ->  Sort
-               Sort Key: x.a
-               ->  Seq Scan on input_table x
-         ->  Sort
-               Sort Key: input_table.a
-               ->  Seq Scan on input_table
- Optimizer: Postgres query optimizer
-(10 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Merge Full Join
+               Merge Cond: ((x.a)::text = (input_table.a)::text)
+               ->  Sort
+                     Sort Key: x.a
+                     ->  Seq Scan on input_table x
+               ->  Sort
+                     Sort Key: input_table.a
+                     ->  Seq Scan on input_table
+ Optimizer: Postgres-based planner
+(11 rows)
 
 -- Cleanup
 reset enable_hashjoin;
@@ -516,9 +520,7 @@ drop schema pred cascade;
 reset search_path;
 -- github issue 5370 cases
 drop table if exists t5370;
-NOTICE:  table "t5370" does not exist, skipping
 drop table if exists t5370_2;
-NOTICE:  table "t5370_2" does not exist, skipping
 create table t5370(id int,name text) distributed by(id);
 insert into t5370 select i,i from  generate_series(1,1000) i;
 create table t5370_2 as select * from t5370 distributed by (id);
@@ -527,17 +529,17 @@ analyze t5370;
 explain select * from t5370 a , t5370_2 b where a.name=b.name;
                                               QUERY PLAN                                               
 -------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=45.50..92.25 rows=1000 width=14)
-   ->  Hash Join  (cost=45.50..92.25 rows=334 width=14)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=15.17..44.08 rows=1000 width=14)
+   ->  Hash Join  (cost=15.17..30.75 rows=333 width=14)
          Hash Cond: (a.name = b.name)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..33.00 rows=334 width=7)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..11.00 rows=333 width=7)
                Hash Key: a.name
-               ->  Seq Scan on t5370 a  (cost=0.00..13.00 rows=334 width=7)
-         ->  Hash  (cost=33.00..33.00 rows=334 width=7)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..33.00 rows=334 width=7)
+               ->  Seq Scan on t5370 a  (cost=0.00..4.33 rows=333 width=7)
+         ->  Hash  (cost=11.00..11.00 rows=333 width=7)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..11.00 rows=333 width=7)
                      Hash Key: b.name
-                     ->  Seq Scan on t5370_2 b  (cost=0.00..13.00 rows=334 width=7)
- Optimizer: Postgres query optimizer
+                     ->  Seq Scan on t5370_2 b  (cost=0.00..4.33 rows=333 width=7)
+ Optimizer: Postgres-based planner
 (11 rows)
 
 drop table t5370;
@@ -559,15 +561,17 @@ insert into t6215(f1) values (1), (2), (3);
 set enable_material = off;
 -- The plan still have Material operator
 explain (costs off) select * from t6215 a full join t6215 b on true;
-                QUERY PLAN                
-------------------------------------------
+                 QUERY PLAN                  
+---------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Merge Full Join
-         ->  Seq Scan on t6215 a
-         ->  Materialize
-               ->  Seq Scan on t6215 b
- Optimizer: Postgres query optimizer
-(6 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t6215 a
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on t6215 b
+ Optimizer: Postgres-based planner
+(8 rows)
 
 select * from t6215 a full join t6215 b on true;
  f1 | f1 
@@ -629,7 +633,7 @@ explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t
                      ->  Hash
                            ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                  ->  Seq Scan on t3
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a IS NULL OR (t1.c = t3.c));
@@ -652,7 +656,7 @@ explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t
                      ->  Seq Scan on t1
                      ->  Hash
                            ->  Seq Scan on t3
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a = t3.a);
@@ -676,7 +680,7 @@ explain (costs off) select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t
                      ->  Hash
                            ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                  ->  Seq Scan on t3
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t2.a is distinct from t3.a);
@@ -690,18 +694,18 @@ select * from t1 left join t2 on (t1.a = t2.a) join t3 on (t1.b = t3.b) where (t
 explain select * from t3 join (select t1.a t1a, t1.b t1b, t1.c t1c, t2.a t2a, t2.b t2b, t2.c t2c from t1 left join t2 on (t1.a = t2.a)) t on (t1a = t3.a) WHERE (t2a IS NULL OR (t1c = t3.a));
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=20.27..37.13 rows=10 width=36)
-   ->  Hash Right Join  (cost=20.27..37.13 rows=4 width=36)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=6.26..12.01 rows=10 width=36)
+   ->  Hash Right Join  (cost=6.26..11.88 rows=3 width=36)
          Hash Cond: (t2.a = t1.a)
          Filter: ((t2.a IS NULL) OR (t1.c = t3.a))
-         ->  Seq Scan on t2  (cost=0.00..12.99 rows=333 width=12)
-         ->  Hash  (cost=20.14..20.14 rows=4 width=24)
-               ->  Hash Join  (cost=2.04..20.14 rows=4 width=24)
+         ->  Seq Scan on t2  (cost=0.00..4.33 rows=333 width=12)
+         ->  Hash  (cost=6.22..6.22 rows=3 width=24)
+               ->  Hash Join  (cost=1.02..6.22 rows=3 width=24)
                      Hash Cond: (t1.a = t3.a)
-                     ->  Seq Scan on t1  (cost=0.00..13.00 rows=334 width=12)
-                     ->  Hash  (cost=2.02..2.02 rows=1 width=12)
-                           ->  Seq Scan on t3  (cost=0.00..2.02 rows=1 width=12)
- Optimizer: Postgres query optimizer
+                     ->  Seq Scan on t1  (cost=0.00..4.33 rows=333 width=12)
+                     ->  Hash  (cost=1.01..1.01 rows=1 width=12)
+                           ->  Seq Scan on t3  (cost=0.00..1.01 rows=1 width=12)
+ Optimizer: Postgres-based planner
 (12 rows)
 
 select * from t3 join (select t1.a t1a, t1.b t1b, t1.c t1c, t2.a t2a, t2.b t2b, t2.c t2c from t1 left join t2 on (t1.a = t2.a)) t on (t1a = t3.a) WHERE (t2a IS NULL OR (t1c = t3.a));
@@ -717,40 +721,40 @@ explain select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 lef
   join t3 t3_1 on tt1.t1b = t3_1.b and (tt1.t2a is NULL OR tt1.t1b = t3.b);
                                                                        QUERY PLAN                                                                       
 --------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=18.43..24.07 rows=3 width=56)
-   ->  Hash Right Join  (cost=18.43..24.03 rows=1 width=56)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=18.39..24.02 rows=3 width=56)
+   ->  Hash Right Join  (cost=18.39..23.98 rows=1 width=56)
          Hash Cond: (t2_1.a = t1_1.a)
          Filter: ((t2_1.a IS NULL) OR (t1_1.b = t3.b))
          ->  Seq Scan on t2 t2_1  (cost=0.00..4.33 rows=333 width=8)
-         ->  Hash  (cost=18.42..18.42 rows=1 width=48)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=12.81..18.42 rows=1 width=48)
+         ->  Hash  (cost=18.37..18.37 rows=1 width=48)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=12.76..18.37 rows=1 width=48)
                      Hash Key: t1_1.a
-                     ->  Hash Right Join  (cost=12.81..18.40 rows=1 width=48)
+                     ->  Hash Right Join  (cost=12.76..18.35 rows=1 width=48)
                            Hash Cond: (t2.a = t1.a)
                            ->  Seq Scan on t2  (cost=0.00..4.33 rows=333 width=8)
-                           ->  Hash  (cost=12.79..12.79 rows=1 width=40)
-                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=7.48..12.79 rows=1 width=40)
+                           ->  Hash  (cost=12.75..12.75 rows=1 width=40)
+                                 ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=7.44..12.75 rows=1 width=40)
                                        Hash Key: t1.a
-                                       ->  Hash Join  (cost=7.48..12.77 rows=1 width=40)
+                                       ->  Hash Join  (cost=7.44..12.73 rows=1 width=40)
                                              Hash Cond: (t1.b = t3.b)
-                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=1.09..6.36 rows=3 width=20)
+                                             ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=1.06..6.33 rows=3 width=20)
                                                    Hash Key: t1.b
-                                                   ->  Hash Join  (cost=1.09..6.29 rows=3 width=20)
+                                                   ->  Hash Join  (cost=1.06..6.27 rows=3 width=20)
                                                          Hash Cond: (t1.b = t3_1.b)
                                                          ->  Seq Scan on t1  (cost=0.00..4.33 rows=333 width=8)
-                                                         ->  Hash  (cost=1.05..1.05 rows=3 width=12)
-                                                               ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..1.05 rows=3 width=12)
+                                                         ->  Hash  (cost=1.04..1.04 rows=2 width=12)
+                                                               ->  Broadcast Motion 3:3  (slice5; segments: 3)  (cost=0.00..1.04 rows=2 width=12)
                                                                      ->  Seq Scan on t3 t3_1  (cost=0.00..1.01 rows=1 width=12)
-                                             ->  Hash  (cost=6.36..6.36 rows=3 width=20)
-                                                   ->  Redistribute Motion 3:3  (slice6; segments: 3)  (cost=1.09..6.36 rows=3 width=20)
+                                             ->  Hash  (cost=6.33..6.33 rows=3 width=20)
+                                                   ->  Redistribute Motion 3:3  (slice6; segments: 3)  (cost=1.06..6.33 rows=3 width=20)
                                                          Hash Key: t3.b
-                                                         ->  Hash Join  (cost=1.09..6.29 rows=3 width=20)
+                                                         ->  Hash Join  (cost=1.06..6.27 rows=3 width=20)
                                                                Hash Cond: (t1_1.b = t3.b)
                                                                ->  Seq Scan on t1 t1_1  (cost=0.00..4.33 rows=333 width=8)
-                                                               ->  Hash  (cost=1.05..1.05 rows=3 width=12)
-                                                                     ->  Broadcast Motion 3:3  (slice7; segments: 3)  (cost=0.00..1.05 rows=3 width=12)
+                                                               ->  Hash  (cost=1.04..1.04 rows=2 width=12)
+                                                                     ->  Broadcast Motion 3:3  (slice7; segments: 3)  (cost=0.00..1.04 rows=2 width=12)
                                                                            ->  Seq Scan on t3  (cost=0.00..1.01 rows=1 width=12)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (34 rows)
 
 select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 left join t2 on t1.a = t2.a) tt 
@@ -759,10 +763,10 @@ select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 left join t
   join t3 t3_1 on tt1.t1b = t3_1.b and (tt1.t2a is NULL OR tt1.t1b = t3.b);
  t1a | t1b | t2a | t2b | a | b | c | t1a | t1b | t2a | t2b | a | b | c 
 -----+-----+-----+-----+---+---+---+-----+-----+-----+-----+---+---+---
-   2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 |   | 2 | 2
    2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 | 1 | 2 | 3
-   2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 |   | 2 | 2
    2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 | 1 | 2 | 3
+   2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 |   | 2 | 2
+   2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 |   | 2 | 2
 (4 rows)
 
 -- test different join order enumeration methods
@@ -802,8 +806,8 @@ reset optimizer_join_order;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
  2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
+ 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
 (2 rows)
 
 drop table t1, t2, t3;
@@ -823,17 +827,17 @@ set enable_material = 0;
 set enable_seqscan = 0;
 set enable_bitmapscan = 0;
 explain select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Limit  (cost=0.32..0.38 rows=1 width=4)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.32..0.38 rows=1 width=4)
-         ->  Limit  (cost=0.32..0.36 rows=1 width=4)
-               ->  Nested Loop Left Join  (cost=0.32..3520104.27 rows=33333334 width=4)
-                     ->  Index Only Scan using tenk1_unique2 on tenk1  (cost=0.16..1650.16 rows=3334 width=4)
-                     ->  Materialize  (cost=0.16..18479.11 rows=10000 width=0)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.16..18329.11 rows=10000 width=0)
-                                 ->  Index Only Scan using tenk2_unique2 on tenk2  (cost=0.16..17929.11 rows=3334 width=0)
- Optimizer: Postgres query optimizer
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.31..0.34 rows=1 width=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.31..0.39 rows=3 width=1)
+         ->  Limit  (cost=0.31..0.35 rows=1 width=1)
+               ->  Nested Loop Left Join  (cost=0.31..1207269.93 rows=33333333 width=1)
+                     ->  Index Only Scan using tenk1_unique2 on tenk1  (cost=0.15..70.16 rows=3333 width=4)
+                     ->  Materialize  (cost=0.15..287.16 rows=10000 width=0)
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.15..237.16 rows=10000 width=0)
+                                 ->  Index Only Scan using tenk2_unique2 on tenk2  (cost=0.15..103.83 rows=3333 width=0)
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
@@ -888,7 +892,7 @@ explain select * from generate_series(1, 5) g left join trep_join_gp on g = trep
                      ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
          ->  Materialize  (cost=0.00..1.01 rows=1 width=8)
                ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (10 rows)
 
 select * from generate_series(1, 5) g left join trep_join_gp on g = trep_join_gp.c1 join thash_join_gp on true;
@@ -920,17 +924,17 @@ explain select * from generate_series(1, 5) g left join thash_join_gp on g = tha
                ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
                      Hash Key: g.g
                      ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c1;
  g | c1 | c2 
 ---+----+----
+ 5 |    |   
  2 |  2 |  2
  3 |    |   
  4 |    |   
  1 |  1 |  1
- 5 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
@@ -946,17 +950,17 @@ explain select * from generate_series(1, 5) g left join thash_join_gp on g = tha
                ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
                      Hash Key: g.g
                      ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
  g | c1 | c2 
 ---+----+----
- 5 |    |   
  2 |  2 |  2
  3 |    |   
  4 |    |   
  1 |  1 |  1
+ 5 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g left join trand_join_gp on g = trand_join_gp.c1;
@@ -972,15 +976,15 @@ explain select * from generate_series(1, 5) g left join trand_join_gp on g = tra
                ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
                      Hash Key: g.g
                      ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from generate_series(1, 5) g left join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 2 |    |   
  3 |    |   
  4 |    |   
+ 2 |    |   
  1 |    |   
  5 |    |   
 (5 rows)
@@ -998,15 +1002,15 @@ explain select * from generate_series(1, 5) g full join trand_join_gp on g = tra
                ->  Redistribute Motion 1:3  (slice3; segments: 1)  (cost=0.00..0.12 rows=2 width=4)
                      Hash Key: g.g
                      ->  Function Scan on generate_series g  (cost=0.00..0.05 rows=5 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 2 |    |   
  3 |    |   
  4 |    |   
+ 2 |    |   
  1 |    |   
  5 |    |   
 (5 rows)
@@ -1026,30 +1030,30 @@ explain select * from trep_join_gp left join thash_join_gp using (c1);
                ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
          ->  Hash  (cost=1.01..1.01 rows=1 width=8)
                ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select * from trep_join_gp left join thash_join_gp using (c1);
  c1 | c2 | c2 
 ----+----+----
-  1 |  1 |  1
   2 |  2 |  2
+  1 |  1 |  1
 (2 rows)
 
 explain select * from trep_join_gp left join trand_join_gp using (c1);
                                              QUERY PLAN                                             
 ----------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=1.03..2.20 rows=4 width=12)
-   ->  Hash Left Join  (cost=1.03..2.13 rows=2 width=12)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=1.04..2.15 rows=3 width=12)
+   ->  Hash Left Join  (cost=1.04..2.11 rows=1 width=12)
          Hash Cond: (trep_join_gp.c1 = trand_join_gp.c1)
-         ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.06 rows=2 width=8)
+         ->  Redistribute Motion 1:3  (slice2; segments: 1)  (cost=0.00..1.05 rows=1 width=8)
                Hash Key: trep_join_gp.c1
                ->  Seq Scan on trep_join_gp  (cost=0.00..1.02 rows=2 width=8)
-         ->  Hash  (cost=1.02..1.02 rows=1 width=8)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.02 rows=1 width=8)
+         ->  Hash  (cost=1.03..1.03 rows=1 width=8)
+               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
                      Hash Key: trand_join_gp.c1
-                     ->  Seq Scan on trand_join_gp  (cost=0.00..1.00 rows=1 width=8)
- Optimizer: Postgres query optimizer
+                     ->  Seq Scan on trand_join_gp  (cost=0.00..1.01 rows=1 width=8)
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from trep_join_gp left join trand_join_gp using (c1);
@@ -1070,7 +1074,7 @@ explain select * from trep1_join_gp join thash_join_gp using (c1);
                ->  Seq Scan on trep1_join_gp  (cost=0.00..1.02 rows=2 width=8)
          ->  Hash  (cost=1.01..1.01 rows=1 width=8)
                ->  Seq Scan on thash_join_gp  (cost=0.00..1.01 rows=1 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select * from trep1_join_gp join thash_join_gp using (c1);
@@ -1140,7 +1144,7 @@ explain select * from (t_joinsize_1 join t_joinsize_2 on t_joinsize_1.c2 = t_joi
                                  ->  Redistribute Motion 3:3  (slice4; segments: 3)  (cost=0.00..2.00 rows=33 width=4)
                                        Hash Key: t_joinsize_3.c
                                        ->  Seq Scan on t_joinsize_3  (cost=0.00..1.33 rows=33 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (23 rows)
 
 drop table t_joinsize_1;
@@ -1158,18 +1162,19 @@ select * from (
   select a from generate_series(1, 10)a
 ) t_subquery_general
 join t_randomly_dist_table on t_subquery_general.a = t_randomly_dist_table.c;
-                                           QUERY PLAN                                            
--------------------------------------------------------------------------------------------------
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.56..468.71 rows=1926 width=8)
-   ->  Hash Join  (cost=0.56..443.03 rows=642 width=8)
-         Hash Cond: (t_randomly_dist_table.c = a.a)
-         ->  Seq Scan on t_randomly_dist_table  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Hash  (cost=0.31..0.31 rows=20 width=4)
-               ->  Append  (cost=0.00..0.31 rows=20 width=4)
-                     ->  Function Scan on generate_series a  (cost=0.00..0.10 rows=10 width=4)
-                     ->  Function Scan on generate_series a_1  (cost=0.00..0.10 rows=10 width=4)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.56..443.03 rows=642 width=8)
+         ->  Hash Join  (cost=0.56..443.03 rows=642 width=8)
+               Hash Cond: (t_randomly_dist_table.c = a.a)
+               ->  Seq Scan on t_randomly_dist_table  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Hash  (cost=0.31..0.31 rows=20 width=4)
+                     ->  Append  (cost=0.00..0.31 rows=20 width=4)
+                           ->  Function Scan on generate_series a  (cost=0.00..0.10 rows=10 width=4)
+                           ->  Function Scan on generate_series a_1  (cost=0.00..0.10 rows=10 width=4)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 drop table t_randomly_dist_table;
 -- test lateral join inner plan contains limit
@@ -1191,21 +1196,23 @@ insert into t2_lateral_limit values (2, 2);
 insert into t2_lateral_limit values (3, 3);
 explain select * from t1_lateral_limit as t1 cross join lateral
 (select ((c).x+t2.b) as n  from t2_lateral_limit as t2 order by n limit 1)s;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Nested Loop  (cost=10000000001.06..10000000002.12 rows=4 width=41)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=37)
-         ->  Seq Scan on t1_lateral_limit t1  (cost=0.00..1.01 rows=1 width=37)
-   ->  Materialize  (cost=1.06..1.08 rows=1 width=4)
-         ->  Limit  (cost=1.06..1.06 rows=1 width=4)
-               ->  Sort  (cost=1.06..1.06 rows=1 width=4)
-                     Sort Key: (((t1.c).x + t2.b))
-                     ->  Result  (cost=0.00..1.05 rows=1 width=4)
-                           ->  Materialize  (cost=0.00..1.03 rows=1 width=4)
-                                 ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
-                                       ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
-(12 rows)
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=10000003406.25..10159073738.08 rows=46700 width=44)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..812.33 rows=46700 width=40)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..189.67 rows=15567 width=40)
+               ->  Seq Scan on t1_lateral_limit t1  (cost=0.00..189.67 rows=15567 width=40)
+   ->  Materialize  (cost=3406.25..3406.27 rows=1 width=4)
+         ->  Limit  (cost=3406.25..3406.25 rows=1 width=4)
+               ->  Sort  (cost=3406.25..3621.50 rows=86100 width=4)
+                     Sort Key: (((vector_region.c3).x + vector_region_1.c1))
+                     ->  Result  (cost=0.00..2975.75 rows=86100 width=4)
+                           ->  Materialize  (cost=0.00..1899.50 rows=86100 width=4)
+                                 ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
+                                             ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..321.00 rows=28700 width=4)
+ Optimizer: Postgres-based planner
+(14 rows)
 
 select * from t1_lateral_limit as t1 cross join lateral
 (select ((c).x+t2.b) as n  from t2_lateral_limit as t2 order by n limit 1)s;
@@ -1224,23 +1231,25 @@ select * from t1_lateral_limit as t1 cross join lateral
 -- we will not panic.
 explain (costs off) select * from t1_lateral_limit as t1 cross join lateral
 ((select ((c).x+t2.b) as n  from t2_lateral_limit as t2 order by n limit 1) union all select 1)s;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                      QUERY PLAN                                       
+---------------------------------------------------------------------------------------
  Nested Loop
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on t1_lateral_limit t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on t1_lateral_limit t1
    ->  Materialize
          ->  Append
                ->  Limit
                      ->  Sort
-                           Sort Key: (((t1.c).x + t2.b))
+                           Sort Key: (((vector_region.c3).x + vector_region_1.c1))
                            ->  Result
                                  ->  Materialize
                                        ->  Gather Motion 3:1  (slice2; segments: 3)
-                                             ->  Seq Scan on t2_lateral_limit t2
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on t2_lateral_limit t2
                ->  Result
- Optimizer: Postgres query optimizer
-(14 rows)
+ Optimizer: Postgres-based planner
+(16 rows)
 
 select * from t1_lateral_limit as t1 cross join lateral
 ((select ((c).x+t2.b) as n  from t2_lateral_limit as t2 order by n limit 1) union all select 1)s;
@@ -1256,27 +1265,29 @@ select * from t1_lateral_limit as t1 cross join lateral
 -- may add motions in the subquery's plan).
 explain select * from t1_lateral_limit t1 cross join lateral
 (select (c).x+t2.a, sum(t2.a+t2.b) from t2_lateral_limit t2 group by (c).x+t2.a)x;
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
- Nested Loop  (cost=10000000001.06..10000000002.12 rows=4 width=49)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.03 rows=1 width=37)
-         ->  Seq Scan on t1_lateral_limit t1  (cost=0.00..1.01 rows=1 width=37)
-   ->  Materialize  (cost=1.05..1.08 rows=1 width=12)
-         ->  HashAggregate  (cost=1.05..1.07 rows=1 width=12)
-               Group Key: ((t1.c).x + t2.a)
-               ->  Result  (cost=0.00..1.05 rows=1 width=12)
-                     ->  Materialize  (cost=0.00..1.03 rows=1 width=8)
-                           ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=8)
-                                 ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..1.01 rows=1 width=8)
- Optimizer: Postgres query optimizer
-(11 rows)
+                                                    QUERY PLAN                                                     
+-------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=10000003621.50..10170642612.33 rows=46700000 width=52)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..812.33 rows=46700 width=40)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..189.67 rows=15567 width=40)
+               ->  Seq Scan on t1_lateral_limit t1  (cost=0.00..189.67 rows=15567 width=40)
+   ->  Materialize  (cost=3621.50..3649.00 rows=1000 width=12)
+         ->  HashAggregate  (cost=3621.50..3634.00 rows=1000 width=12)
+               Group Key: ((vector_region.c3).x + vector_region_1.c1)
+               ->  Result  (cost=0.00..2975.75 rows=86100 width=12)
+                     ->  Materialize  (cost=0.00..1899.50 rows=86100 width=8)
+                           ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=8)
+                                 ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+                                       ->  Seq Scan on t2_lateral_limit t2  (cost=0.00..321.00 rows=28700 width=8)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 select * from t1_lateral_limit t1 cross join lateral
 (select (c).x+t2.a, sum(t2.a+t2.b) from t2_lateral_limit t2 group by (c).x+t2.a)x;
  a | b |   c   | ?column? | sum 
 ---+---+-------+----------+-----
- 1 | 1 | (1,1) |        4 |   6
  1 | 1 | (1,1) |        3 |   4
+ 1 | 1 | (1,1) |        4 |   6
  1 | 2 | (2,2) |        5 |   6
  1 | 2 | (2,2) |        4 |   4
 (4 rows)
@@ -1292,22 +1303,24 @@ inner join lateral
 (select myid, log_date as next_date
  from t_mylog_issue_8860 where myid = ml1.myid and log_date > ml1.log_date order by log_date asc limit 1) ml2
 on true;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Nested Loop  (cost=10000000001.08..10000000003.25 rows=3 width=20)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1.04 rows=2 width=12)
-         ->  Seq Scan on t_mylog_issue_8860 ml1  (cost=0.00..1.01 rows=1 width=12)
-   ->  Materialize  (cost=1.08..1.10 rows=1 width=8)
-         ->  Limit  (cost=1.08..1.08 rows=1 width=12)
-               ->  Sort  (cost=1.08..1.08 rows=2 width=12)
-                     Sort Key: t_mylog_issue_8860.log_date
-                     ->  Result  (cost=0.00..1.07 rows=2 width=12)
-                           Filter: ((t_mylog_issue_8860.log_date > ml1.log_date) AND (t_mylog_issue_8860.myid = ml1.myid))
-                           ->  Materialize  (cost=0.00..1.05 rows=2 width=12)
-                                 ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.04 rows=2 width=12)
-                                       ->  Seq Scan on t_mylog_issue_8860  (cost=0.00..1.01 rows=1 width=12)
- Optimizer: Postgres query optimizer
-(13 rows)
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Nested Loop  (cost=10000002890.33..10225160051.75 rows=77900 width=20)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Seq Scan on t_mylog_issue_8860 ml1  (cost=0.00..293.67 rows=25967 width=12)
+   ->  Materialize  (cost=2890.33..2890.35 rows=1 width=8)
+         ->  Limit  (cost=2890.33..2890.34 rows=1 width=12)
+               ->  Sort  (cost=2890.33..3085.08 rows=77900 width=12)
+                     Sort Key: vector_region_1.c1
+                     ->  Result  (cost=0.00..2500.83 rows=77900 width=12)
+                           Filter: ((vector_region_1.c1 > vector_region.c2) AND (vector_region_1.c2 = vector_region.c1))
+                           ->  Materialize  (cost=0.00..1721.83 rows=77900 width=12)
+                                 ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1332.33 rows=77900 width=12)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=12)
+                                             ->  Seq Scan on t_mylog_issue_8860  (cost=0.00..293.67 rows=25967 width=12)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 select ml1.myid, log_date as first_date, ml2.next_date from t_mylog_issue_8860 ml1
 inner join lateral
@@ -1316,8 +1329,8 @@ inner join lateral
 on true;
  myid |          first_date          |          next_date           
 ------+------------------------------+------------------------------
-    2 | Sun Jan 02 01:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
     1 | Sun Jan 02 02:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
+    2 | Sun Jan 02 01:04:00 2000 PST | Sun Jan 02 03:04:00 2000 PST
 (2 rows)
 
 -- Github Issue: https://github.com/GreengageDB/greengage/issues/9733
@@ -1327,7 +1340,6 @@ on true;
 -- enought. The following case would SegFault before because
 -- the indexpath's orderby clause contains outerParams.
 create table gist_tbl_github9733 (b box, p point, c circle);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 insert into gist_tbl_github9733
 select box(point(0.05*i, 0.05*i), point(0.05*i, 0.05*i)),
        point(0.05*i, 0.05*i),
@@ -1344,7 +1356,7 @@ select p from
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl_github9733 where p <@ bb order by p <-> bb[0] limit 2) ss;
-ERROR:  could not devise a query plan for the given query (pathnode.c:265)
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 reset enable_seqscan;
 explain (costs off)
 select p from
@@ -1353,21 +1365,22 @@ select p from
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl_github9733 where p <@ bb order by p <-> bb[0] limit 2) ss;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Nested Loop
    ->  Values Scan on "*VALUES*"
    ->  Materialize
          ->  Limit
                ->  Sort
-                     Sort Key: ((gist_tbl_github9733.p <-> ("*VALUES*".column1)[0]))
+                     Sort Key: ((vector_region.c1 <-> ("*VALUES*".column1)[0]))
                      ->  Result
-                           Filter: (gist_tbl_github9733.p <@ "*VALUES*".column1)
+                           Filter: (vector_region.c1 <@ "*VALUES*".column1)
                            ->  Materialize
                                  ->  Gather Motion 3:1  (slice1; segments: 3)
-                                       ->  Seq Scan on gist_tbl_github9733
- Optimizer: Postgres query optimizer
-(12 rows)
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on gist_tbl_github9733
+ Optimizer: Postgres-based planner
+(13 rows)
 
 select p from
   (values (box(point(0,0), point(0.5,0.5))),
@@ -1412,22 +1425,22 @@ select * from foo where exists (select 1 from bar where foo.a = bar.b);
                      ->  Seq Scan on bar
                      ->  Hash
                            ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
- 10
   9
   3
-  7
+  2
   4
   5
-  8
+  7
   1
-  2
+ 10
   6
+  8
 (10 rows)
 
 set enable_hashagg to off;
@@ -1448,22 +1461,22 @@ select * from foo where exists (select 1 from bar where foo.a = bar.b);
                                  ->  Seq Scan on bar
                                  ->  Hash
                                        ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
-  1
   2
   3
   4
-  5
-  6
-  7
-  8
   9
+  8
+  6
  10
+  7
+  1
+  5
 (10 rows)
 
 reset enable_hashagg;
@@ -1471,12 +1484,8 @@ drop table foo;
 drop table bar;
 -- Fix github issue 10012
 create table fix_param_a (i int, j int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table fix_param_b (i int UNIQUE, j int);
 create table fix_param_c (i int, j int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into fix_param_a select i, i from generate_series(1,20)i;
 insert into fix_param_b select i, i from generate_series(1,2000)i;
 insert into fix_param_c select i, i from generate_series(1,2000)i;
@@ -1503,7 +1512,7 @@ select * from fix_param_a left join fix_param_b on
                            ->  Seq Scan on fix_param_c
                ->  Hash
                      ->  Seq Scan on fix_param_a
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 select * from fix_param_a left join fix_param_b on
@@ -1544,8 +1553,6 @@ select * from fix_param_a left join fix_param_b on
 -- correct.
 -- See github issue: https://github.com/GreengageDB/greengage/issues/10315
 create table t_issue_10315 ( id1 int, id2 int );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t_issue_10315 select i,i from generate_series(1, 2)i;
 insert into t_issue_10315 select i,null from generate_series(1, 2)i;
 insert into t_issue_10315 select null,i from generate_series(1, 2)i;
@@ -1558,6 +1565,10 @@ full join ( select r.id1, r.id2 from t_issue_10315 r group by r.id1, r.id2 ) tq_
 on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
  id1 | id2 | id1 | id2 | id1 | id2 
 -----+-----+-----+-----+-----+-----
+   1 |   1 |   1 |   1 |   1 |   1
+   1 |     |     |     |     |    
+     |     |     |     |   1 |    
+     |     |   1 |     |     |    
    2 |   2 |   2 |   2 |   2 |   2
    2 |     |     |     |     |    
      |   1 |     |     |     |    
@@ -1565,13 +1576,9 @@ on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
      |     |     |   2 |     |    
      |     |     |   1 |     |    
      |     |   2 |     |     |    
-     |     |   1 |     |     |    
      |     |     |     |     |   2
      |     |     |     |     |   1
      |     |     |     |   2 |    
-   1 |   1 |   1 |   1 |   1 |   1
-   1 |     |     |     |     |    
-     |     |     |     |   1 |    
 (14 rows)
 
 drop table t_issue_10315;
@@ -1588,7 +1595,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..704.81 rows=25967 width=12)
    ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
          Filter: (b > 300)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b>300;
@@ -1597,27 +1604,30 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..704.81 rows=25967 width=12)
    ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
          Filter: (b > 300)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains subquery--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b>300 and fooJoinPruning.c in (select barJoinPruning.q from barJoinPruning );
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=958.75..1562.82 rows=12983 width=12)
-   ->  Hash Join  (cost=958.75..1389.71 rows=4328 width=12)
-         Hash Cond: (foojoinpruning.c = barjoinpruning.q)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
-               Filter: (b > 300)
-         ->  Hash  (cost=921.25..921.25 rows=3000 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=877.92..921.25 rows=3000 width=4)
-                     ->  HashAggregate  (cost=877.92..881.25 rows=1000 width=4)
-                           Group Key: barjoinpruning.q
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..813.00 rows=25967 width=4)
-                                 Hash Key: barjoinpruning.q
-                                 ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
- Optimizer: Postgres query optimizer
-(13 rows)
+   ->  Custom Scan (VectorRegion)  (cost=958.75..1389.71 rows=4328 width=12)
+         ->  Hash Join  (cost=958.75..1389.71 rows=4328 width=12)
+               Hash Cond: (foojoinpruning.c = vector_region_1.c1)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
+                     Filter: (b > 300)
+               ->  Hash  (cost=921.25..921.25 rows=3000 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=877.92..921.25 rows=3000 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=877.92..881.25 rows=1000 width=4)
+                                 ->  HashAggregate  (cost=877.92..881.25 rows=1000 width=4)
+                                       Group Key: vector_region.c1
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..813.00 rows=25967 width=4)
+                                             Hash Key: vector_region.c1
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=4)
+                                                   ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
+ Optimizer: Postgres-based planner
+(16 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p where fooJoinPruning.b>300 and fooJoinPruning.c > ANY (select barJoinPruning.q from barJoinPruning );
                                                       QUERY PLAN                                                      
@@ -1628,14 +1638,15 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10010115137.76 rows=2885 width=12)
                Hash Key: (RowIdExpr)
                ->  Nested Loop  (cost=10000000000.00..10010115080.06 rows=2885 width=12)
-                     Join Filter: (foojoinpruning.c > barjoinpruning.q)
+                     Join Filter: (foojoinpruning.c > vector_region.c1)
                      ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..704.81 rows=25967 width=12)
                            ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
                                  Filter: (b > 300)
-                     ->  Materialize  (cost=0.00..423.50 rows=25967 width=4)
-                           ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
- Optimizer: Postgres query optimizer
-(13 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..423.50 rows=25967 width=4)
+                           ->  Materialize  (cost=0.00..423.50 rows=25967 width=4)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
+ Optimizer: Postgres-based planner
+(14 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing outer relation column--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select fooJoinPruning.a from barJoinPruning);
@@ -1648,7 +1659,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Materialize  (cost=0.00..1721.83 rows=77900 width=0)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1332.33 rows=77900 width=0)
                      ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 drop table fooJoinPruning;
@@ -1665,7 +1676,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..566.54 rows=18791 width=28)
    ->  Seq Scan on foojoinpruning  (cost=0.00..316.00 rows=6264 width=28)
          Filter: ((e > 300) AND (f <> 10))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.e >300 and fooJoinPruning.f<>10;
@@ -1674,7 +1685,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..566.54 rows=18791 width=28)
    ->  Seq Scan on foojoinpruning  (cost=0.00..316.00 rows=6264 width=28)
          Filter: ((e > 300) AND (f <> 10))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and barJoinPruning.q=100 where fooJoinPruning.e >300 and fooJoinPruning.f<>10;
@@ -1683,7 +1694,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..566.54 rows=18791 width=28)
    ->  Seq Scan on foojoinpruning  (cost=0.00..316.00 rows=6264 width=28)
          Filter: ((e > 300) AND (f <> 10))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Unique key set of inner relation ie 'p,r,s' is present in the join condition and is equal to a column from outer relation or is a constant --
@@ -1691,10 +1702,11 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1020.25 rows=56344 width=28)
-   ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=18781 width=28)
-         Filter: (f <> 10)
- Optimizer: Postgres query optimizer
-(4 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..269.00 rows=18781 width=28)
+         ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=18781 width=28)
+               Filter: (f <> 10)
+ Optimizer: Postgres-based planner
+(5 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.b=barJoinPruning.r and fooJoinPruning.c=barJoinPruning.s and barJoinPruning.s=barJoinPruning.t where fooJoinPruning.b>300;
                                     QUERY PLAN                                     
@@ -1702,26 +1714,29 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..519.67 rows=18800 width=28)
    ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
          Filter: (b > 300)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains subquery --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.c in (select barJoinPruning.t from barJoinPruning );
-                                                      QUERY PLAN                                                      
-----------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=725.83..1527.96 rows=28200 width=28)
-   ->  Hash Join  (cost=725.83..1151.96 rows=9400 width=28)
-         Hash Cond: (foojoinpruning.c = barjoinpruning.t)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
-         ->  Hash  (cost=688.33..688.33 rows=3000 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=645.00..688.33 rows=3000 width=4)
-                     ->  HashAggregate  (cost=645.00..648.33 rows=1000 width=4)
-                           Group Key: barjoinpruning.t
-                           ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..598.00 rows=18800 width=4)
-                                 Hash Key: barjoinpruning.t
-                                 ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=4)
- Optimizer: Postgres query optimizer
-(12 rows)
+   ->  Custom Scan (VectorRegion)  (cost=725.83..1151.96 rows=9400 width=28)
+         ->  Hash Join  (cost=725.83..1151.96 rows=9400 width=28)
+               Hash Cond: (foojoinpruning.c = vector_region_1.c1)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
+               ->  Hash  (cost=688.33..688.33 rows=3000 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=645.00..688.33 rows=3000 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=645.00..648.33 rows=1000 width=4)
+                                 ->  HashAggregate  (cost=645.00..648.33 rows=1000 width=4)
+                                       Group Key: vector_region.c1
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..598.00 rows=18800 width=4)
+                                             Hash Key: vector_region.c1
+                                             ->  Custom Scan (VectorRegion)  (cost=0.00..222.00 rows=18800 width=4)
+                                                   ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=4)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.c > ANY (select barJoinPruning.t from barJoinPruning );
                                                       QUERY PLAN                                                      
@@ -1732,13 +1747,14 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=10000000000.00..10015906168.33 rows=6267 width=28)
                Hash Key: (RowIdExpr)
                ->  Nested Loop  (cost=10000000000.00..10015906043.00 rows=6267 width=28)
-                     Join Filter: (foojoinpruning.c > barjoinpruning.t)
+                     Join Filter: (foojoinpruning.c > vector_region.c1)
                      ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..974.00 rows=56400 width=28)
                            ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
-                     ->  Materialize  (cost=0.00..316.00 rows=18800 width=4)
-                           ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=4)
- Optimizer: Postgres query optimizer
-(12 rows)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..316.00 rows=18800 width=4)
+                           ->  Materialize  (cost=0.00..316.00 rows=18800 width=4)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=4)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing outer relation column --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.g=barJoinPruning.p and fooJoinPruning.a=barJoinPruning.q where fooJoinPruning.e in (select fooJoinPruning.f from barJoinPruning);
@@ -1751,58 +1767,61 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Materialize  (cost=0.00..1256.00 rows=56400 width=0)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..974.00 rows=56400 width=0)
                      ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- Prunable Left join present in subquery --
 explain select t1JoinPruning.n from t1JoinPruning where t1JoinPruning.m in (select fooJoinPruning.a from fooJoinPruning left join barJoinPruning on barJoinPruning.p=100 and barJoinPruning.q=200);
-                                         QUERY PLAN                                         
---------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                               
+--------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=284.83..1414.81 rows=43050 width=4)
-   ->  Hash Join  (cost=284.83..840.81 rows=14350 width=4)
-         Hash Cond: (t1joinpruning.m = foojoinpruning.a)
-         ->  Seq Scan on t1joinpruning  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=272.33..272.33 rows=1000 width=4)
-               ->  HashAggregate  (cost=269.00..272.33 rows=1000 width=4)
-                     Group Key: foojoinpruning.a
-                     ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=4)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=284.83..840.81 rows=14350 width=4)
+         ->  Hash Join  (cost=284.83..840.81 rows=14350 width=4)
+               Hash Cond: (t1joinpruning.m = vector_region.c1)
+               ->  Seq Scan on t1joinpruning  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=272.33..272.33 rows=1000 width=4)
+                     ->  Custom Scan (VectorRegion)  (cost=269.00..272.33 rows=1000 width=4)
+                           ->  HashAggregate  (cost=269.00..272.33 rows=1000 width=4)
+                                 Group Key: foojoinpruning.a
+                                 ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=4)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 drop table fooJoinPruning;
 drop table barJoinPruning;
 drop table t1JoinPruning;
 drop table t2JoinPruning;
 create table t1 (a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2 (a int primary key, b int);
 create table t3 (a int primary key, b int);
 -- inner table is join
 EXPLAIN select t1.a from t1 left join (t2 join t3 on true) on t2.a=t1.a and t3.a=t1.a;
-                                                     QUERY PLAN                                                     
---------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10106351458.67..10111069973.17 rows=96300 width=4)
-   ->  Hash Left Join  (cost=10106351458.67..10111068689.17 rows=32100 width=4)
-         Hash Cond: ((t1.a = t2.a) AND (t1.a = t3.a))
-         ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
-         ->  Hash  (cost=10066872253.67..10066872253.67 rows=2471070000 width=8)
-               ->  Nested Loop  (cost=10000000000.17..10066872253.67 rows=2471070000 width=8)
-                     ->  Index Only Scan using t2_pkey on t2  (cost=0.17..1253.67 rows=28700 width=4)
-                     ->  Materialize  (cost=0.00..1899.50 rows=86100 width=4)
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
-                                 ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=4)
- Optimizer: Postgres query optimizer
-(11 rows)
+                                                        QUERY PLAN                                                        
+--------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10106350903.66..10111069418.16 rows=96300 width=4)
+   ->  Custom Scan (VectorRegion)  (cost=10106350903.66..10111068134.16 rows=32100 width=4)
+         ->  Hash Left Join  (cost=10106350903.66..10111068134.16 rows=32100 width=4)
+               Hash Cond: ((t1.a = t2.a) AND (t1.a = vector_region.c1))
+               ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
+               ->  Hash  (cost=10066871698.66..10066871698.66 rows=2471070000 width=8)
+                     ->  Nested Loop  (cost=10000000000.16..10066871698.66 rows=2471070000 width=8)
+                           ->  Index Only Scan using t2_pkey on t2  (cost=0.16..698.66 rows=28700 width=4)
+                           ->  Materialize  (cost=0.00..1899.50 rows=86100 width=4)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
+                                             ->  Seq Scan on t3  (cost=0.00..321.00 rows=28700 width=4)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 -- inner table has new left join
 EXPLAIN select t1.* from t1 left join (t2 left join t3 on t3.a=t2.b) on t2.a=t1.a;
                                     QUERY PLAN                                     
 -----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-   ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+         ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
+ Optimizer: Postgres-based planner
+(4 rows)
 
 -- inner table is a derived table
 EXPLAIN
@@ -1816,9 +1835,10 @@ select t1.* from t1 left join
                                     QUERY PLAN                                     
 -----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1639.00 rows=96300 width=4)
-   ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..355.00 rows=32100 width=4)
+         ->  Seq Scan on t1  (cost=0.00..355.00 rows=32100 width=4)
+ Optimizer: Postgres-based planner
+(4 rows)
 
 drop table t1;
 drop table t2;
@@ -1831,56 +1851,63 @@ create table fooJoinPruning (a int,b int,c int,constraint idx1 unique(a));
 create table barJoinPruning (p int,q int,r int,constraint idx2 unique(p));
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation but filter is on a inner relation --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p=fooJoinPruning.b  where barJoinPruning.q<>10;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=2368.99..4027.85 rows=77822 width=12)
-   ->  Hash Join  (cost=2368.99..2990.22 rows=25941 width=12)
-         Hash Cond: (foojoinpruning.b = barjoinpruning.p)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..293.67 rows=25967 width=12)
-         ->  Hash  (cost=1396.21..1396.21 rows=77822 width=4)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1396.21 rows=77822 width=4)
-                     ->  Seq Scan on barjoinpruning  (cost=0.00..358.58 rows=25941 width=4)
-                           Filter: (q <> 10)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=2368.99..2990.22 rows=25941 width=12)
+         ->  Hash Join  (cost=2368.99..2990.22 rows=25941 width=12)
+               Hash Cond: (foojoinpruning.b = vector_region.c1)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Hash  (cost=1396.21..1396.21 rows=77822 width=4)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1396.21 rows=77822 width=4)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..358.58 rows=25941 width=4)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..358.58 rows=25941 width=4)
+                                       Filter: (q <> 10)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation but output columns are from inner relation --
 explain select barJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p=fooJoinPruning.b  where fooJoinPruning.b>1000;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=639.89..1587.04 rows=25967 width=12)
-   ->  Hash Right Join  (cost=639.89..1240.81 rows=8656 width=12)
-         Hash Cond: (barjoinpruning.p = foojoinpruning.b)
-         ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=12)
-         ->  Hash  (cost=531.69..531.69 rows=8656 width=4)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..531.69 rows=8656 width=4)
-                     Hash Key: foojoinpruning.b
-                     ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=4)
-                           Filter: (b > 1000)
- Optimizer: Postgres query optimizer
-(10 rows)
+   ->  Custom Scan (VectorRegion)  (cost=639.89..1240.81 rows=8656 width=12)
+         ->  Hash Right Join  (cost=639.89..1240.81 rows=8656 width=12)
+               Hash Cond: (barjoinpruning.p = foojoinpruning.b)
+               ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=12)
+               ->  Hash  (cost=531.69..531.69 rows=8656 width=4)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..531.69 rows=8656 width=4)
+                           Hash Key: foojoinpruning.b
+                           ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=4)
+                                 Filter: (b > 1000)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 -- Subquery present in join condition
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p in (select fooJoinPruning.b from fooJoinPruning  ) where fooJoinPruning.c>100;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
+                                                                         QUERY PLAN                                                                          
+-------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000893.75..10033470108.37 rows=1011401667 width=12)
-   ->  Nested Loop Left Join  (cost=10000000893.75..10019984752.81 rows=337133889 width=12)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
-               Filter: (c > 100)
-         ->  Materialize  (cost=893.75..2114.10 rows=38950 width=0)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=893.75..1919.35 rows=38950 width=0)
-                     ->  Hash Join  (cost=893.75..1400.02 rows=12983 width=0)
-                           Hash Cond: (barjoinpruning.p = foojoinpruning_1.b)
-                           ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
-                           ->  Hash  (cost=881.25..881.25 rows=1000 width=4)
-                                 ->  HashAggregate  (cost=877.92..881.25 rows=1000 width=4)
-                                       Group Key: foojoinpruning_1.b
-                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..813.00 rows=25967 width=4)
-                                             Hash Key: foojoinpruning_1.b
-                                             ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..293.67 rows=25967 width=4)
- Optimizer: Postgres query optimizer
-(16 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000893.75..10019984752.81 rows=337133889 width=12)
+         ->  Nested Loop Left Join  (cost=10000000893.75..10019984752.81 rows=337133889 width=12)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..358.58 rows=8656 width=12)
+                     Filter: (c > 100)
+               ->  Materialize  (cost=893.75..2114.10 rows=38950 width=0)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=893.75..1919.35 rows=38950 width=0)
+                           ->  Custom Scan (VectorRegion)  (cost=893.75..1400.02 rows=12983 width=0)
+                                 ->  Hash Join  (cost=893.75..1400.02 rows=12983 width=0)
+                                       Hash Cond: (barjoinpruning.p = vector_region_1.c1)
+                                       ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=4)
+                                       ->  Hash  (cost=881.25..881.25 rows=1000 width=4)
+                                             ->  Custom Scan (VectorRegion)  (cost=877.92..881.25 rows=1000 width=4)
+                                                   ->  HashAggregate  (cost=877.92..881.25 rows=1000 width=4)
+                                                         Group Key: vector_region.c1
+                                                         ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..813.00 rows=25967 width=4)
+                                                               Hash Key: vector_region.c1
+                                                               ->  Custom Scan (VectorRegion)  (cost=0.00..293.67 rows=25967 width=4)
+                                                                     ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..293.67 rows=25967 width=4)
+ Optimizer: Postgres-based planner
+(20 rows)
 
 -- Unique key of inner relation ie 'p' is present in the join condition and is equal to a column from outer relation and filter contains corelated subquery referencing inner relation column--
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select barJoinPruning.q from fooJoinPruning);
@@ -1898,7 +1925,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
          ->  Materialize  (cost=0.00..1721.83 rows=77900 width=0)
                ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..1332.33 rows=77900 width=0)
                      ->  Seq Scan on foojoinpruning foojoinpruning_1  (cost=0.00..293.67 rows=25967 width=0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.c=barJoinPruning.p  where fooJoinPruning.b in (select barJoinPruning.q from fooJoinPruning where fooJoinPruning.a=barJoinPruning.r);
@@ -1918,7 +1945,7 @@ explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on 
                                  ->  Seq Scan on foojoinpruning  (cost=0.00..293.67 rows=25967 width=12)
                            ->  Hash  (cost=293.67..293.67 rows=25967 width=12)
                                  ->  Seq Scan on barjoinpruning  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 drop table fooJoinPruning;
@@ -1928,74 +1955,81 @@ create table fooJoinPruning (a int, b int, c int,d int,e int,f int,g int,constra
 create table barJoinPruning (p int, q int, r int,s int,t int,u int,v int,constraint idx3 unique(p,q),constraint idx4 unique(p,r,s));
 -- No equality operator present in join condition --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on barJoinPruning.p>100 and barJoinPruning.q>200  where fooJoinPruning.b>300;
-                                               QUERY PLAN                                                
----------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10006288441.12 rows=204058679 width=28)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10003567658.73 rows=68019560 width=28)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
-               Filter: (b > 300)
-         ->  Materialize  (cost=0.00..514.99 rows=10854 width=0)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..460.72 rows=10854 width=0)
-                     ->  Seq Scan on barjoinpruning  (cost=0.00..316.00 rows=3618 width=0)
-                           Filter: ((p > 100) AND (q > 200))
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10003567658.73 rows=68019560 width=28)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10003567658.73 rows=68019560 width=28)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
+                     Filter: (b > 300)
+               ->  Materialize  (cost=0.00..514.99 rows=10854 width=0)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..460.72 rows=10854 width=0)
+                           ->  Seq Scan on barjoinpruning  (cost=0.00..316.00 rows=3618 width=0)
+                                 Filter: ((p > 100) AND (q > 200))
+ Optimizer: Postgres-based planner
+(10 rows)
 
 -- OR operator is present in join condition --
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.c=barJoinPruning.r or fooJoinPruning.d=barJoinPruning.s;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                       QUERY PLAN                                                                        
+---------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10036909477.17 rows=3184138 width=28)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10036867022.00 rows=1061379 width=28)
-         Join Filter: (((foojoinpruning.a = barjoinpruning.p) AND (foojoinpruning.c = barjoinpruning.r)) OR (foojoinpruning.d = barjoinpruning.s))
-         ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
-         ->  Materialize  (cost=0.00..1256.00 rows=56400 width=12)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..974.00 rows=56400 width=12)
-                     ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=12)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10036867022.00 rows=1061379 width=28)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10036867022.00 rows=1061379 width=28)
+               Join Filter: (((foojoinpruning.a = vector_region.c1) AND (foojoinpruning.c = vector_region.c2)) OR (foojoinpruning.d = vector_region.c3))
+               ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
+               ->  Materialize  (cost=0.00..1256.00 rows=56400 width=12)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..974.00 rows=56400 width=12)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..222.00 rows=18800 width=12)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=12)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p or fooJoinPruning.b=barJoinPruning.q  where fooJoinPruning.b>300;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                  
+-------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10011433863.40 rows=2119580 width=28)
-   ->  Nested Loop Left Join  (cost=10000000000.00..10011405602.33 rows=706527 width=28)
-         Join Filter: ((foojoinpruning.a = barjoinpruning.p) OR (foojoinpruning.b = barjoinpruning.q))
-         ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
-               Filter: (b > 300)
-         ->  Materialize  (cost=0.00..1256.00 rows=56400 width=8)
-               ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..974.00 rows=56400 width=8)
-                     ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=8)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=10000000000.00..10011405602.33 rows=706527 width=28)
+         ->  Nested Loop Left Join  (cost=10000000000.00..10011405602.33 rows=706527 width=28)
+               Join Filter: ((foojoinpruning.a = vector_region.c1) OR (foojoinpruning.b = vector_region.c2))
+               ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
+                     Filter: (b > 300)
+               ->  Materialize  (cost=0.00..1256.00 rows=56400 width=8)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..974.00 rows=56400 width=8)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..222.00 rows=18800 width=8)
+                                 ->  Seq Scan on barjoinpruning  (cost=0.00..222.00 rows=18800 width=8)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 -- Not all unique keys of inner relation are equal to a constant or column from outer relation
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and barJoinPruning.r=barJoinPruning.s;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=269.24..1478.28 rows=56400 width=28)
-   ->  Hash Left Join  (cost=269.24..726.28 rows=18800 width=28)
-         Hash Cond: (foojoinpruning.a = barjoinpruning.p)
-         ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
-         ->  Hash  (cost=269.00..269.00 rows=19 width=4)
-               ->  Seq Scan on barjoinpruning  (cost=0.00..269.00 rows=19 width=4)
-                     Filter: (r = s)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Custom Scan (VectorRegion)  (cost=269.24..726.28 rows=18800 width=28)
+         ->  Hash Left Join  (cost=269.24..726.28 rows=18800 width=28)
+               Hash Cond: (foojoinpruning.a = barjoinpruning.p)
+               ->  Seq Scan on foojoinpruning  (cost=0.00..222.00 rows=18800 width=28)
+               ->  Hash  (cost=269.00..269.00 rows=19 width=4)
+                     ->  Seq Scan on barjoinpruning  (cost=0.00..269.00 rows=19 width=4)
+                           Filter: (r = s)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 explain select fooJoinPruning.* from fooJoinPruning left join barJoinPruning on fooJoinPruning.a=barJoinPruning.p and fooJoinPruning.b=barJoinPruning.r and barJoinPruning.s=barJoinPruning.t where fooJoinPruning.b>300;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                 QUERY PLAN                                                 
+------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=269.28..882.98 rows=18800 width=28)
-   ->  Hash Left Join  (cost=269.28..632.31 rows=6267 width=28)
-         Hash Cond: ((foojoinpruning.a = barjoinpruning.p) AND (foojoinpruning.b = barjoinpruning.r))
-         ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
-               Filter: (b > 300)
-         ->  Hash  (cost=269.00..269.00 rows=19 width=8)
-               ->  Seq Scan on barjoinpruning  (cost=0.00..269.00 rows=19 width=8)
-                     Filter: (s = t)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=269.28..632.31 rows=6267 width=28)
+         ->  Hash Left Join  (cost=269.28..632.31 rows=6267 width=28)
+               Hash Cond: ((foojoinpruning.a = barjoinpruning.p) AND (foojoinpruning.b = barjoinpruning.r))
+               ->  Seq Scan on foojoinpruning  (cost=0.00..269.00 rows=6267 width=28)
+                     Filter: (b > 300)
+               ->  Hash  (cost=269.00..269.00 rows=19 width=8)
+                     ->  Seq Scan on barjoinpruning  (cost=0.00..269.00 rows=19 width=8)
+                           Filter: (s = t)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 drop table fooJoinPruning;
 drop table barJoinPruning;
@@ -2060,9 +2094,9 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
    |   
  2 | 30
    |  3
+ 1 | 10
  2 | 20
  3 |   
- 1 | 10
 (6 rows)
 
 --------------------------------------------------------------------------------
@@ -2085,11 +2119,6 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a union all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
- 2 | 30
-   |   
- 1 | 10
- 1 | 10
- 1 | 10
  1 | 10
  2 | 20
  2 | 30
@@ -2097,6 +2126,11 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  2 | 20
    |   
  3 |   
+ 2 | 30
+   |   
+ 1 | 10
+ 1 | 10
+ 1 | 10
 (12 rows)
 
 --------------------------------------------------------------------------------
@@ -2158,10 +2192,10 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a intersect all
 select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
-   |   
  1 | 10
  1 | 10
  2 | 20
+   |   
 (4 rows)
 
 --------------------------------------------------------------------------------
@@ -2260,15 +2294,15 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
- 2 | 10
    |   
  2 | 30
    |  3
  3 | 30
  1 | 10
- 1 | 30
  2 | 20
+ 1 | 30
    | 20
+ 2 | 10
 (9 rows)
 
 --------------------------------------------------------------------------------
@@ -2297,6 +2331,11 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a union all
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 2 | 30
+   |   
+ 1 | 30
+ 1 | 10
+ 1 | 10
  1 | 10
  2 | 20
  2 | 30
@@ -2304,11 +2343,6 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  2 | 10
    | 20
  3 | 30
- 2 | 30
-   |   
- 1 | 30
- 1 | 10
- 1 | 10
 (12 rows)
 
 --------------------------------------------------------------------------------
@@ -2416,10 +2450,10 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 2 | 20
    |  3
    |   
  2 | 30
- 2 | 20
 (4 rows)
 
 --------------------------------------------------------------------------------
@@ -2477,17 +2511,11 @@ drop table bar;
 -- will be shows in the plan.
 -- Eg: explain analyze select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a;
 drop table if exists foo;
-NOTICE:  table "foo" does not exist, skipping
 drop table if exists bar_PT1;
-NOTICE:  table "bar_pt1" does not exist, skipping
 drop table if exists bar_PT2;
-NOTICE:  table "bar_pt2" does not exist, skipping
 drop table if exists bar_PT3;
-NOTICE:  table "bar_pt3" does not exist, skipping
 drop table if exists bar_List_PT1;
-NOTICE:  table "bar_list_pt1" does not exist, skipping
 drop table if exists bar_List_PT2;
-NOTICE:  table "bar_list_pt2" does not exist, skipping
 -- Table creation : Normal table
 create table foo (a int , b int) distributed by (a);
 insert into foo select i,i from generate_series(1,5)i;
@@ -2537,16 +2565,16 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     1 |  1 | 1 | 1
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
+     1 |  1 | 1 | 1
      5 |  5 | 5 | 5
 (5 rows)
 
@@ -2568,17 +2596,17 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.b1 =foo.a;
                      ->  Seq Scan on bar_pt1_1_prt_6
          ->  Hash
                ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.b1 =foo.a;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     5 |  5 | 5 | 5
-     1 |  1 | 1 | 1
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
+     5 |  5 | 5 | 5
+     1 |  1 | 1 | 1
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - Yes
@@ -2602,17 +2630,17 @@ explain (costs off) select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =b
                            ->  Seq Scan on bar_pt3_1_prt_1
                            ->  Seq Scan on bar_pt3_1_prt_2
                            ->  Seq Scan on bar_pt3_1_prt_3
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (18 rows)
 
 select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =bar_PT3.a3_PC;
  a1_pc | b1 | a3_pc | b3 
 -------+----+-------+----
      5 |  5 |     5 |  5
+     1 |  1 |     1 |  1
      2 |  2 |     2 |  2
      3 |  3 |     3 |  3
      4 |  4 |     4 |  4
-     1 |  1 |     1 |  1
 (5 rows)
 
 -- Outer table: Not a Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
@@ -2631,7 +2659,7 @@ explain (costs off) select * from foo right join bar_PT1 on foo.a=bar_PT1.a1_PC;
                ->  Seq Scan on bar_pt1_1_prt_6
          ->  Hash
                ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 select * from foo right join bar_PT1 on foo.a=bar_PT1.a1_PC;
@@ -2670,15 +2698,15 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
                ->  Partition Selector (selector id: $0)
                      ->  Seq Scan on foo
                            Filter: (a > 2)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a where foo.a>2;
  a1_pc | b1 | a | b 
 -------+----+---+---
+     5 |  5 | 5 | 5
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     5 |  5 | 5 | 5
 (3 rows)
 
 --Conjunction in join condition, Result: DPE - Yes
@@ -2699,17 +2727,17 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and bar_PT1.b1 =foo.b;
  a1_pc | b1 | a | b 
 -------+----+---+---
      1 |  1 | 1 | 1
+     5 |  5 | 5 | 5
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     5 |  5 | 5 | 5
 (5 rows)
 
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
@@ -2730,17 +2758,17 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (16 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
  a1_pc | b1 | a | b 
 -------+----+---+---
-       |    | 1 | 1
      5 |  5 | 5 | 5
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
        |    | 2 | 2
+       |    | 1 | 1
 (5 rows)
 
 -- Multiple Right Joins, DPE- Yes
@@ -2773,23 +2801,23 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
                      ->  Hash
                            ->  Partition Selector (selector id: $0)
                                  ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (27 rows)
 
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a right join bar_PT2 on bar_PT1.a1_PC =bar_PT2.b2_PC;
  a1_pc | b1 | a | b | a2 | b2_pc 
 -------+----+---+---+----+-------
+     5 |  5 | 5 | 5 |  5 |     5
+       |    |   |   |  6 |     6
+       |    |   |   |  9 |     9
+       |    |   |   | 10 |    10
+       |    |   |   | 11 |    11
      2 |  2 | 2 | 2 |  2 |     2
      3 |  3 | 3 | 3 |  3 |     3
      4 |  4 | 4 | 4 |  4 |     4
        |    |   |   |  7 |     7
        |    |   |   |  8 |     8
      1 |  1 | 1 | 1 |  1 |     1
-     5 |  5 | 5 | 5 |  5 |     5
-       |    |   |   |  6 |     6
-       |    |   |   |  9 |     9
-       |    |   |   | 10 |    10
-       |    |   |   | 11 |    11
 (11 rows)
 
 -- FOR LIST PARTITIONED TABLE
@@ -2818,17 +2846,17 @@ explain (costs off) select * from bar_List_PT1 right join foo on bar_List_PT1.a1
          ->  Hash
                ->  Partition Selector (selector id: $0)
                      ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (22 rows)
 
 select * from bar_List_PT1 right join foo on bar_List_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
 -------+----+---+---
      1 |  1 | 1 | 1
+     5 |  5 | 5 | 5
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     5 |  5 | 5 | 5
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - Yes
@@ -2863,14 +2891,12 @@ explain (costs off) select * from bar_List_PT1 right join bar_List_PT2 on bar_Li
                            ->  Seq Scan on bar_list_pt2_1_prt_p5
                            ->  Seq Scan on bar_list_pt2_1_prt_p6
                            ->  Seq Scan on bar_list_pt2_1_prt_pdefault
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (29 rows)
 
 select * from bar_List_PT1 right join bar_List_PT2 on bar_List_PT1.a1_PC =bar_List_PT2.a2_PC;
  a1_pc | b1 | a2_pc | b2 
 -------+----+-------+----
-     1 |  1 |     1 |  1
-    12 | 12 |    12 | 12
      2 |  2 |     2 |  2
      3 |  3 |     3 |  3
      4 |  4 |     4 |  4
@@ -2881,6 +2907,8 @@ select * from bar_List_PT1 right join bar_List_PT2 on bar_List_PT1.a1_PC =bar_Li
      9 |  9 |     9 |  9
     10 | 10 |    10 | 10
     11 | 11 |    11 | 11
+     1 |  1 |     1 |  1
+    12 | 12 |    12 | 12
 (12 rows)
 
 -- Case-2 : Distribution colm <> Partition Key.
@@ -2902,17 +2930,17 @@ explain (costs off) select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a
                      ->  Seq Scan on bar_pt2_1_prt_6
          ->  Hash
                ->  Seq Scan on foo
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (15 rows)
 
 select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a;
  a2 | b2_pc | a | b 
 ----+-------+---+---
+  1 |     1 | 1 | 1
   5 |     5 | 5 | 5
   2 |     2 | 2 | 2
   3 |     3 | 3 | 3
   4 |     4 | 4 | 4
-  1 |     1 | 1 | 1
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
@@ -2941,23 +2969,23 @@ explain (costs off) select * from bar_PT2 right join bar_PT1 on bar_PT2.b2_PC =b
                            ->  Seq Scan on bar_pt2_1_prt_4
                            ->  Seq Scan on bar_pt2_1_prt_5
                            ->  Seq Scan on bar_pt2_1_prt_6
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (23 rows)
 
 select * from bar_PT2 right join bar_PT1 on bar_PT2.b2_PC =bar_PT1.b1;
  a2 | b2_pc | a1_pc | b1 
 ----+-------+-------+----
-  5 |     5 |     5 |  5
-  6 |     6 |     6 |  6
-  9 |     9 |     9 |  9
- 10 |    10 |    10 | 10
- 11 |    11 |    11 | 11
-  1 |     1 |     1 |  1
   2 |     2 |     2 |  2
   3 |     3 |     3 |  3
   4 |     4 |     4 |  4
   7 |     7 |     7 |  7
   8 |     8 |     8 |  8
+  1 |     1 |     1 |  1
+  5 |     5 |     5 |  5
+  6 |     6 |     6 |  6
+  9 |     9 |     9 |  9
+ 10 |    10 |    10 | 10
+ 11 |    11 |    11 | 11
 (11 rows)
 
 drop table if exists foo;
@@ -2985,21 +3013,23 @@ explain select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p
 -----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..6170491.30 rows=3672360 width=48)
    ->  Nested Loop Left Join  (cost=0.00..6121526.50 rows=1224120 width=48)
-         Join Filter: ((foo_varchar.a)::bpchar = bar_char.p)
+         Join Filter: ((vector_region.c1)::bpchar = vector_region_1.c1)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-               Hash Key: foo_varchar.a
-               ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
-         ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
-               ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(9 rows)
+               Hash Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                     ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..337.00 rows=20200 width=24)
+               ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
+                     ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
 ------+-------
  1    | 1    
- 2    | 2    
  3    | 3    
+ 2    | 2    
 (3 rows)
 
 -- There is a plan change (from redistribution to broadcast) because a NULL
@@ -3010,16 +3040,18 @@ explain select * from foo_varchar left join random_dis_char on foo_varchar.a=ran
 -----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..18078104.80 rows=3672360 width=48)
    ->  Nested Loop Left Join  (cost=0.00..18029140.00 rows=1224120 width=48)
-         Join Filter: ((foo_varchar.a)::bpchar = random_dis_char.y)
+         Join Filter: ((vector_region.c1)::bpchar = vector_region_1.c1)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-               Hash Key: foo_varchar.a
-               ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
+               Hash Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                     ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
          ->  Materialize  (cost=0.00..741.00 rows=20200 width=24)
                ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-                     Hash Key: random_dis_char.y
-                     ->  Seq Scan on random_dis_char  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(11 rows)
+                     Hash Key: vector_region_1.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                           ->  Seq Scan on random_dis_char  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 select * from foo_varchar left join random_dis_char on foo_varchar.a=random_dis_char.y;
   a   |   y   
@@ -3030,25 +3062,27 @@ select * from foo_varchar left join random_dis_char on foo_varchar.a=random_dis_
 (3 rows)
 
 explain select * from bar_char left join random_dis_varchar on bar_char.p=random_dis_varchar.x;
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..18077700.80 rows=3672360 width=48)
-   ->  Nested Loop Left Join  (cost=0.00..18028736.00 rows=1224120 width=48)
-         Join Filter: (bar_char.p = (random_dis_varchar.x)::bpchar)
-         ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
-         ->  Materialize  (cost=0.00..741.00 rows=20200 width=24)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-                     Hash Key: random_dis_varchar.x
-                     ->  Seq Scan on random_dis_varchar  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(9 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..18028736.00 rows=1224120 width=48)
+         ->  Nested Loop Left Join  (cost=0.00..18028736.00 rows=1224120 width=48)
+               Join Filter: (bar_char.p = (vector_region.c1)::bpchar)
+               ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
+               ->  Materialize  (cost=0.00..741.00 rows=20200 width=24)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                                 ->  Seq Scan on random_dis_varchar  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from bar_char left join random_dis_varchar on bar_char.p=random_dis_varchar.x;
    p   |  x   
 -------+------
- 1     | 1 
  2     | 2  
  3     | 3   
+ 1     | 1 
 (3 rows)
 
 -- check motion is added when performing a NL Inner Join between relations when
@@ -3059,21 +3093,23 @@ explain select * from foo_varchar inner join bar_char on foo_varchar.a=bar_char.
 -----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..6170491.30 rows=3672360 width=48)
    ->  Nested Loop  (cost=0.00..6121526.50 rows=1224120 width=48)
-         Join Filter: ((foo_varchar.a)::bpchar = bar_char.p)
+         Join Filter: ((vector_region.c1)::bpchar = vector_region_1.c1)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-               Hash Key: foo_varchar.a
-               ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
-         ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
-               ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(9 rows)
+               Hash Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                     ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..337.00 rows=20200 width=24)
+               ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
+                     ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from foo_varchar inner join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
 ------+-------
- 1    | 1    
- 2    | 2    
  3    | 3    
+ 2    | 2    
+ 1    | 1    
 (3 rows)
 
 -- There is a plan change (from redistribution to broadcast) because a NULL
@@ -3084,23 +3120,25 @@ explain select * from foo_varchar inner join random_dis_char on foo_varchar.a=ra
 -----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..18078104.80 rows=3672360 width=48)
    ->  Nested Loop  (cost=0.00..18029140.00 rows=1224120 width=48)
-         Join Filter: ((foo_varchar.a)::bpchar = random_dis_char.y)
+         Join Filter: ((vector_region.c1)::bpchar = vector_region_1.c1)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-               Hash Key: foo_varchar.a
-               ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
+               Hash Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                     ->  Seq Scan on foo_varchar  (cost=0.00..236.00 rows=20200 width=24)
          ->  Materialize  (cost=0.00..741.00 rows=20200 width=24)
                ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-                     Hash Key: random_dis_char.y
-                     ->  Seq Scan on random_dis_char  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(11 rows)
+                     Hash Key: vector_region_1.c1
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                           ->  Seq Scan on random_dis_char  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 select * from foo_varchar inner join random_dis_char on foo_varchar.a=random_dis_char.y;
   a   |   y   
 ------+-------
- 1    | 1    
- 2    | 2    
  3    | 3    
+ 2    | 2    
+ 1    | 1    
 (3 rows)
 
 explain select * from bar_char inner join random_dis_varchar on bar_char.p=random_dis_varchar.x;
@@ -3108,14 +3146,16 @@ explain select * from bar_char inner join random_dis_varchar on bar_char.p=rando
 -----------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..6170491.30 rows=3672360 width=48)
    ->  Nested Loop  (cost=0.00..6121526.50 rows=1224120 width=48)
-         Join Filter: (bar_char.p = (random_dis_varchar.x)::bpchar)
+         Join Filter: (vector_region_1.c1 = (vector_region.c1)::bpchar)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..640.00 rows=20200 width=24)
-               Hash Key: random_dis_varchar.x
-               ->  Seq Scan on random_dis_varchar  (cost=0.00..236.00 rows=20200 width=24)
-         ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
-               ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
- Optimizer: Postgres query optimizer
-(9 rows)
+               Hash Key: vector_region.c1
+               ->  Custom Scan (VectorRegion)  (cost=0.00..236.00 rows=20200 width=24)
+                     ->  Seq Scan on random_dis_varchar  (cost=0.00..236.00 rows=20200 width=24)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..337.00 rows=20200 width=24)
+               ->  Materialize  (cost=0.00..337.00 rows=20200 width=24)
+                     ->  Seq Scan on bar_char  (cost=0.00..236.00 rows=20200 width=24)
+ Optimizer: Postgres-based planner
+(11 rows)
 
 select * from bar_char inner join random_dis_varchar on bar_char.p=random_dis_varchar.x;
    p   |  x   
@@ -3238,11 +3278,11 @@ explain (costs off) select * from dist_t1 where exists ( select 1 from repli_t1 
 select * from dist_t1 where exists ( select 1 from repli_t1  where repli_t1.a >= dist_t1.b);
  a | b 
 ---+---
+ 1 | 1
+ 5 | 1
  2 | 1
  3 | 1
  4 | 1
- 1 | 1
- 5 | 1
 (5 rows)
 
 -- Both replicated table
@@ -3303,10 +3343,10 @@ explain (costs off) select * from dist_t1 where exists ( select 1 from generate_
 select * from dist_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= dist_t1.b);
  a | b 
 ---+---
+ 1 | 1
  2 | 1
  3 | 1
  4 | 1
- 1 | 1
  5 | 1
 (5 rows)
 
@@ -3491,13 +3531,14 @@ explain SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
 --------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000000.00..10027702610.21 rows=16 width=4)
    ->  Nested Loop Left Anti Semi (Not-In) Join  (cost=10000000000.00..10027702610.00 rows=5 width=4)
-         Join Filter: (inverse.cidr <<= inverse_1.cidr)
+         Join Filter: (inverse.cidr <<= vector_region.c1)
          ->  Seq Scan on inverse  (cost=0.00..210.00 rows=17600 width=32)
          ->  Materialize  (cost=0.00..1178.00 rows=52800 width=32)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..914.00 rows=52800 width=32)
-                     ->  Seq Scan on inverse inverse_1  (cost=0.00..210.00 rows=17600 width=32)
+                     ->  Custom Scan (VectorRegion)  (cost=0.00..210.00 rows=17600 width=32)
+                           ->  Seq Scan on inverse inverse_1  (cost=0.00..210.00 rows=17600 width=32)
  Optimizer: Postgres-based planner
-(8 rows)
+(9 rows)
 
 SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
  ?column? 
@@ -3505,26 +3546,36 @@ SELECT 1 FROM inverse WHERE NOT (cidr <<= ANY(SELECT * FROM inverse));
 (0 rows)
 
 -- Check that USING with different types is properly planned by ORCA
+-- start_ignore
+drop table if exists tbl2;
+drop table if exists tbl1;
+-- end_ignore
 create table tbl1 (b varchar(15)) distributed by(b);
 create table tbl2 (b varchar(255)) distributed by(b);
 explain (costs off)
 select * from tbl1 join tbl2 using (b);
-                      QUERY PLAN                      
-------------------------------------------------------
+                         QUERY PLAN                         
+------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: ((tbl1.b)::text = (tbl2.b)::text)
-         ->  Seq Scan on tbl1
-         ->  Hash
-               ->  Seq Scan on tbl2
- Optimizer: Postgres query optimizer
-(7 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: ((tbl1.b)::text = (tbl2.b)::text)
+               ->  Seq Scan on tbl1
+               ->  Hash
+                     ->  Seq Scan on tbl2
+ Optimizer: Postgres-based planner
+(8 rows)
 
 drop table tbl1;
 drop table tbl2;
 -- We need to explicitly handle outer references inside JOINs
 -- as it is currently impossible for them to be passed across motions
 -- So, check if we do it correctly
+-- start_ignore
+drop table if exists tbl1;
+drop table if exists tbl2;
+drop table if exists outer_tbl;
+-- end_ignore
 create table tbl1 (a text) DISTRIBUTED BY (a);
 create table tbl2 (a text) DISTRIBUTED BY (a);
 create table outer_tbl (a text) DISTRIBUTED BY (a);
@@ -3533,8 +3584,8 @@ insert into tbl2 select i::text || i::text from generate_series(1, 10) i;
 insert into outer_tbl select i from generate_series(1, 10) i;
 explain (verbose, costs off)
 select outer_tbl.a from outer_tbl where outer_tbl.a = (select tbl1.a from tbl1 inner join tbl2 on (tbl2.a = tbl1.a||outer_tbl.a));
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                     QUERY PLAN                                      
+-------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: outer_tbl.a
    ->  Seq Scan on public.outer_tbl
@@ -3542,36 +3593,40 @@ select outer_tbl.a from outer_tbl where outer_tbl.a = (select tbl1.a from tbl1 i
          Filter: (outer_tbl.a = (SubPlan 1))
          SubPlan 1
            ->  Hash Join
-                 Output: tbl1.a
-                 Hash Cond: ((tbl1.a || outer_tbl.a) = tbl2.a)
+                 Output: vector_region.c1
+                 Hash Cond: ((vector_region.c1 || outer_tbl.a) = vector_region_1.c1)
                  ->  Materialize
-                       Output: tbl1.a
+                       Output: vector_region.c1
                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             Output: tbl1.a
-                             ->  Seq Scan on public.tbl1
-                                   Output: tbl1.a
+                             Output: vector_region.c1
+                             ->  Custom Scan (VectorRegion)
+                                   Output: vector_region.c1
+                                   ->  Seq Scan on public.tbl1
+                                         Output: tbl1.a
                  ->  Hash
-                       Output: tbl2.a
+                       Output: vector_region_1.c1
                        ->  Materialize
-                             Output: tbl2.a
+                             Output: vector_region_1.c1
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                   Output: tbl2.a
-                                   ->  Seq Scan on public.tbl2
-                                         Output: tbl2.a
+                                   Output: vector_region_1.c1
+                                   ->  Custom Scan (VectorRegion)
+                                         Output: vector_region_1.c1
+                                         ->  Seq Scan on public.tbl2
+                                               Output: tbl2.a
  Optimizer: Postgres-based planner
  Settings: optimizer = 'off'
-(25 rows)
+(29 rows)
 
 select outer_tbl.a from outer_tbl where outer_tbl.a = (select tbl1.a from tbl1 inner join tbl2 on (tbl2.a = tbl1.a||outer_tbl.a));
  a  
 ----
- 1
- 9
- 10
  2
  3
  4
  7
+ 1
+ 9
+ 10
  5
  6
  8

@@ -201,31 +201,31 @@ INSERT INTO numrange_test VALUES(numrange(1.7, 1.7, '[]'));
 SELECT nr, isempty(nr), lower(nr), upper(nr) FROM numrange_test;
     nr     | isempty | lower | upper 
 -----------+---------+-------+-------
- (,)       | f       |       |      
- [3,)      | f       |     3 |      
- (,5)      | f       |       |     5
  [1.1,2.2) | f       |   1.1 |   2.2
- empty     | t       |       |      
  [1.7,1.7] | f       |   1.7 |   1.7
+ (,)       | f       |       |      
+ (,5)      | f       |       |     5
+ [3,)      | f       |     3 |      
+ empty     | t       |       |      
 (6 rows)
 
 SELECT nr, lower_inc(nr), lower_inf(nr), upper_inc(nr), upper_inf(nr) FROM numrange_test;
     nr     | lower_inc | lower_inf | upper_inc | upper_inf 
 -----------+-----------+-----------+-----------+-----------
  (,)       | f         | t         | f         | t
- [3,)      | t         | f         | f         | t
  (,5)      | f         | t         | f         | f
- [1.1,2.2) | t         | f         | f         | f
+ [3,)      | t         | f         | f         | t
  empty     | f         | f         | f         | f
+ [1.1,2.2) | t         | f         | f         | f
  [1.7,1.7] | t         | f         | t         | f
 (6 rows)
 
 SELECT * FROM numrange_test WHERE range_contains(nr, numrange(1.9,1.91));
     nr     
 -----------
+ [1.1,2.2)
  (,)
  (,5)
- [1.1,2.2)
 (3 rows)
 
 SELECT * FROM numrange_test WHERE nr @> numrange(1.0,10000.1);
@@ -274,27 +274,27 @@ select * from numrange_test where nr < 'empty';
 select * from numrange_test where nr < numrange(-1000.0, -1000.0,'[]');
   nr   
 -------
- (,)
- (,5)
  empty
+ (,5)
+ (,)
 (3 rows)
 
 select * from numrange_test where nr < numrange(0.0, 1.0,'[]');
   nr   
 -------
- (,)
- (,5)
  empty
+ (,5)
+ (,)
 (3 rows)
 
 select * from numrange_test where nr < numrange(1000.0, 1001.0,'[]');
     nr     
 -----------
- (,)
- [3,)
  (,5)
- [1.1,2.2)
+ (,)
  empty
+ [3,)
+ [1.1,2.2)
  [1.7,1.7]
 (6 rows)
 
@@ -307,20 +307,20 @@ select * from numrange_test where nr <= 'empty';
 select * from numrange_test where nr >= 'empty';
     nr     
 -----------
- (,)
- [3,)
- (,5)
  [1.1,2.2)
- empty
  [1.7,1.7]
+ (,5)
+ (,)
+ empty
+ [3,)
 (6 rows)
 
 select * from numrange_test where nr > 'empty';
     nr     
 -----------
+ (,5)
  (,)
  [3,)
- (,5)
  [1.1,2.2)
  [1.7,1.7]
 (5 rows)
@@ -606,32 +606,32 @@ INSERT INTO textrange_test VALUES(textrange('d', 'd', '[]'));
 SELECT tr, isempty(tr), lower(tr), upper(tr) FROM textrange_test;
   tr   | isempty | lower | upper 
 -------+---------+-------+-------
- (,)   | f       |       | 
- (,q)  | f       |       | q
+ empty | t       |       | 
  [a,)  | f       | a     | 
  [b,g) | f       | b     | g
  [d,d] | f       | d     | d
- empty | t       |       | 
+ (,)   | f       |       | 
+ (,q)  | f       |       | q
 (6 rows)
 
 SELECT tr, lower_inc(tr), lower_inf(tr), upper_inc(tr), upper_inf(tr) FROM textrange_test;
   tr   | lower_inc | lower_inf | upper_inc | upper_inf 
 -------+-----------+-----------+-----------+-----------
+ empty | f         | f         | f         | f
  (,)   | f         | t         | f         | t
  (,q)  | f         | t         | f         | f
  [a,)  | t         | f         | f         | t
  [b,g) | t         | f         | f         | f
  [d,d] | t         | f         | t         | f
- empty | f         | f         | f         | f
 (6 rows)
 
 SELECT * FROM textrange_test WHERE range_contains(tr, textrange('f', 'fx'));
   tr   
 -------
- (,)
- (,q)
  [a,)
  [b,g)
+ (,)
+ (,q)
 (4 rows)
 
 SELECT * FROM textrange_test WHERE tr @> textrange('a', 'z');
@@ -651,10 +651,10 @@ SELECT * FROM textrange_test WHERE range_contained_by(textrange('0','9'), tr);
 SELECT * FROM textrange_test WHERE 'e'::text <@ tr;
   tr   
 -------
- (,)
- (,q)
  [a,)
  [b,g)
+ (,)
+ (,q)
 (4 rows)
 
 select * from textrange_test where tr = 'empty';
@@ -1212,16 +1212,17 @@ select count(*) from test_range_spgist where ir -|- int4range(100,500);
 -- test index-only scans
 explain (costs off)
 select ir from test_range_spgist where ir -|- int4range(10,20) order by ir;
-                     QUERY PLAN                      
------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: ir
-   ->  Sort
-         Sort Key: ir
-         ->  Seq Scan on test_range_spgist
-               Filter: (ir -|- '[10,20)'::int4range)
+   Merge Key: vector_region.ir
+   ->  Custom Scan (VectorRegion)
+         ->  Sort
+               Sort Key: test_range_spgist.ir
+               ->  Seq Scan on test_range_spgist
+                     Filter: (ir -|- '[10,20)'::int4range)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 select ir from test_range_spgist where ir -|- int4range(10,20) order by ir;
      ir     

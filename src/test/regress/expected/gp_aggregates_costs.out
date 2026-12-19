@@ -29,7 +29,7 @@ explain select avg(b) from cost_agg_t1 group by c;
                ->  Partial HashAggregate  (cost=5449.00..5469.00 rows=2000 width=36)
                      Group Key: c
                      ->  Seq Scan on cost_agg_t1  (cost=0.00..3782.33 rows=333333 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 -- In the other table, there are 300000 distinct values of 'c', which doesn't
@@ -42,14 +42,14 @@ explain select avg(b) from cost_agg_t1 group by c;
 explain select avg(b) from cost_agg_t2 group by c;
                                               QUERY PLAN                                               
 -------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=12115.67..17309.12 rows=296769 width=36)
-   ->  HashAggregate  (cost=12115.67..13352.20 rows=98923 width=36)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=12115.67..17192.66 rows=290114 width=36)
+   ->  HashAggregate  (cost=12115.67..13324.48 rows=96705 width=36)
          Group Key: c
          Planned Partitions: 8
          ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..10449.00 rows=333333 width=8)
                Hash Key: c
                ->  Seq Scan on cost_agg_t2  (cost=0.00..3782.33 rows=333333 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- But if there are a lot more duplicate values, the two-stage plan becomes
@@ -59,17 +59,17 @@ analyze cost_agg_t2;
 explain select avg(b) from cost_agg_t2 group by c;
                                                 QUERY PLAN                                                
 ----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10113.08..11916.68 rows=103063 width=36)
-   ->  Finalize HashAggregate  (cost=10113.08..10542.51 rows=34354 width=36)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10141.39..11959.92 rows=103916 width=36)
+   ->  Finalize HashAggregate  (cost=10141.39..10574.37 rows=34639 width=36)
          Group Key: c
          Planned Partitions: 8
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6538.00..9602.35 rows=102145 width=36)
+         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=6538.00..9626.62 rows=102954 width=36)
                Hash Key: c
-               ->  Partial HashAggregate  (cost=6538.00..7559.45 rows=102145 width=36)
+               ->  Partial HashAggregate  (cost=6538.00..7567.54 rows=102954 width=36)
                      Group Key: c
                      Planned Partitions: 8
                      ->  Seq Scan on cost_agg_t2  (cost=0.00..4538.00 rows=400000 width=8)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (11 rows)
 
 drop table cost_agg_t1;
@@ -96,7 +96,7 @@ explain (costs off) select b, sum(a) from t_planner_force_multi_stage group by b
          ->  Redistribute Motion 3:3  (slice2; segments: 3)
                Hash Key: b
                ->  Seq Scan on t_planner_force_multi_stage
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 set gp_eager_two_phase_agg = on;
@@ -110,7 +110,7 @@ explain (costs off) select b, sum(a) from t_planner_force_multi_stage group by b
          ->  Partial HashAggregate
                Group Key: b
                ->  Seq Scan on t_planner_force_multi_stage
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 reset gp_eager_two_phase_agg;
@@ -141,7 +141,7 @@ EXPLAIN INSERT INTO a_reptable(a) SELECT my_unsafe_avg(b) FROM b_reptable;
          ->  Subquery Scan on "*SELECT*"  (cost=1544.50..1544.53 rows=1 width=4)
                ->  Aggregate  (cost=1544.50..1544.51 rows=1 width=8)
                      ->  Seq Scan on b_reptable  (cost=0.00..1063.00 rows=96300 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 EXPLAIN INSERT INTO a_reptable(a) SELECT my_safe_avg(b) FROM b_reptable;
@@ -152,6 +152,6 @@ EXPLAIN INSERT INTO a_reptable(a) SELECT my_safe_avg(b) FROM b_reptable;
          ->  Subquery Scan on "*SELECT*"  (cost=1544.50..1544.53 rows=1 width=4)
                ->  Aggregate  (cost=1544.50..1544.51 rows=1 width=8)
                      ->  Seq Scan on b_reptable  (cost=0.00..1063.00 rows=96300 width=4)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 

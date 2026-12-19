@@ -21,10 +21,11 @@ INSERT 0 100
 EXPLAIN (COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR WITHOUT HOLD FOR SELECT * FROM t1;
  QUERY PLAN                        
 -----------------------------------
- Seq Scan on t1                    
+ Custom Scan (VectorRegion)        
+   ->  Seq Scan on t1              
  Optimizer: Postgres-based planner 
  Endpoint: on all 3 segments       
-(3 rows)
+(4 rows)
 EXPLAIN (COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR WITH HOLD FOR SELECT * FROM t1;
 ERROR:  DECLARE PARALLEL RETRIEVE CURSOR WITH HOLD ... is not supported
 DETAIL:  Holdable cursors can not be parallel
@@ -32,10 +33,11 @@ DETAIL:  Holdable cursors can not be parallel
 EXPLAIN (COSTS false) DECLARE c1 NO SCROLL PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1;
  QUERY PLAN                        
 -----------------------------------
- Seq Scan on t1                    
+ Custom Scan (VectorRegion)        
+   ->  Seq Scan on t1              
  Optimizer: Postgres-based planner 
  Endpoint: on all 3 segments       
-(3 rows)
+(4 rows)
 EXPLAIN (COSTS false) DECLARE c1 SCROLL PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1;
 ERROR:  SCROLL is not allowed for the PARALLEL RETRIEVE CURSORs
 DETAIL:  Scrollable cursors can not be parallel
@@ -44,53 +46,63 @@ DETAIL:  Scrollable cursors can not be parallel
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1;
  QUERY PLAN                        
 -----------------------------------
- Seq Scan on public.t1             
-   Output: a                       
+ Custom Scan (VectorRegion)        
+   Output: vector_region.a         
+   ->  Seq Scan on public.t1       
+         Output: t1.a              
  Optimizer: Postgres-based planner 
  Endpoint: on all 3 segments       
-(4 rows)
+(6 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1 ORDER BY a;
  QUERY PLAN                               
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) 
-   Output: a                              
-   Merge Key: a                           
-   ->  Sort                               
-         Output: a                        
-         Sort Key: t1.a                   
-         ->  Seq Scan on public.t1        
-               Output: a                  
+   Output: vector_region.a                
+   Merge Key: vector_region.a             
+   ->  Custom Scan (VectorRegion)         
+         Output: vector_region.a          
+         ->  Sort                         
+               Output: t1.a               
+               Sort Key: t1.a             
+               ->  Seq Scan on public.t1  
+                     Output: t1.a         
+ Optimizer: Postgres-based planner        
  Endpoint: "on coordinator"               
- Optimizer: Postgres query optimizer      
-(10 rows)
+(12 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1 WHERE a=1;
  QUERY PLAN                           
 --------------------------------------
- Seq Scan on public.t1                
-   Output: a                          
-   Filter: (t1.a = 1)                 
+ Custom Scan (VectorRegion)           
+   Output: vector_region.a            
+   ->  Seq Scan on public.t1          
+         Output: t1.a                 
+         Filter: (t1.a = 1)           
+ Optimizer: Postgres-based planner    
  Endpoint: on segments: contentid [1] 
- Optimizer: Postgres query optimizer  
-(5 rows)
+(7 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t1 WHERE a=1 OR a=2;
- QUERY PLAN                              
------------------------------------------
- Seq Scan on public.t1                   
-   Output: a                             
-   Filter: ((t1.a = 1) OR (t1.a = 2))    
- Endpoint: on segments: contentid [1, 0] 
- Optimizer: Postgres query optimizer     
-(5 rows)
+ QUERY PLAN                                 
+--------------------------------------------
+ Custom Scan (VectorRegion)                 
+   Output: vector_region.a                  
+   ->  Seq Scan on public.t1                
+         Output: t1.a                       
+         Filter: ((t1.a = 1) OR (t1.a = 2)) 
+ Optimizer: Postgres-based planner          
+ Endpoint: on segments: contentid [1, 0]    
+(7 rows)
 
 -- Test: Locus CdbLocusType_Strewn
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM t2;
  QUERY PLAN                        
 -----------------------------------
- Seq Scan on public.t2             
-   Output: a                       
+ Custom Scan (VectorRegion)        
+   Output: vector_region.a         
+   ->  Seq Scan on public.t2       
+         Output: t2.a              
  Optimizer: Postgres-based planner 
  Endpoint: on all 3 segments       
-(4 rows)
+(6 rows)
 
 -- Test for system table which is accessible on coordinator
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 CURSOR FOR SELECT * FROM pg_class;
@@ -98,7 +110,7 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 CURSOR FOR SELECT * FROM pg_class;
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Seq Scan on pg_catalog.pg_class                                                                                                                                                                                                                                                                                                                                                                                                          
    Output: oid, relname, relnamespace, reltype, reloftype, relowner, relam, relfilenode, reltablespace, relpages, reltuples, relallvisible, reltoastrelid, relhasindex, relisshared, relpersistence, relkind, relnatts, relchecks, relhasrules, relhastriggers, relhassubclass, relrowsecurity, relforcerowsecurity, relispopulated, relreplident, relispartition, relrewrite, relfrozenxid, relminmxid, relacl, reloptions, relpartbound 
- Optimizer: Postgres query optimizer                                                                                                                                                                                                                                                                                                                                                                                                      
+ Optimizer: Postgres-based planner                                                                                                                                                                                                                                                                                                                                                                                                        
 (3 rows)
 
 -- Test: explain output: Endpoint info (on coordinator/on some segments/on all segments)
@@ -107,8 +119,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Seq Scan on pg_catalog.pg_class                                                                                                                                                                                                                                                                                                                                                                                                          
    Output: oid, relname, relnamespace, reltype, reloftype, relowner, relam, relfilenode, reltablespace, relpages, reltuples, relallvisible, reltoastrelid, relhasindex, relisshared, relpersistence, relkind, relnatts, relchecks, relhasrules, relhastriggers, relhassubclass, relrowsecurity, relforcerowsecurity, relispopulated, relreplident, relispartition, relrewrite, relfrozenxid, relminmxid, relacl, reloptions, relpartbound 
+ Optimizer: Postgres-based planner                                                                                                                                                                                                                                                                                                                                                                                                        
  Endpoint: "on coordinator"                                                                                                                                                                                                                                                                                                                                                                                                               
- Optimizer: Postgres query optimizer                                                                                                                                                                                                                                                                                                                                                                                                      
 (4 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM pg_class ORDER BY relname;
  QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                                                     
@@ -118,8 +130,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
    Sort Key: pg_class.relname                                                                                                                                                                                                                                                                                                                                                                                                                   
    ->  Seq Scan on pg_catalog.pg_class                                                                                                                                                                                                                                                                                                                                                                                                          
          Output: oid, relname, relnamespace, reltype, reloftype, relowner, relam, relfilenode, reltablespace, relpages, reltuples, relallvisible, reltoastrelid, relhasindex, relisshared, relpersistence, relkind, relnatts, relchecks, relhasrules, relhastriggers, relhassubclass, relrowsecurity, relforcerowsecurity, relispopulated, relreplident, relispartition, relrewrite, relfrozenxid, relminmxid, relacl, reloptions, relpartbound 
+ Optimizer: Postgres-based planner                                                                                                                                                                                                                                                                                                                                                                                                              
  Endpoint: "on coordinator"                                                                                                                                                                                                                                                                                                                                                                                                                     
- Optimizer: Postgres query optimizer                                                                                                                                                                                                                                                                                                                                                                                                            
 (7 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM pg_class WHERE gp_segment_id=1;
  QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                                               
@@ -127,8 +139,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
  Seq Scan on pg_catalog.pg_class                                                                                                                                                                                                                                                                                                                                                                                                          
    Output: oid, relname, relnamespace, reltype, reloftype, relowner, relam, relfilenode, reltablespace, relpages, reltuples, relallvisible, reltoastrelid, relhasindex, relisshared, relpersistence, relkind, relnatts, relchecks, relhasrules, relhastriggers, relhassubclass, relrowsecurity, relforcerowsecurity, relispopulated, relreplident, relispartition, relrewrite, relfrozenxid, relminmxid, relacl, reloptions, relpartbound 
    Filter: (pg_class.gp_segment_id = 1)                                                                                                                                                                                                                                                                                                                                                                                                   
+ Optimizer: Postgres-based planner                                                                                                                                                                                                                                                                                                                                                                                                        
  Endpoint: "on coordinator"                                                                                                                                                                                                                                                                                                                                                                                                               
- Optimizer: Postgres query optimizer                                                                                                                                                                                                                                                                                                                                                                                                      
 (5 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM pg_class WHERE gp_segment_id=1 OR gp_segment_id=2;
  QUERY PLAN                                                                                                                                                                                                                                                                                                                                                                                                                               
@@ -136,8 +148,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
  Seq Scan on pg_catalog.pg_class                                                                                                                                                                                                                                                                                                                                                                                                          
    Output: oid, relname, relnamespace, reltype, reloftype, relowner, relam, relfilenode, reltablespace, relpages, reltuples, relallvisible, reltoastrelid, relhasindex, relisshared, relpersistence, relkind, relnatts, relchecks, relhasrules, relhastriggers, relhassubclass, relrowsecurity, relforcerowsecurity, relispopulated, relreplident, relispartition, relrewrite, relfrozenxid, relminmxid, relacl, reloptions, relpartbound 
    Filter: ((pg_class.gp_segment_id = 1) OR (pg_class.gp_segment_id = 2))                                                                                                                                                                                                                                                                                                                                                                 
+ Optimizer: Postgres-based planner                                                                                                                                                                                                                                                                                                                                                                                                        
  Endpoint: "on coordinator"                                                                                                                                                                                                                                                                                                                                                                                                               
- Optimizer: Postgres query optimizer                                                                                                                                                                                                                                                                                                                                                                                                      
 (5 rows)
 
 -- Test for UDF which can be executed on coordinator
@@ -147,8 +159,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
  Function Scan on pg_catalog.generate_series f 
    Output: f                                   
    Function Call: generate_series(1, 10)       
+ Optimizer: Postgres-based planner             
  Endpoint: "on coordinator"                    
- Optimizer: Postgres query optimizer           
 (5 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM generate_series(1,10) as F ORDER BY F;
  QUERY PLAN                                          
@@ -159,8 +171,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
    ->  Function Scan on pg_catalog.generate_series f 
          Output: f                                   
          Function Call: generate_series(1, 10)       
+ Optimizer: Postgres-based planner                   
  Endpoint: "on coordinator"                          
- Optimizer: Postgres query optimizer                 
 (8 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM generate_series(1,10) as F WHERE F=1;
  QUERY PLAN                                    
@@ -169,8 +181,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
    Output: f                                   
    Function Call: generate_series(1, 10)       
    Filter: (f.f = 1)                           
+ Optimizer: Postgres-based planner             
  Endpoint: "on coordinator"                    
- Optimizer: Postgres query optimizer           
 (6 rows)
 EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM generate_series(1,10) as F WHERE F=1 OR F=2;
  QUERY PLAN                                    
@@ -179,8 +191,8 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
    Output: f                                   
    Function Call: generate_series(1, 10)       
    Filter: ((f.f = 1) OR (f.f = 2))            
+ Optimizer: Postgres-based planner             
  Endpoint: "on coordinator"                    
- Optimizer: Postgres query optimizer           
 (6 rows)
 
 -- Test: explain output: Endpoint info (on coordinator/on some segments/on all segments)
@@ -189,38 +201,46 @@ EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * 
 1: @post_run 'create_sub  "on segment: contentid \[[0-9]+\]" "on segment: contentid [SEGIDX]" ':EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM rt1;
  QUERY PLAN
 ---------------------------------------
- Seq Scan on public.rt1
-   Output: a
+ Custom Scan (VectorRegion)
+   Output: vector_region.a
+   ->  Seq Scan on public.rt1
+         Output: rt1.a
+ Optimizer: Postgres-based planner
  Endpoint: "on segment: contentid [SEGIDX]"
- Optimizer: Postgres query optimizer
-(4 rows)
+(6 rows)
 1: @post_run 'create_sub  "on segment: contentid \[[0-9]+\]" "on segment: contentid [SEGIDX]" ':EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM rt1 ORDER BY a;
  QUERY PLAN
 ---------------------------------------
- Sort
-   Output: a
-   Sort Key: rt1.a
-   ->  Seq Scan on public.rt1
-         Output: a
+ Custom Scan (VectorRegion)
+   Output: vector_region.a
+   ->  Sort
+         Output: rt1.a
+         Sort Key: rt1.a
+         ->  Seq Scan on public.rt1
+               Output: rt1.a
+ Optimizer: Postgres-based planner
  Endpoint: "on segment: contentid [SEGIDX]"
- Optimizer: Postgres query optimizer
-(7 rows)
+(9 rows)
 1: @post_run 'create_sub  "on segment: contentid \[[0-9]+\]" "on segment: contentid [SEGIDX]" ':EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM rt1 WHERE a=1;
  QUERY PLAN
 ---------------------------------------
- Seq Scan on public.rt1
-   Output: a
-   Filter: (rt1.a = 1)
+ Custom Scan (VectorRegion)
+   Output: vector_region.a
+   ->  Seq Scan on public.rt1
+         Output: rt1.a
+         Filter: (rt1.a = 1)
+ Optimizer: Postgres-based planner
  Endpoint: "on segment: contentid [SEGIDX]"
- Optimizer: Postgres query optimizer
-(5 rows)
+(7 rows)
 1: @post_run 'create_sub  "on segment: contentid \[[0-9]+\]" "on segment: contentid [SEGIDX]" ':EXPLAIN (VERBOSE, COSTS false) DECLARE c1 PARALLEL RETRIEVE CURSOR FOR SELECT * FROM rt1 WHERE a=1 OR a=2;
  QUERY PLAN
-----------------------------------------
- Seq Scan on public.rt1
-   Output: a
-   Filter: ((rt1.a = 1) OR (rt1.a = 2))
+----------------------------------------------
+ Custom Scan (VectorRegion)
+   Output: vector_region.a
+   ->  Seq Scan on public.rt1
+         Output: rt1.a
+         Filter: ((rt1.a = 1) OR (rt1.a = 2))
+ Optimizer: Postgres-based planner
  Endpoint: "on segment: contentid [SEGIDX]"
- Optimizer: Postgres query optimizer
-(5 rows)
+(7 rows)
 

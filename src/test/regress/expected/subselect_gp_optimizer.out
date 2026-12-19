@@ -12,13 +12,11 @@ set optimizer_nestloop_factor = 1.0;
 -- Base tables for CSQ tests
 --
 drop table if exists csq_t1_base;
-NOTICE:  table "csq_t1_base" does not exist, skipping
 create table csq_t1_base(x int, y int) distributed by (x);
 insert into csq_t1_base values(1,2);
 insert into csq_t1_base values(2,1);
 insert into csq_t1_base values(4,2);
 drop table if exists csq_t2_base;
-NOTICE:  table "csq_t2_base" does not exist, skipping
 create table csq_t2_base(x int, y int) distributed by (x);
 insert into csq_t2_base values(3,2);
 insert into csq_t2_base values(3,2);
@@ -29,9 +27,7 @@ insert into csq_t2_base values(3,1);
 -- Correlated subqueries
 --
 drop table if exists csq_t1;
-NOTICE:  table "csq_t1" does not exist, skipping
 drop table if exists csq_t2;
-NOTICE:  table "csq_t2" does not exist, skipping
 create table csq_t1(x int, y int) distributed by (x);
 create table csq_t2(x int, y int) distributed by (x);
 insert into csq_t1 select * from csq_t1_base;
@@ -93,7 +89,7 @@ explain select * from csq_t1 where csq_t1.x >ALL (select csq_t2.x from csq_t2 wh
          Sort Key: csq_t1.x
          ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
                ->  Dynamic Seq Scan on csq_t1  (cost=0.00..431.00 rows=1 width=8)
-                     Number of partitions to scan: 4 
+                     Number of partitions to scan: 4 (out of 4)
    SubPlan 1
      ->  Result  (cost=0.00..431.00 rows=1 width=1)
            Filter: ((CASE WHEN (sum((CASE WHEN (csq_t1.x <= csq_t2.x) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (csq_t2.x IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN (csq_t1.x IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN (csq_t1.x <= csq_t2.x) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
@@ -103,8 +99,7 @@ explain select * from csq_t1 where csq_t1.x >ALL (select csq_t2.x from csq_t2 wh
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=8)
                              ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
                                    ->  Dynamic Seq Scan on csq_t2  (cost=0.00..431.00 rows=1 width=8)
-                                         Number of partitions to scan: 4 
- Optimizer: Pivotal Optimizer (GPORCA)
+                                         Number of partitions to scan: 4 (out of 4)
 (18 rows)
 
 select * from csq_t1 where csq_t1.x >ALL (select csq_t2.x from csq_t2 where csq_t2.y=csq_t1.y) order by 1; -- expected (4,2)
@@ -121,7 +116,6 @@ drop table if exists csq_t2_base;
 -- Multi-row subqueries
 --
 drop table if exists mrs_t1;
-NOTICE:  table "mrs_t1" does not exist, skipping
 create table mrs_t1(x int) distributed by (x);
 insert into mrs_t1 select generate_series(1,20);
 analyze mrs_t1;
@@ -133,12 +127,11 @@ explain select * from mrs_t1 where exists (select x from mrs_t1 where x < -1);
          Join Filter: true
          ->  Seq Scan on mrs_t1 mrs_t1_1  (cost=0.00..431.00 rows=7 width=4)
          ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=3 width=1)
+               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
                      ->  Limit  (cost=0.00..431.00 rows=1 width=1)
                            ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
                                  ->  Seq Scan on mrs_t1  (cost=0.00..431.00 rows=1 width=1)
-                                       Filter: x < (-1)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+                                       Filter: (x < '-1'::integer)
 (11 rows)
 
 select * from mrs_t1 where exists (select x from mrs_t1 where x < -1) order by 1;
@@ -154,12 +147,11 @@ explain select * from mrs_t1 where exists (select x from mrs_t1 where x = 1);
          Join Filter: true
          ->  Seq Scan on mrs_t1 mrs_t1_1  (cost=0.00..431.00 rows=7 width=4)
          ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
-               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=3 width=1)
+               ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=1 width=1)
                      ->  Limit  (cost=0.00..431.00 rows=1 width=1)
-                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=2 width=1)
+                           ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
                                  ->  Seq Scan on mrs_t1  (cost=0.00..431.00 rows=1 width=1)
-                                       Filter: x = 1
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+                                       Filter: (x = 1)
 (11 rows)
 
 select * from mrs_t1 where exists (select x from mrs_t1 where x = 1) order by 1;
@@ -195,7 +187,7 @@ explain select * from mrs_t1 where x in (select x-95 from mrs_t1) or x < 5;
          Filter: (CASE WHEN ((count((true))) > '0'::bigint) THEN CASE WHEN ((sum((CASE WHEN ((mrs_t1_1.x = ((mrs_t1.x - 95))) IS NULL) THEN 1 ELSE 0 END))) = (count((true)))) THEN NULL::boolean ELSE true END ELSE false END OR (mrs_t1_1.x < 5))
          ->  GroupAggregate  (cost=0.00..1293.02 rows=7 width=20)
                Group Key: mrs_t1_1.x, mrs_t1_1.ctid, mrs_t1_1.gp_segment_id
-               ->  Nested Loop Left Join  (cost=0.00..1293.02 rows=56 width=19)
+               ->  Nested Loop Left Join  (cost=0.00..1293.02 rows=60 width=19)
                      Join Filter: ((mrs_t1_1.x = ((mrs_t1.x - 95))) IS NOT FALSE)
                      ->  Sort  (cost=0.00..431.00 rows=7 width=14)
                            Sort Key: mrs_t1_1.x, mrs_t1_1.ctid, mrs_t1_1.gp_segment_id
@@ -204,7 +196,6 @@ explain select * from mrs_t1 where x in (select x-95 from mrs_t1) or x < 5;
                            ->  Result  (cost=0.00..431.00 rows=20 width=5)
                                  ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=20 width=4)
                                        ->  Seq Scan on mrs_t1  (cost=0.00..431.00 rows=7 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 select * from mrs_t1 where x in (select x-95 from mrs_t1) or x < 5 order by 1;
@@ -221,15 +212,9 @@ drop table if exists mrs_t1;
 -- Multi-row subquery from MSTR
 --
 drop table if exists mrs_u1;
-NOTICE:  table "mrs_u1" does not exist, skipping
 drop table if exists mrs_u2;
-NOTICE:  table "mrs_u2" does not exist, skipping
 create TABLE mrs_u1 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create TABLE mrs_u2 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into mrs_u1 values (1,2),(11,22);
 insert into mrs_u2 values (1,2),(11,22),(33,44);
 select * from mrs_u1 join mrs_u2 on mrs_u1.a=mrs_u2.a where mrs_u1.a in (1,11) or mrs_u2.a in (select a from mrs_u1 where a=1) order by 1;
@@ -245,9 +230,7 @@ drop table if exists mrs_u2;
 -- MPP-13758
 --
 drop table if exists csq_m1;
-NOTICE:  table "csq_m1" does not exist, skipping
 create table csq_m1();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 set allow_system_table_mods=true;
 delete from gp_distribution_policy where localoid='csq_m1'::regclass;
 reset allow_system_table_mods;
@@ -255,7 +238,6 @@ alter table csq_m1 add column x int;
 insert into csq_m1 values(1);
 analyze csq_m1;
 drop table if exists csq_d1;
-NOTICE:  table "csq_d1" does not exist, skipping
 create table csq_d1(x int) distributed by (x);
 insert into csq_d1 select * from csq_m1;
 analyze csq_d1;
@@ -265,7 +247,6 @@ explain select array(select x from csq_m1); -- no initplan
  Result  (cost=1.01..1.02 rows=1 width=32)
    InitPlan 1 (returns $0)
      ->  Seq Scan on csq_m1  (cost=0.00..1.01 rows=1 width=4)
- Optimizer: Postgres query optimizer
 (4 rows)
 
 select array(select x from csq_m1); -- {1}
@@ -277,13 +258,11 @@ select array(select x from csq_m1); -- {1}
 explain select array(select x from csq_d1); -- initplan
                                      QUERY PLAN                                     
 ------------------------------------------------------------------------------------
- Result  (cost=1.01..1.02 rows=1 width=0)
+ Result  (cost=1.03..1.04 rows=1 width=32)
    InitPlan 1 (returns $0)  (slice1)
-     ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.01 rows=1 width=4)
+     ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1.03 rows=1 width=4)
            ->  Seq Scan on csq_d1  (cost=0.00..1.01 rows=1 width=4)
- Settings:  optimizer_segments=3
- Optimizer status: Postgres query optimizer
-(6 rows)
+(5 rows)
 
 select array(select x from csq_d1); -- {1}
  array 
@@ -295,10 +274,8 @@ select array(select x from csq_d1); -- {1}
 -- CSQs involving coordinator-only and distributed tables
 --
 drop table if exists t3cozlib;
-NOTICE:  table "t3cozlib" does not exist, skipping
 create table t3cozlib (c1 int , c2 varchar) with (appendonly=true, compresstype=zlib, orientation=column) distributed by (c1);
 drop table if exists pg_attribute_storage;
-NOTICE:  table "pg_attribute_storage" does not exist, skipping
 create table pg_attribute_storage (attrelid int, attnum int, attoptions text[]) distributed by (attrelid);
 insert into pg_attribute_storage values ('t3cozlib'::regclass, 1, E'{\'something\'}');
 insert into pg_attribute_storage values ('t3cozlib'::regclass, 2, E'{\'something2\'}');
@@ -331,7 +308,6 @@ ORDER BY a.attnum
 --
 drop table if exists csq_m1;
 create table csq_m1();
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 set allow_system_table_mods=true;
 delete from gp_distribution_policy where localoid='csq_m1'::regclass;
 reset allow_system_table_mods;
@@ -369,7 +345,7 @@ explain select * from csq_m1 where x not in (select x from csq_d1) or x < -100; 
    Filter: (CASE WHEN ((count((true))) > '0'::bigint) THEN CASE WHEN ((sum((CASE WHEN ((csq_m1.x = csq_d1.x) IS NULL) THEN 1 ELSE 0 END))) = (count((true)))) THEN NULL::boolean ELSE false END ELSE true END OR (csq_m1.x < '-100'::integer))
    ->  GroupAggregate  (cost=0.00..1293.00 rows=3 width=20)
          Group Key: csq_m1.x, csq_m1.ctid, csq_m1.gp_segment_id
-         ->  Nested Loop Left Join  (cost=0.00..1293.00 rows=5 width=19)
+         ->  Nested Loop Left Join  (cost=0.00..1293.00 rows=7 width=19)
                Join Filter: ((csq_m1.x = csq_d1.x) IS NOT FALSE)
                ->  Sort  (cost=0.00..431.00 rows=3 width=14)
                      Sort Key: csq_m1.x, csq_m1.ctid, csq_m1.gp_segment_id
@@ -378,7 +354,6 @@ explain select * from csq_m1 where x not in (select x from csq_d1) or x < -100; 
                      ->  Result  (cost=0.00..431.00 rows=3 width=5)
                            ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=3 width=4)
                                  ->  Seq Scan on csq_d1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select * from csq_m1 where x not in (select x from csq_d1) or x < -100; -- (3)
@@ -398,7 +373,7 @@ explain select * from csq_d1 where x not in (select x from csq_m1) or x < -100; 
          Filter: (CASE WHEN ((count((true))) > '0'::bigint) THEN CASE WHEN ((sum((CASE WHEN ((csq_d1.x = csq_m1.x) IS NULL) THEN 1 ELSE 0 END))) = (count((true)))) THEN NULL::boolean ELSE false END ELSE true END OR (csq_d1.x < '-100'::integer))
          ->  GroupAggregate  (cost=0.00..1293.00 rows=1 width=20)
                Group Key: csq_d1.x, csq_d1.ctid, csq_d1.gp_segment_id
-               ->  Nested Loop Left Join  (cost=0.00..1293.00 rows=2 width=19)
+               ->  Nested Loop Left Join  (cost=0.00..1293.00 rows=3 width=19)
                      Join Filter: ((csq_d1.x = csq_m1.x) IS NOT FALSE)
                      ->  Sort  (cost=0.00..431.00 rows=1 width=14)
                            Sort Key: csq_d1.x, csq_d1.ctid, csq_d1.gp_segment_id
@@ -407,7 +382,6 @@ explain select * from csq_d1 where x not in (select x from csq_m1) or x < -100; 
                            ->  Result  (cost=0.00..431.00 rows=3 width=5)
                                  ->  Broadcast Motion 1:3  (slice2)  (cost=0.00..431.00 rows=3 width=4)
                                        ->  Seq Scan on csq_m1  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (15 rows)
 
 select * from csq_d1 where x not in (select x from csq_m1) or x < -100; -- (4)
@@ -422,7 +396,6 @@ drop table csq_m1;
 -- MPP-14441 Don't lose track of initplans
 --
 drop table if exists csq_t1;
-NOTICE:  table "csq_t1" does not exist, skipping
 CREATE TABLE csq_t1 (a int, b int, c int, d int, e text) DISTRIBUTED BY (a);
 INSERT INTO csq_t1 SELECT i, i/3, i%2, 100-i, 'text'||i  FROM generate_series(1,100) i;
 select count(*) from csq_t1 t1 where a > (SELECT x.b FROM ( select avg(a)::int as b,'haha'::text from csq_t1 t2 where t2.a=t1.d) x ) ;
@@ -442,7 +415,6 @@ select count(*) from csq_t1 t1 where a > ( select avg(a)::int from csq_t1 t2 whe
 --
 CREATE OR REPLACE FUNCTION csq_f(a int) RETURNS int AS $$ select $1 $$ LANGUAGE SQL CONTAINS SQL;
 DROP TABLE IF EXISTS csq_r;
-NOTICE:  table "csq_r" does not exist, skipping
 CREATE TABLE csq_r(a int) distributed by (a);
 INSERT INTO csq_r VALUES (1);
 -- subqueries shouldn't be pulled into a join if the from clause has a function call
@@ -456,7 +428,6 @@ explain SELECT * FROM csq_r WHERE a IN (SELECT * FROM csq_f(csq_r.a));
          Filter: (a = (SubPlan 1))
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE a IN (SELECT * FROM csq_f(csq_r.a));
@@ -474,7 +445,6 @@ explain SELECT * FROM csq_r WHERE a not IN (SELECT * FROM csq_f(csq_r.a));
          Filter: (a <> (SubPlan 1))
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE a not IN (SELECT * FROM csq_f(csq_r.a));
@@ -491,7 +461,6 @@ explain SELECT * FROM csq_r WHERE exists (SELECT * FROM csq_f(csq_r.a));
          Filter: (SubPlan 1)
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE exists (SELECT * FROM csq_f(csq_r.a));
@@ -509,7 +478,6 @@ explain SELECT * FROM csq_r WHERE not exists (SELECT * FROM csq_f(csq_r.a));
          Filter: (SubPlan 1)
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE not exists (SELECT * FROM csq_f(csq_r.a));
@@ -527,7 +495,6 @@ explain SELECT * FROM csq_r WHERE a > (SELECT csq_f FROM csq_f(csq_r.a) limit 1)
          SubPlan 1
            ->  Limit  (cost=0.00..0.00 rows=1 width=4)
                  ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (7 rows)
 
 SELECT * FROM csq_r WHERE a > (SELECT csq_f FROM csq_f(csq_r.a) limit 1);
@@ -544,7 +511,6 @@ explain SELECT * FROM csq_r WHERE a < ANY (SELECT csq_f FROM csq_f(csq_r.a));
          Filter: (a < (SubPlan 1))
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE a < ANY (SELECT csq_f FROM csq_f(csq_r.a));
@@ -561,7 +527,6 @@ explain SELECT * FROM csq_r WHERE a <= ALL (SELECT csq_f FROM csq_f(csq_r.a));
          Filter: (a <= (SubPlan 1))
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (6 rows)
 
 SELECT * FROM csq_r WHERE a <= ALL (SELECT csq_f FROM csq_f(csq_r.a));
@@ -584,7 +549,6 @@ explain SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
                  ->  Materialize  (cost=0.00..431.00 rows=1 width=1)
                        ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=1)
                              ->  Seq Scan on csq_r csq_r_1  (cost=0.00..431.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (11 rows)
 
 SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
@@ -600,7 +564,6 @@ SELECT * FROM csq_r WHERE a IN (SELECT csq_f FROM csq_f(csq_r.a),csq_r);
 -- Test data
 --
 drop table if exists csq_pullup;
-NOTICE:  table "csq_pullup" does not exist, skipping
 create table csq_pullup(t text, n numeric, i int, v varchar(10)) distributed by (t);
 insert into csq_pullup values ('abc',1, 2, 'xyz');
 analyze csq_pullup;
@@ -626,15 +589,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: GPORCA
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t);
   t  | n | i |  v  
 -----+---+---+-----
- xyz | 2 | 3 | def
  def | 3 | 1 | abc
  abc | 1 | 2 | xyz
+ xyz | 2 | 3 | def
 (3 rows)
 
 --
@@ -654,15 +616,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: GPORCA
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.v);
   t  | n | i |  v  
 -----+---+---+-----
+ abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
  def | 3 | 1 | abc
- abc | 1 | 2 | xyz
 (3 rows)
 
 --
@@ -682,15 +643,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=5)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=5)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=5)
- Optimizer: GPORCA
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n=t1.n);
   t  | n | i |  v  
 -----+---+---+-----
+ abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
  def | 3 | 1 | abc
- abc | 1 | 2 | xyz
 (3 rows)
 
 --
@@ -710,15 +670,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=5)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=5)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=5)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + 1=t1.n + 1);
   t  | n | i |  v  
 -----+---+---+-----
+ def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
- def | 3 | 1 | abc
 (3 rows)
 
 --
@@ -738,15 +697,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + 1=t1.i + 1);
   t  | n | i |  v  
 -----+---+---+-----
+ def | 3 | 1 | abc
  abc | 1 | 2 | xyz
  xyz | 2 | 3 | def
- def | 3 | 1 | abc
 (3 rows)
 
 --
@@ -756,7 +714,7 @@ select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t
 explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t LIMIT 1);
                                                       QUERY PLAN                                                       
 -----------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..5172.20 rows=1 width=17)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..5172.20 rows=1 width=17)
    ->  Result  (cost=0.00..5172.20 rows=1 width=17)
          Filter: (1 = (SubPlan 1))
          ->  Seq Scan on csq_pullup t0  (cost=0.00..5172.19 rows=334 width=36)
@@ -766,17 +724,16 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Result  (cost=0.00..431.00 rows=1 width=1)
                              Filter: (t0.t = t1.t)
                              ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
-                                   ->  Broadcast Motion 3:3  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                          ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (13 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t LIMIT 1);
   t  | n | i |  v  
 -----+---+---+-----
- xyz | 2 | 3 | def
  def | 3 | 1 | abc
  abc | 1 | 2 | xyz
+ xyz | 2 | 3 | def
 (3 rows)
 
 -- subquery contains a HAVING clause
@@ -796,15 +753,14 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                              ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                          ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: GPORCA
 (14 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.t=t1.t HAVING count(*) < 10);
   t  | n | i |  v  
 -----+---+---+-----
- xyz | 2 | 3 | def
  def | 3 | 1 | abc
  abc | 1 | 2 | xyz
+ xyz | 2 | 3 | def
 (3 rows)
 
 -- subquery contains quals of form 'function(outervar, innervar1) = innvervar2'
@@ -822,7 +778,6 @@ explain select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1
                        ->  Materialize  (cost=0.00..431.00 rows=1 width=9)
                              ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=9)
                                    ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=9)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.93.0
 (12 rows)
 
 select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t0.n + t1.n =t1.i);
@@ -837,8 +792,8 @@ select * from csq_pullup t0 where 1= (select count(*) from csq_pullup t1 where t
 -- text, text
 --
 explain select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where t0.t=t1.t and t1.i = 1);
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=1 width=17)
    ->  Hash Anti Join  (cost=0.00..862.00 rows=1 width=17)
          Hash Cond: (t0.t = t1.t)
@@ -846,7 +801,6 @@ explain select * from csq_pullup t0 where not exists (select 1 from csq_pullup t
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
                      Filter: (i = 1)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (8 rows)
 
 select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where t0.t=t1.t and t1.i = 1);
@@ -869,7 +823,6 @@ explain select * from csq_pullup t0 where not exists (select 1 from csq_pullup t
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                      ->  Seq Scan on csq_pullup t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (8 rows)
 
 select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where t0.i=t1.i + 1);
@@ -882,9 +835,7 @@ select * from csq_pullup t0 where not exists (select 1 from csq_pullup t1 where 
 -- wrong results bug MPP-16477
 --
 drop table if exists subselect_t1;
-NOTICE:  table "subselect_t1" does not exist, skipping
 drop table if exists subselect_t2;
-NOTICE:  table "subselect_t2" does not exist, skipping
 create table subselect_t1(x int) distributed by (x);
 insert into subselect_t1 values(1),(2);
 create table subselect_t2(y int) distributed by (y);
@@ -900,7 +851,6 @@ explain select * from subselect_t1 where x in (select y from subselect_t2);
          ->  Seq Scan on subselect_t1  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Seq Scan on subselect_t2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.64.0
 (7 rows)
 
 select * from subselect_t1 where x in (select y from subselect_t2);
@@ -910,12 +860,9 @@ select * from subselect_t1 where x in (select y from subselect_t2);
  2
 (2 rows)
 
--- start_ignore
--- Known_opt_diff: MPP-21351
--- end_ignore
 explain select * from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
+                                                   QUERY PLAN                                                    
+-----------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1293.00 rows=2 width=4)
    ->  Hash Join  (cost=0.00..1293.00 rows=1 width=4)
          Hash Cond: (subselect_t1.x = subselect_t2.y)
@@ -928,14 +875,13 @@ explain select * from subselect_t1 where x in (select y from subselect_t2 union 
                            ->  Append  (cost=0.00..862.00 rows=2 width=4)
                                  ->  Seq Scan on subselect_t2  (cost=0.00..431.00 rows=1 width=4)
                                  ->  Seq Scan on subselect_t2 subselect_t2_1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
  x 
 ---
- 1
  2
+ 1
 (2 rows)
 
 explain select count(*) from subselect_t1 where x in (select y from subselect_t2);
@@ -948,7 +894,6 @@ explain select count(*) from subselect_t1 where x in (select y from subselect_t2
                ->  Seq Scan on subselect_t1  (cost=0.00..431.00 rows=1 width=4)
                ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                      ->  Seq Scan on subselect_t2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (8 rows)
 
 select count(*) from subselect_t1 where x in (select y from subselect_t2);
@@ -957,9 +902,6 @@ select count(*) from subselect_t1 where x in (select y from subselect_t2);
      2
 (1 row)
 
--- start_ignore
--- Known_opt_diff: MPP-21351
--- end_ignore
 explain select count(*) from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
                                                       QUERY PLAN                                                       
 -----------------------------------------------------------------------------------------------------------------------
@@ -976,7 +918,6 @@ explain select count(*) from subselect_t1 where x in (select y from subselect_t2
                                  ->  Append  (cost=0.00..862.00 rows=2 width=4)
                                        ->  Seq Scan on subselect_t2  (cost=0.00..431.00 rows=1 width=4)
                                        ->  Seq Scan on subselect_t2 subselect_t2_1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 select count(*) from subselect_t1 where x in (select y from subselect_t2 union all select y from subselect_t2);
@@ -998,22 +939,13 @@ select count(*) from
 -- Query was deadlocking because of not squelching subplans (MPP-18936)
 --
 drop table if exists t1; 
-NOTICE:  table "t1" does not exist, skipping
 drop table if exists t2; 
-NOTICE:  table "t2" does not exist, skipping
 drop table if exists t3; 
-NOTICE:  table "t3" does not exist, skipping
 drop table if exists t4; 
-NOTICE:  table "t4" does not exist, skipping
 CREATE TABLE t1 AS (SELECT generate_series(1, 5000) AS i, generate_series(5001, 10000) AS j);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE TABLE t2 AS (SELECT * FROM t1 WHERE gp_segment_id = 0);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE TABLE t3 AS (SELECT * FROM t1 WHERE gp_segment_id = 1);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE TABLE t4 (i1 int, i2 int); 
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 set gp_interconnect_queue_depth=1;
 -- This query was deadlocking on a 2P system
 INSERT INTO t4 
@@ -1036,36 +968,28 @@ drop table if exists t4;
 -- Initplans with no corresponding params should be removed MPP-20600
 --
 drop table if exists t1;
-NOTICE:  table "t1" does not exist, skipping
 drop table if exists t2;
-NOTICE:  table "t2" does not exist, skipping
 create table t1(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2(b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
  a 
 ---
 (0 rows)
 
 explain select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=4)
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (3 rows)
 
 explain select * from t1 where a=1 and a=2 and a > (select t2.b from t2)
 union all
 select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=4)
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (3 rows)
 
 select * from t1 where a=1 and a=2 and a > (select t2.b from t2)
@@ -1078,11 +1002,10 @@ select * from t1 where a=1 and a=2 and a > (select t2.b from t2);
 explain select * from t1,
 (select * from t1 where a=1 and a=2 and a > (select t2.b from t2)) foo
 where t1.a = foo.a;
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Result  (cost=0.00..0.00 rows=0 width=8)
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (3 rows)
 
 select * from t1,
@@ -1112,8 +1035,7 @@ explain select 1 from t1 where a in (select b from t2 where a = 1 limit 1);
                  ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                        ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                              ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(12 rows)
+(13 rows)
 
 explain select 1 from t1 where a in (select b from t2 where a = 1 offset 1);
                                                QUERY PLAN                                               
@@ -1130,8 +1052,7 @@ explain select 1 from t1 where a in (select b from t2 where a = 1 offset 1);
                  ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                        ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                              ->  Seq Scan on t2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(12 rows)
+(13 rows)
 
 select 1 from t1 where a in (select b from t2 where a = 1 limit 1);
  ?column? 
@@ -1153,8 +1074,6 @@ drop table if exists t2;
 -- present.
 --
 CREATE TABLE initplan_x (i int4, t text);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_x values
  (1, 'foobar1'),
  (2, 'foobar2'),
@@ -1162,8 +1081,6 @@ insert into initplan_x values
  (4, 'foobar4'),
  (5, 'foobar5');
 CREATE TABLE initplan_y (content int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'content' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_y values (5);
 select i, t from initplan_x
 except
@@ -1180,8 +1097,6 @@ drop table if exists initplan_y;
 -- Test Initplans that return multiple params.
 --
 create table initplan_test(i int, j int, m int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into initplan_test values (1,1,1);
 select * from initplan_test where row(j, m) = (select j, m from initplan_test where i = 1);
  i | j | m 
@@ -1217,7 +1132,6 @@ from
                                    ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                                                ->  Seq Scan on t1_mpp_24563 t1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: GPORCA
 (15 rows)
 
 drop table t1_mpp_24563;
@@ -1260,7 +1174,6 @@ explain SELECT  cc, sum(nn) over() FROM v1_mpp_20470;
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
                                          ->  Dynamic Seq Scan on t_mpp_20470 a  (cost=0.00..431.00 rows=1 width=12)
                                                Number of partitions to scan: 2 (out of 2)
- Optimizer: GPORCA
 (13 rows)
 
 drop view v1_mpp_20470;
@@ -1352,8 +1265,6 @@ drop table bar;
 -- Multiple SUBPLAN nodes referring to the same plan_id
 --
 CREATE TABLE bar_s (c integer, d character varying(10));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO bar_s VALUES (9,9);
 ANALYZE bar_s;
 SELECT * FROM bar_s T1 WHERE c = (SELECT max(c) FROM bar_s T2 WHERE T2.d = T1.d GROUP BY c) AND c < 10;
@@ -1365,8 +1276,6 @@ SELECT * FROM bar_s T1 WHERE c = (SELECT max(c) FROM bar_s T2 WHERE T2.d = T1.d 
 CREATE TABLE foo_s (a integer, b integer)  PARTITION BY RANGE(b)
     (PARTITION sub_one START (1) END (10),
      PARTITION sub_two START (11) END (22));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO foo_s VALUES (9,9);
 INSERT INTO foo_s VALUES (2,9);
 SELECT bar_s.c from bar_s, foo_s WHERE foo_s.a=2 AND foo_s.b = (SELECT max(b) FROM foo_s WHERE bar_s.c = 9);
@@ -1376,8 +1285,6 @@ SELECT bar_s.c from bar_s, foo_s WHERE foo_s.a=2 AND foo_s.b = (SELECT max(b) FR
 (1 row)
 
 CREATE TABLE baz_s (i int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO baz_s VALUES (9);
 ANALYZE baz_s;
 -- In this query, the planner avoids using SubPlan 1 in the qual in the join,
@@ -1413,7 +1320,6 @@ explain SELECT bar_s.c FROM bar_s, foo_s WHERE foo_s.b = (SELECT max(i) FROM baz
                ->  Broadcast Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                      ->  Dynamic Seq Scan on foo_s  (cost=0.00..431.00 rows=1 width=4)
                            Number of partitions to scan: 2 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
 (19 rows)
 
 SELECT bar_s.c FROM bar_s, foo_s WHERE foo_s.b = (SELECT max(i) FROM baz_s WHERE bar_s.c = 9) AND foo_s.b = (select bar_s.d::int4);
@@ -1435,8 +1341,6 @@ CREATE TABLE SUBSELECT_TBL (
   f2 integer,
   f3 float
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO SUBSELECT_TBL VALUES (1, 2, 3);
 INSERT INTO SUBSELECT_TBL VALUES (2, 3, 4);
 INSERT INTO SUBSELECT_TBL VALUES (3, 4, 5);
@@ -1451,19 +1355,18 @@ EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL) ORDER BY 2;
                                                     QUERY PLAN                                                     
 -------------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..862.00 rows=3 width=12)
+ Result  (cost=0.00..862.00 rows=7 width=12)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=7 width=4)
          Merge Key: subselect_tbl.f1
          ->  Sort  (cost=0.00..862.00 rows=3 width=4)
                Sort Key: subselect_tbl.f1
                ->  Hash Semi Join  (cost=0.00..862.00 rows=3 width=4)
-                     Hash Cond: subselect_tbl.f1 = subselect_tbl_1.f2
+                     Hash Cond: (subselect_tbl.f1 = subselect_tbl_1.f2)
                      ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=4)
                      ->  Hash  (cost=431.00..431.00 rows=3 width=4)
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=4)
                                  Hash Key: subselect_tbl_1.f2
                                  ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
 (13 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
@@ -1495,100 +1398,80 @@ EXPLAIN SELECT '' AS six, f1 AS "Uncorrelated Field" FROM SUBSELECT_TBL
                                                    ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=4)
                                                          Hash Key: subselect_tbl_2.f2
                                                          ->  Seq Scan on subselect_tbl subselect_tbl_2  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: GPORCA
 (25 rows)
 
 EXPLAIN SELECT '' AS three, f1, f2
   FROM SUBSELECT_TBL
   WHERE (f1, f2) NOT IN (SELECT f2, CAST(f3 AS int4) FROM SUBSELECT_TBL
                          WHERE f3 IS NOT NULL) ORDER BY 2,3;
-                                                     QUERY PLAN                                                      
----------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000009.64..10000000009.64 rows=4 width=8)
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=10000000004.35..10000000004.40 rows=3 width=40)
    Merge Key: subselect_tbl.f1, subselect_tbl.f2
-   ->  Sort  (cost=10000000009.64..10000000009.64 rows=2 width=8)
+   ->  Sort  (cost=10000000004.35..10000000004.35 rows=1 width=40)
          Sort Key: subselect_tbl.f1, subselect_tbl.f2
-         ->  Nested Loop Left Anti Semi (Not-In) Join  (cost=10000000000.00..10000000009.61 rows=2 width=8)
-               Join Filter: subselect_tbl.f1 = subselect_tbl_1.f2 AND subselect_tbl.f2 = subselect_tbl_1.f3::integer
-               ->  Seq Scan on subselect_tbl  (cost=0.00..3.08 rows=3 width=8)
-               ->  Materialize  (cost=0.00..3.47 rows=7 width=12)
-                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..3.36 rows=7 width=12)
-                           ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..3.08 rows=3 width=12)
-                                 Filter: f3 IS NOT NULL
- Optimizer: Postgres query optimizer
+         ->  Nested Loop Left Anti Semi (Not-In) Join  (cost=10000000000.00..10000000004.34 rows=1 width=40)
+               Join Filter: ((subselect_tbl.f1 = subselect_tbl_1.f2) AND (subselect_tbl.f2 = (subselect_tbl_1.f3)::integer))
+               ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=3 width=8)
+               ->  Materialize  (cost=0.00..1.15 rows=7 width=12)
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.12 rows=7 width=12)
+                           ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..1.03 rows=2 width=12)
+                                 Filter: (f3 IS NOT NULL)
 (12 rows)
 
 ANALYZE tenk1;
+ERROR:  relation "tenk1" does not exist
 EXPLAIN SELECT * FROM tenk1 a, tenk1 b
 WHERE (a.unique1,b.unique2) IN (SELECT unique1,unique2 FROM tenk1 c);
-                                                QUERY PLAN                                                 
------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=356.67..706.67 rows=10000 width=488)
-   ->  Hash Join  (cost=356.67..573.33 rows=3333 width=488)
-         Hash Cond: (c.unique2 = b.unique2)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=185.00..355.83 rows=3333 width=248)
-               Hash Key: c.unique2
-               ->  Hash Join  (cost=185.00..289.17 rows=3333 width=248)
-                     Hash Cond: (c.unique1 = a.unique1)
-                     ->  HashAggregate  (cost=80.00..113.33 rows=10000 width=8)
-                           Group Key: c.unique1, c.unique2
-                           ->  Seq Scan on tenk1 c  (cost=0.00..63.33 rows=3333 width=8)
-                     ->  Hash  (cost=63.33..63.33 rows=3333 width=244)
-                           ->  Seq Scan on tenk1 a  (cost=0.00..63.33 rows=3333 width=244)
-         ->  Hash  (cost=130.00..130.00 rows=3333 width=244)
-               ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..130.00 rows=3333 width=244)
-                     Hash Key: b.unique2
-                     ->  Seq Scan on tenk1 b  (cost=0.00..63.33 rows=3333 width=244)
- Optimizer: Postgres query optimizer
-(17 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 1: EXPLAIN SELECT * FROM tenk1 a, tenk1 b
+                              ^
 -- Correlated subselects
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1) ORDER BY 2,3;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..862.00 rows=3 width=16)
+                                            QUERY PLAN                                            
+--------------------------------------------------------------------------------------------------
+ Result  (cost=0.00..862.00 rows=8 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=8 width=8)
          Merge Key: upper.f1, upper.f2
          ->  Sort  (cost=0.00..862.00 rows=3 width=8)
                Sort Key: upper.f1, upper.f2
                ->  Hash Semi Join  (cost=0.00..862.00 rows=3 width=8)
-                     Hash Cond: upper.f1 = subselect_tbl.f1 AND upper.f1 = subselect_tbl.f2
+                     Hash Cond: ((upper.f1 = subselect_tbl.f1) AND (upper.f1 = subselect_tbl.f2))
                      ->  Seq Scan on subselect_tbl upper  (cost=0.00..431.00 rows=3 width=8)
+                           Filter: (NOT (f1 IS NULL))
                      ->  Hash  (cost=431.00..431.00 rows=3 width=8)
                            ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.75.0
-(11 rows)
+(12 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN
     (SELECT f2 FROM SUBSELECT_TBL WHERE CAST(upper.f2 AS float) = f3) ORDER BY 2,3;
-                                                            QUERY PLAN                                                            
-----------------------------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..862.00 rows=3 width=20)
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Result  (cost=0.00..862.00 rows=8 width=20)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=8 width=12)
          Merge Key: upper.f1, upper.f3
          ->  Sort  (cost=0.00..862.00 rows=3 width=12)
                Sort Key: upper.f1, upper.f3
                ->  Hash Semi Join  (cost=0.00..862.00 rows=3 width=12)
-                     Hash Cond: upper.f2::double precision = subselect_tbl.f3 AND upper.f1 = subselect_tbl.f2
+                     Hash Cond: (((upper.f2)::double precision = subselect_tbl.f3) AND (upper.f1 = subselect_tbl.f2))
                      ->  Seq Scan on subselect_tbl upper  (cost=0.00..431.00 rows=3 width=16)
                      ->  Hash  (cost=431.00..431.00 rows=3 width=12)
                            ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=3 width=12)
                                  Hash Key: subselect_tbl.f2
                                  ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=12)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.75.0
 (13 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f3 IN (SELECT upper.f1 + f2 FROM SUBSELECT_TBL
                WHERE f2 = CAST(f3 AS integer)) ORDER BY 2,3;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..1324033.89 rows=3 width=20)
+                                                      QUERY PLAN                                                       
+-----------------------------------------------------------------------------------------------------------------------
+ Result  (cost=0.00..1324033.89 rows=8 width=20)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324033.89 rows=8 width=12)
          Merge Key: upper.f1, upper.f3
          ->  Sort  (cost=0.00..1324033.89 rows=3 width=12)
@@ -1600,37 +1483,35 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f3 AS "Second Field"
                              ->  Materialize  (cost=0.00..431.00 rows=4 width=4)
                                    ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=4 width=4)
                                          ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=2 width=4)
-                                               Filter: f2 = f3::integer
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+                                               Filter: (f2 = int4(f3))
 (14 rows)
 
 EXPLAIN SELECT '' AS five, f1 AS "Correlated Field"
   FROM SUBSELECT_TBL
   WHERE (f1, f2) IN (SELECT f2, CAST(f3 AS int4) FROM SUBSELECT_TBL
                      WHERE f3 IS NOT NULL) ORDER BY 2;
-                                                    QUERY PLAN                                                     
--------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=6.67..6.69 rows=8 width=4)
+                                                        QUERY PLAN                                                         
+---------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=2.19..2.29 rows=7 width=36)
    Merge Key: subselect_tbl.f1
-   ->  Sort  (cost=6.67..6.69 rows=3 width=4)
+   ->  Sort  (cost=2.19..2.20 rows=2 width=36)
          Sort Key: subselect_tbl.f1
-         ->  Hash Semi Join  (cost=3.33..6.55 rows=3 width=4)
-               Hash Cond: subselect_tbl.f1 = subselect_tbl_1.f2 AND subselect_tbl.f2 = subselect_tbl_1.f3::integer
-               ->  Seq Scan on subselect_tbl  (cost=0.00..3.08 rows=3 width=8)
-               ->  Hash  (cost=3.22..3.22 rows=3 width=12)
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..3.22 rows=3 width=12)
+         ->  Hash Semi Join  (cost=1.11..2.18 rows=2 width=36)
+               Hash Cond: ((subselect_tbl.f1 = subselect_tbl_1.f2) AND (subselect_tbl.f2 = (subselect_tbl_1.f3)::integer))
+               ->  Seq Scan on subselect_tbl  (cost=0.00..1.03 rows=3 width=8)
+               ->  Hash  (cost=1.07..1.07 rows=2 width=12)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..1.07 rows=2 width=12)
                            Hash Key: subselect_tbl_1.f2
-                           ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..3.08 rows=3 width=12)
-                                 Filter: f3 IS NOT NULL
- Optimizer: Postgres query optimizer
+                           ->  Seq Scan on subselect_tbl subselect_tbl_1  (cost=0.00..1.03 rows=2 width=12)
+                                 Filter: (f3 IS NOT NULL)
 (13 rows)
 
 -- Test simplify group-by/order-by inside subquery if sublink pull-up is possible
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1 GROUP BY f2);
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Result  (cost=0.00..862.00 rows=8 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=8 width=8)
          ->  Hash Semi Join  (cost=0.00..862.00 rows=3 width=8)
@@ -1638,14 +1519,13 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                ->  Seq Scan on subselect_tbl upper  (cost=0.00..431.00 rows=3 width=8)
                ->  Hash  (cost=431.00..431.00 rows=3 width=8)
                      ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (8 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1  GROUP BY f2 LIMIT 3);
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
  Result  (cost=0.00..1324038.67 rows=8 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324038.67 rows=8 width=8)
          ->  Seq Scan on subselect_tbl upper  (cost=0.00..1324038.67 rows=3 width=8)
@@ -1659,14 +1539,13 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                                    ->  Materialize  (cost=0.00..431.00 rows=8 width=8)
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=8 width=8)
                                                ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1 ORDER BY f2);
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Result  (cost=0.00..862.00 rows=8 width=16)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.00 rows=8 width=8)
          ->  Hash Semi Join  (cost=0.00..862.00 rows=3 width=8)
@@ -1675,17 +1554,16 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                      Filter: (NOT (f1 IS NULL))
                ->  Hash  (cost=431.00..431.00 rows=3 width=8)
                      ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
   FROM SUBSELECT_TBL upper
   WHERE f1 IN (SELECT f2 FROM SUBSELECT_TBL WHERE f1 = upper.f1  ORDER BY f2 LIMIT 3);
-                                                           QUERY PLAN                                                            
----------------------------------------------------------------------------------------------------------------------------------
- Result  (cost=0.00..1324038.66 rows=8 width=16)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324038.66 rows=8 width=8)
-         ->  Seq Scan on subselect_tbl upper  (cost=0.00..1324038.66 rows=3 width=8)
+                                                         QUERY PLAN                                                          
+-----------------------------------------------------------------------------------------------------------------------------
+ Result  (cost=0.00..1324039.04 rows=8 width=16)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1324039.04 rows=8 width=8)
+         ->  Seq Scan on subselect_tbl upper  (cost=0.00..1324039.03 rows=3 width=8)
                Filter: ((NOT (f1 IS NULL)) AND (SubPlan 1))
                SubPlan 1
                  ->  Limit  (cost=0.00..431.01 rows=1 width=4)
@@ -1696,7 +1574,6 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
                                    ->  Materialize  (cost=0.00..431.00 rows=8 width=8)
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=8 width=8)
                                                ->  Seq Scan on subselect_tbl  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (14 rows)
 
 --
@@ -1706,129 +1583,39 @@ EXPLAIN SELECT '' AS six, f1 AS "Correlated Field", f2 AS "Second Field"
 EXPLAIN select count(*) from
   (select 1 from tenk1 a
    where unique1 IN (select hundred from tenk1 b)) ss;
-                                                          QUERY PLAN                                                           
--------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..864.06 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..864.06 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..864.06 rows=1 width=8)
-               ->  Hash Join  (cost=0.00..864.06 rows=34 width=1)
-                     Hash Cond: (a.unique1 = b.hundred)
-                     ->  Seq Scan on tenk1 a  (cost=0.00..431.50 rows=3334 width=4)
-                     ->  Hash  (cost=431.94..431.94 rows=34 width=4)
-                           ->  GroupAggregate  (cost=0.00..431.94 rows=34 width=4)
-                                 Group Key: b.hundred
-                                 ->  Sort  (cost=0.00..431.94 rows=34 width=4)
-                                       Sort Key: b.hundred
-                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.93 rows=34 width=4)
-                                             Hash Key: b.hundred
-                                             ->  Streaming HashAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                                   Group Key: b.hundred
-                                                   ->  Seq Scan on tenk1 b  (cost=0.00..431.50 rows=3334 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select 1 from tenk1 a
+                         ^
 EXPLAIN select count(distinct ss.ten) from
   (select ten from tenk1 a
    where unique1 IN (select hundred from tenk1 b)) ss;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..864.09 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..864.09 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..864.09 rows=1 width=8)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..864.09 rows=34 width=4)
-                     Hash Key: a.ten
-                     ->  Hash Join  (cost=0.00..864.09 rows=34 width=4)
-                           Hash Cond: (a.unique1 = b.hundred)
-                           ->  Seq Scan on tenk1 a  (cost=0.00..431.50 rows=3334 width=8)
-                           ->  Hash  (cost=431.93..431.93 rows=34 width=4)
-                                 ->  GroupAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                       Group Key: b.hundred
-                                       ->  Sort  (cost=0.00..431.93 rows=34 width=4)
-                                             Sort Key: b.hundred
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.93 rows=34 width=4)
-                                                   Hash Key: b.hundred
-                                                   ->  Streaming HashAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                                         Group Key: b.hundred
-                                                         ->  Seq Scan on tenk1 b  (cost=0.00..431.50 rows=3334 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select ten from tenk1 a
+                           ^
 EXPLAIN select count(*) from
   (select 1 from tenk1 a
    where unique1 IN (select distinct hundred from tenk1 b)) ss;
-                                                          QUERY PLAN                                                           
--------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..864.06 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..864.06 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..864.06 rows=1 width=8)
-               ->  Hash Semi Join  (cost=0.00..864.06 rows=34 width=1)
-                     Hash Cond: (a.unique1 = b.hundred)
-                     ->  Seq Scan on tenk1 a  (cost=0.00..431.50 rows=3334 width=4)
-                     ->  Hash  (cost=431.94..431.94 rows=34 width=4)
-                           ->  GroupAggregate  (cost=0.00..431.94 rows=34 width=4)
-                                 Group Key: b.hundred
-                                 ->  Sort  (cost=0.00..431.94 rows=34 width=4)
-                                       Sort Key: b.hundred
-                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.93 rows=34 width=4)
-                                             Hash Key: b.hundred
-                                             ->  Streaming HashAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                                   Group Key: b.hundred
-                                                   ->  Seq Scan on tenk1 b  (cost=0.00..431.50 rows=3334 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select 1 from tenk1 a
+                         ^
 EXPLAIN select count(distinct ss.ten) from
   (select ten from tenk1 a
    where unique1 IN (select distinct hundred from tenk1 b)) ss;
-                                                             QUERY PLAN                                                              
--------------------------------------------------------------------------------------------------------------------------------------
- Finalize Aggregate  (cost=0.00..864.09 rows=1 width=8)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..864.09 rows=1 width=8)
-         ->  Partial Aggregate  (cost=0.00..864.09 rows=1 width=8)
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..864.09 rows=34 width=4)
-                     Hash Key: a.ten
-                     ->  Hash Semi Join  (cost=0.00..864.09 rows=34 width=4)
-                           Hash Cond: (a.unique1 = b.hundred)
-                           ->  Seq Scan on tenk1 a  (cost=0.00..431.50 rows=3334 width=8)
-                           ->  Hash  (cost=431.93..431.93 rows=34 width=4)
-                                 ->  GroupAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                       Group Key: b.hundred
-                                       ->  Sort  (cost=0.00..431.93 rows=34 width=4)
-                                             Sort Key: b.hundred
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.93 rows=34 width=4)
-                                                   Hash Key: b.hundred
-                                                   ->  Streaming HashAggregate  (cost=0.00..431.93 rows=34 width=4)
-                                                         Group Key: b.hundred
-                                                         ->  Seq Scan on tenk1 b  (cost=0.00..431.50 rows=3334 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
-(19 rows)
-
+ERROR:  relation "tenk1" does not exist
+LINE 2:   (select ten from tenk1 a
+                           ^
 --
 -- Commit 41efb83 remove unused subplans in planner stage, it
 -- will shows only the subplan actually be used.
 --
 EXPLAIN SELECT EXISTS(SELECT * FROM tenk1 WHERE tenk1.unique1 = tenk2.unique1) FROM tenk2 LIMIT 1;
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
- Limit  (cost=0.00..866.23 rows=1 width=1)
-   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..866.23 rows=1 width=1)
-         ->  Limit  (cost=0.00..866.23 rows=1 width=1)
-               ->  HashAggregate  (cost=0.00..866.23 rows=3334 width=1)
-                     Group Key: tenk2.unique1, tenk2.ctid, tenk2.gp_segment_id, (true)
-                     ->  Hash Left Join  (cost=0.00..864.63 rows=3334 width=15)
-                           Hash Cond: (tenk2.unique1 = tenk1.unique1)
-                           ->  Seq Scan on tenk2  (cost=0.00..431.50 rows=3334 width=14)
-                           ->  Hash  (cost=431.54..431.54 rows=3334 width=5)
-                                 ->  Seq Scan on tenk1  (cost=0.00..431.50 rows=3334 width=4)
- Optimizer: GPORCA
-(11 rows)
-
+ERROR:  relation "tenk2" does not exist
+LINE 1: ...M tenk1 WHERE tenk1.unique1 = tenk2.unique1) FROM tenk2 LIMI...
+                                                             ^
 SELECT EXISTS(SELECT * FROM tenk1 WHERE tenk1.unique1 = tenk2.unique1) FROM tenk2 LIMIT 1;
- exists 
---------
- t
-(1 row)
-
+ERROR:  relation "tenk2" does not exist
+LINE 1: ...M tenk1 WHERE tenk1.unique1 = tenk2.unique1) FROM tenk2 LIMI...
+                                                             ^
 --
 -- Ensure that NOT is not lost during subquery pull-up
 --
@@ -1840,14 +1627,6 @@ SELECT 1 AS col1 WHERE NOT (SELECT 1 = 1);
 --
 -- Test sane behavior in case of semi join semantics
 --
--- start_ignore
-DROP TABLE IF EXISTS dedup_test1;
-NOTICE:  table "dedup_test1" does not exist, skipping
-DROP TABLE IF EXISTS dedup_test2;
-NOTICE:  table "dedup_test2" does not exist, skipping
-DROP TABLE IF EXISTS dedup_test3;
-NOTICE:  table "dedup_test3" does not exist, skipping
--- end_ignore
 CREATE TABLE dedup_test1 ( a int, b int ) DISTRIBUTED BY (a);
 CREATE TABLE dedup_test2 ( e int, f int ) DISTRIBUTED BY (e);
 CREATE TABLE dedup_test3 ( a int, b int, c int) DISTRIBUTED BY (a) PARTITION BY RANGE(c) (START(1) END(2) EVERY(1)); 
@@ -1881,8 +1660,7 @@ EXPLAIN SELECT * FROM dedup_test1 INNER JOIN dedup_test2 ON dedup_test1.a= dedup
                                                          Sort Key: dedup_test3.a
                                                          ->  Redistribute Motion 3:3  (slice3; segments: 3)  (cost=0.00..431.00 rows=4 width=4)
                                                                ->  Dynamic Seq Scan on dedup_test3  (cost=0.00..431.00 rows=4 width=4)
-                                                                     Number of partitions to scan: 1 
- Optimizer: Pivotal Optimizer (GPORCA)
+                                                                     Number of partitions to scan: 1 (out of 1)
 (23 rows)
 
 SELECT * FROM dedup_test1 INNER JOIN dedup_test2 ON dedup_test1.a= dedup_test2.e WHERE (a) IN (SELECT a FROM dedup_test3);
@@ -1901,7 +1679,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN 
          ->  Result  (cost=0.00..0.00 rows=0 width=12)
                One-Time Filter: false
          ->  Seq Scan on dedup_test1  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN (SELECT a FROM dedup_test1);
@@ -1913,7 +1690,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND dedup_test3.b IN 
          ->  Result  (cost=0.00..0.00 rows=0 width=12)
                One-Time Filter: false
          ->  Seq Scan on dedup_test1  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND EXISTS (SELECT b FROM dedup_test1) AND dedup_test3.b IN (SELECT b FROM dedup_test1);
@@ -1925,7 +1701,6 @@ EXPLAIN SELECT * FROM dedup_test3, dedup_test1 WHERE c = 7 AND EXISTS (SELECT b 
          ->  Result  (cost=0.00..0.00 rows=0 width=12)
                One-Time Filter: false
          ->  Seq Scan on dedup_test1  (cost=0.00..431.00 rows=2 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 -- More dedup semi-join tests.
@@ -1956,7 +1731,6 @@ select * from dedup_reptab r where r.a in (select t.a/10 from dedup_tab t);
                            ->  Seq Scan on dedup_tab t
          ->  Hash
                ->  Seq Scan on dedup_reptab r
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from dedup_reptab r where r.a in (select t.a/10 from dedup_tab t);
@@ -2003,21 +1777,20 @@ select * from dedup_srf() r(a) where r.a in (select t.a/10 from dedup_tab t);
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: ((t.a / 10))
                      ->  Seq Scan on dedup_tab t
- Optimizer: Pivotal Optimizer (GPORCA) version 3.94.0
 (10 rows)
 
 select * from dedup_srf() r(a) where r.a in (select t.a/10 from dedup_tab t);
  a 
 ---
- 1
  2
  3
+ 1
 (3 rows)
 
 explain (costs off)
 select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab t);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                              QUERY PLAN                               
+-----------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
          Hash Cond: (dedup_srf_stable.dedup_srf_stable = ((t.a / 10)))
@@ -2028,7 +1801,6 @@ select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab
                ->  Redistribute Motion 3:3  (slice3; segments: 3)
                      Hash Key: ((t.a / 10))
                      ->  Seq Scan on dedup_tab t
- Optimizer: Pivotal Optimizer (GPORCA) version 3.94.0
 (11 rows)
 
 select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2041,8 +1813,8 @@ select * from dedup_srf_stable() r(a) where r.a in (select t.a/10 from dedup_tab
 
 explain (costs off)
 select * from dedup_srf_volatile() r(a) where r.a in (select t.a/10 from dedup_tab t);
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                QUERY PLAN                                 
+---------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
          Hash Cond: (dedup_srf_volatile.dedup_srf_volatile = ((t.a / 10)))
@@ -2053,7 +1825,6 @@ select * from dedup_srf_volatile() r(a) where r.a in (select t.a/10 from dedup_t
                ->  Redistribute Motion 3:3  (slice3; segments: 3)
                      Hash Key: ((t.a / 10))
                      ->  Seq Scan on dedup_tab t
- Optimizer: Pivotal Optimizer (GPORCA) version 3.94.0
 (11 rows)
 
 select * from dedup_srf_volatile() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2093,7 +1864,6 @@ select * from dedup_func() r(a) where r.a in (select t.a/10 from dedup_tab t);
                            ->  Seq Scan on dedup_tab t
          ->  Hash
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from dedup_func() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2118,7 +1888,6 @@ select * from dedup_func_stable() r(a) where r.a in (select t.a/10 from dedup_ta
                            ->  Seq Scan on dedup_tab t
          ->  Hash
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from dedup_func_stable() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2143,7 +1912,6 @@ select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_
                            ->  Seq Scan on dedup_tab t
          ->  Hash
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_tab t);
@@ -2156,8 +1924,6 @@ select * from dedup_func_volatile() r(a) where r.a in (select t.a/10 from dedup_
 -- Test init/main plan are not both parallel
 --
 create table init_main_plan_parallel (c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- case 1: init plan is parallel, main plan is not.
 select relname from pg_class where exists(select * from init_main_plan_parallel);
  relname 
@@ -2199,8 +1965,6 @@ WHERE A.C01 IN(SELECT C02 FROM TEST_IN);
 -- mutate a plan tree (plan_tree_mutator()).
 --
 create temp table onerowtmp as select 1;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named '?column?' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select val.x
   from generate_series(1,10) as s(i),
   lateral (
@@ -2230,7 +1994,6 @@ where s.i < 10 and val.x < 110;
 
 -- EXISTS sublink simplication
 drop table if exists simplify_sub;
-NOTICE:  table "simplify_sub" does not exist, skipping
 create table simplify_sub (i int) distributed by (i);
 insert into simplify_sub values (1);
 insert into simplify_sub values (2);
@@ -2238,8 +2001,8 @@ analyze simplify_sub;
 -- limit n
 explain (costs off)
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2253,7 +2016,6 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (14 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
@@ -2265,8 +2027,8 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2279,7 +2041,6 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (13 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 1);
@@ -2289,8 +2050,8 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
-                      QUERY PLAN                      
-------------------------------------------------------
+                 QUERY PLAN                 
+--------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop Semi Join
          Join Filter: true
@@ -2299,7 +2060,6 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
          ->  Limit
                ->  Result
                      One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (9 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
@@ -2309,15 +2069,14 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop Anti Join
          Join Filter: true
          ->  Seq Scan on simplify_sub t1
          ->  Result
                One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (7 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit 0);
@@ -2329,8 +2088,8 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
-                        QUERY PLAN                         
------------------------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
          Hash Cond: (t1.i = t2.i)
@@ -2338,27 +2097,25 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                Filter: (NOT (i IS NULL))
          ->  Hash
                ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (8 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
  i 
 ---
- 2
  1
+ 2
 (2 rows)
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
-                        QUERY PLAN                         
------------------------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Anti Join
          Hash Cond: (t1.i = t2.i)
          ->  Seq Scan on simplify_sub t1
          ->  Hash
                ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (7 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit all);
@@ -2368,8 +2125,8 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
-                        QUERY PLAN                         
------------------------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Semi Join
          Hash Cond: (t1.i = t2.i)
@@ -2377,27 +2134,25 @@ select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where 
                Filter: (NOT (i IS NULL))
          ->  Hash
                ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (8 rows)
 
 select * from simplify_sub t1 where exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
  i 
 ---
- 2
  1
+ 2
 (2 rows)
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
-                        QUERY PLAN                         
------------------------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Anti Join
          Hash Cond: (t1.i = t2.i)
          ->  Seq Scan on simplify_sub t1
          ->  Hash
                ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (7 rows)
 
 select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 where t1.i = t2.i limit NULL);
@@ -2408,27 +2163,25 @@ select * from simplify_sub t1 where not exists (select 1 from simplify_sub t2 wh
 -- aggregates without GROUP BY or HAVING
 explain (costs off)
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on simplify_sub t1
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (3 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
  i 
 ---
- 1
  2
+ 1
 (2 rows)
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
-                      QUERY PLAN                      
-------------------------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (3 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i);
@@ -2438,11 +2191,10 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
-                      QUERY PLAN                      
-------------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on simplify_sub t1
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (3 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
@@ -2454,11 +2206,10 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
-                      QUERY PLAN                      
-------------------------------------------------------
+        QUERY PLAN        
+--------------------------
  Result
    One-Time Filter: false
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
 (3 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 0);
@@ -2468,8 +2219,8 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2482,7 +2233,6 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (13 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
@@ -2492,8 +2242,8 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2506,7 +2256,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (13 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset 1);
@@ -2518,8 +2267,8 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
 
 explain (costs off)
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2532,7 +2281,6 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (13 rows)
 
 select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
@@ -2544,8 +2292,8 @@ select * from simplify_sub t1 where exists (select sum(t2.i) from simplify_sub t
 
 explain (costs off)
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
-                                  QUERY PLAN                                   
--------------------------------------------------------------------------------
+                                QUERY PLAN                                
+--------------------------------------------------------------------------
  Result
    Filter: (SubPlan 1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
@@ -2558,7 +2306,6 @@ select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_s
                        ->  Materialize
                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                    ->  Seq Scan on simplify_sub t2
- Optimizer: Pivotal Optimizer (GPORCA) version 3.55.0
 (13 rows)
 
 select * from simplify_sub t1 where not exists (select sum(t2.i) from simplify_sub t2 where t1.i = t2.i offset NULL);
@@ -2581,8 +2328,8 @@ analyze bar;
 analyze baz;
 explain (verbose, costs off)
 select * from foo left outer join baz on (select bar.i from bar where bar.i = foo.i) + 1  = baz.j;
-                                       QUERY PLAN                                        
------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: foo.i, foo.j, baz.i, baz.j
    ->  Hash Right Join
@@ -2610,8 +2357,6 @@ select * from foo left outer join baz on (select bar.i from bar where bar.i = fo
                                                Output: bar.i
                                                ->  Seq Scan on subselect_gp.bar
                                                      Output: bar.i
- Optimizer: Postgres query optimizer
- Settings: optimizer=on
 (29 rows)
 
 select * from foo left outer join baz on (select bar.i from bar where bar.i = foo.i) + 1  = baz.j;
@@ -2640,8 +2385,8 @@ explain (verbose, costs off)
 select * from foo where
   (case when foo.i in (select a.i from baz a) then foo.i else null end) in
   (select b.i from baz b);
-                          QUERY PLAN                          
---------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Result
    Output: foo.i, foo.j
    Filter: (SubPlan 2)
@@ -2665,8 +2410,6 @@ select * from foo where
                  Output: b.i
                  ->  Seq Scan on subselect_gp.baz b
                        Output: b.i
- Optimizer: Pivotal Optimizer (GPORCA) version 3.93.0
- Settings: optimizer=on
 (25 rows)
 
 select * from foo where
@@ -2674,12 +2417,12 @@ select * from foo where
   (select b.i from baz b);
  i  | j  
 ----+----
-  6 |  6
   7 |  7
- 10 | 10
-  5 |  5
   8 |  8
+  5 |  5
+  6 |  6
   9 |  9
+ 10 | 10
 (6 rows)
 
 -- When creating plan with subquery and CTE, it sets the useless flow for the plan.
@@ -2689,11 +2432,7 @@ select * from foo where
 -- unexpected gang size: XX
 -- This related to issue: https://github.com/GreengageDB/greengage/issues/12371
 create table extra_flow_dist(a int, b int, c date);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table extra_flow_dist1(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into extra_flow_dist select i, i, '1949-10-01'::date from generate_series(1, 10)i;
 insert into extra_flow_dist1 select i, i from generate_series(20, 22)i;
 -- case 1 subplan with outer general locus (CTE and subquery)
@@ -2706,8 +2445,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Nested Loop
    Output: ((SubPlan 1)), extra_flow_dist1.a, extra_flow_dist1.b
    Join Filter: true
@@ -2734,8 +2473,7 @@ where dt < '2010-01-01'::date;
                Output: extra_flow_dist1.a, extra_flow_dist1.b
                ->  Seq Scan on subselect_gp.extra_flow_dist1
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Pivotal Optimizer (GPORCA)
-(27 rows)
+(28 rows)
 
 with run_dt as (
 	select
@@ -2765,8 +2503,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: ((SubPlan 1)), extra_flow_dist1.a, extra_flow_dist1.b
    ->  Nested Loop
@@ -2791,8 +2529,7 @@ where dt < '2010-01-01'::date;
                                                Output: extra_flow_dist.b, extra_flow_dist.c
                                                ->  Seq Scan on subselect_gp.extra_flow_dist
                                                      Output: extra_flow_dist.b, extra_flow_dist.c
- Optimizer: Pivotal Optimizer (GPORCA)
-(23 rows)
+(26 rows)
 
 with run_dt as (
 	select
@@ -2805,8 +2542,8 @@ select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
      dt     | a  | b  
 ------------+----+----
- 10-01-1949 | 22 | 22
  10-01-1949 | 21 | 21
+ 10-01-1949 | 22 | 22
  10-01-1949 | 20 | 20
 (3 rows)
 
@@ -2820,8 +2557,8 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Nested Loop
    Output: ((SubPlan 1)), extra_flow_dist1.a, extra_flow_dist1.b
    Join Filter: true
@@ -2851,8 +2588,7 @@ where dt < '2010-01-01'::date;
                Output: extra_flow_dist1.a, extra_flow_dist1.b
                ->  Seq Scan on subselect_gp.extra_flow_dist1
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Pivotal Optimizer (GPORCA)
-(30 rows)
+(31 rows)
 
 with run_dt as (
 	select
@@ -2865,9 +2601,9 @@ select * from run_dt, extra_flow_dist1
 where dt < '2010-01-01'::date;
      dt     | a  | b  
 ------------+----+----
- 10-01-1949 | 22 | 22
- 10-01-1949 | 20 | 20
  10-01-1949 | 21 | 21
+ 10-01-1949 | 20 | 20
+ 10-01-1949 | 22 | 22
 (3 rows)
 
 -- case 4 subplan with outer segment general locus without param in subplan (CTE and subquery)
@@ -2879,13 +2615,13 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < extra_flow_dist1.a;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: extra_flow_rand.a, (max(1)), extra_flow_dist1.a, extra_flow_dist1.b
+   Output: extra_flow_rand.a, (max(1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
-         Output: extra_flow_rand.a, (max(1)), extra_flow_dist1.a, extra_flow_dist1.b
-         Join Filter: ((max(1)) < extra_flow_dist1.a)
+         Output: extra_flow_rand.a, (max(1)), vector_region.c1, vector_region.c2
+         Join Filter: ((max(1)) < vector_region.c1)
          ->  Nested Loop Left Join
                Output: extra_flow_rand.a, (max(1))
                Inner Unique: true
@@ -2904,12 +2640,13 @@ where dt < extra_flow_dist1.a;
                      ->  Aggregate
                            Output: max(1)
                            ->  Result
-         ->  Materialize
-               Output: extra_flow_dist1.a, extra_flow_dist1.b
-               ->  Seq Scan on subselect_gp.extra_flow_dist1
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.c1, vector_region.c2
+               ->  Materialize
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
-(28 rows)
+                     ->  Seq Scan on subselect_gp.extra_flow_dist1
+                           Output: extra_flow_dist1.a, extra_flow_dist1.b
+(31 rows)
 
 -- case 5 for subplan with outer entry locus without param in subplan (CTE and subquery)
 explain (verbose, costs off) with run_dt as (
@@ -2920,13 +2657,13 @@ explain (verbose, costs off) with run_dt as (
 )
 select * from run_dt, extra_flow_dist1
 where dt < extra_flow_dist1.a;
-                                      QUERY PLAN                                      
---------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: pg_class.relnatts, (max(1)), extra_flow_dist1.a, extra_flow_dist1.b
+   Output: pg_class.relnatts, (max(1)), vector_region.c1, vector_region.c2
    ->  Nested Loop
-         Output: pg_class.relnatts, (max(1)), extra_flow_dist1.a, extra_flow_dist1.b
-         Join Filter: ((max(1)) < extra_flow_dist1.a)
+         Output: pg_class.relnatts, (max(1)), vector_region.c1, vector_region.c2
+         Join Filter: ((max(1)) < vector_region.c1)
          ->  Broadcast Motion 1:3  (slice2)
                Output: pg_class.relnatts, (max(1))
                ->  Nested Loop Left Join
@@ -2947,12 +2684,13 @@ where dt < extra_flow_dist1.a;
                            ->  Aggregate
                                  Output: max(1)
                                  ->  Result
-         ->  Materialize
-               Output: extra_flow_dist1.a, extra_flow_dist1.b
-               ->  Seq Scan on subselect_gp.extra_flow_dist1
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.c1, vector_region.c2
+               ->  Materialize
                      Output: extra_flow_dist1.a, extra_flow_dist1.b
- Optimizer: Postgres query optimizer
-(30 rows)
+                     ->  Seq Scan on subselect_gp.extra_flow_dist1
+                           Output: extra_flow_dist1.a, extra_flow_dist1.b
+(33 rows)
 
 -- case 6 without CTE, nested subquery should not add extral flow
 explain (verbose, costs off) select * from (
@@ -3031,8 +2769,6 @@ where dt < '2010-01-01'::date;
                                                                        Output: extra_flow_dist_1.b, extra_flow_dist_1.c
                                                                        ->  Seq Scan on subselect_gp.extra_flow_dist extra_flow_dist_1
                                                                              Output: extra_flow_dist_1.b, extra_flow_dist_1.c
- Optimizer: GPORCA
- Settings: optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
 (59 rows)
 
 -- Check DISTINCT ON clause and ORDER BY clause in SubLink, See https://github.com/GreengageDB/greengage/issues/12656.
@@ -3048,29 +2784,29 @@ insert into issue_12656 values (1, 10001), (1, 10002);
 -- case 1, check basic DISTINCT ON
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: issue_12656.i, issue_12656.j
    ->  Hash Join
          Output: issue_12656.i, issue_12656.j
          Inner Unique: true
-         Hash Cond: ((issue_12656.i = issue_12656_1.i) AND (issue_12656.j = issue_12656_1.j))
+         Hash Cond: ((issue_12656.i = vector_region.i) AND (issue_12656.j = vector_region.j))
          ->  Seq Scan on subselect_gp.issue_12656
                Output: issue_12656.i, issue_12656.j
          ->  Hash
-               Output: issue_12656_1.i, issue_12656_1.j
+               Output: vector_region.i, vector_region.j
                ->  Unique
-                     Output: issue_12656_1.i, issue_12656_1.j
-                     Group Key: issue_12656_1.i
-                     ->  Sort
-                           Output: issue_12656_1.i, issue_12656_1.j
-                           Sort Key: issue_12656_1.i
-                           ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                     Output: vector_region.i, vector_region.j
+                     Group Key: vector_region.i
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.i, vector_region.j
+                           ->  Sort
                                  Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
- Settings: optimizer=on
-(20 rows)
+                                 Sort Key: issue_12656_1.i
+                                 ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                                       Output: issue_12656_1.i, issue_12656_1.j
+(22 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656);
  i |   j   
@@ -3081,29 +2817,29 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
 -- case 2, check DISTINCT ON and ORDER BY
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j asc);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: issue_12656.i, issue_12656.j
    ->  Hash Join
          Output: issue_12656.i, issue_12656.j
          Inner Unique: true
-         Hash Cond: ((issue_12656.i = issue_12656_1.i) AND (issue_12656.j = issue_12656_1.j))
+         Hash Cond: ((issue_12656.i = vector_region.c1) AND (issue_12656.j = vector_region.c2))
          ->  Seq Scan on subselect_gp.issue_12656
                Output: issue_12656.i, issue_12656.j
          ->  Hash
-               Output: issue_12656_1.i, issue_12656_1.j
+               Output: vector_region.c1, vector_region.c2
                ->  Unique
-                     Output: issue_12656_1.i, issue_12656_1.j
-                     Group Key: issue_12656_1.i
-                     ->  Sort
-                           Output: issue_12656_1.i, issue_12656_1.j
-                           Sort Key: issue_12656_1.i, issue_12656_1.j
-                           ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                     Output: vector_region.c1, vector_region.c2
+                     Group Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Sort
                                  Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
- Settings: optimizer=on
-(20 rows)
+                                 Sort Key: issue_12656_1.i, issue_12656_1.j
+                                 ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                                       Output: issue_12656_1.i, issue_12656_1.j
+(22 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j asc);
  i |   j   
@@ -3113,29 +2849,29 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
 
 explain (costs off, verbose)
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j desc);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                               QUERY PLAN                                                
+---------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: issue_12656.i, issue_12656.j
    ->  Hash Join
          Output: issue_12656.i, issue_12656.j
          Inner Unique: true
-         Hash Cond: ((issue_12656.i = issue_12656_1.i) AND (issue_12656.j = issue_12656_1.j))
+         Hash Cond: ((issue_12656.i = vector_region.c1) AND (issue_12656.j = vector_region.c2))
          ->  Seq Scan on subselect_gp.issue_12656
                Output: issue_12656.i, issue_12656.j
          ->  Hash
-               Output: issue_12656_1.i, issue_12656_1.j
+               Output: vector_region.c1, vector_region.c2
                ->  Unique
-                     Output: issue_12656_1.i, issue_12656_1.j
-                     Group Key: issue_12656_1.i
-                     ->  Sort
-                           Output: issue_12656_1.i, issue_12656_1.j
-                           Sort Key: issue_12656_1.i, issue_12656_1.j DESC
-                           ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                     Output: vector_region.c1, vector_region.c2
+                     Group Key: vector_region.c1
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.c1, vector_region.c2
+                           ->  Sort
                                  Output: issue_12656_1.i, issue_12656_1.j
- Optimizer: Postgres query optimizer
- Settings: optimizer=on
-(20 rows)
+                                 Sort Key: issue_12656_1.i, issue_12656_1.j DESC
+                                 ->  Seq Scan on subselect_gp.issue_12656 issue_12656_1
+                                       Output: issue_12656_1.i, issue_12656_1.j
+(22 rows)
 
 select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issue_12656 order by i, j desc);
  i |   j   
@@ -3146,22 +2882,23 @@ select * from issue_12656 where (i, j) in (select distinct on (i) i, j from issu
 -- case 3, check correlated DISTINCT ON
 explain select * from issue_12656 a where (i, j) in
 (select distinct on (i) i, j from issue_12656 b where a.i=b.i order by i, j asc);
-                                                         QUERY PLAN                                                         
-----------------------------------------------------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..895.00 rows=43050 width=8)
-   ->  Seq Scan on issue_12656 a  (cost=0.00..321.00 rows=14350 width=8)
-         Filter: (SubPlan 1)
-         SubPlan 1
-           ->  Unique  (cost=9818.00..10033.25 rows=1000 width=8)
-                 ->  Sort  (cost=9818.00..10033.25 rows=86100 width=8)
-                       Sort Key: b.j
-                       ->  Result  (cost=0.00..2760.50 rows=86100 width=8)
-                             Filter: (a.i = b.i)
-                             ->  Materialize  (cost=0.00..1899.50 rows=86100 width=8)
-                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=8)
-                                         ->  Seq Scan on issue_12656 b  (cost=0.00..321.00 rows=28700 width=8)
- Optimizer: Postgres query optimizer
-(13 rows)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=14350 width=8)
+         ->  Seq Scan on issue_12656 a  (cost=0.00..321.00 rows=14350 width=8)
+               Filter: (SubPlan 1)
+               SubPlan 1
+                 ->  Unique  (cost=9818.00..10033.25 rows=1000 width=8)
+                       ->  Sort  (cost=9818.00..10033.25 rows=86100 width=8)
+                             Sort Key: vector_region_1.c2
+                             ->  Result  (cost=0.00..2760.50 rows=86100 width=8)
+                                   Filter: (a.i = vector_region_1.c1)
+                                   ->  Materialize  (cost=0.00..1899.50 rows=86100 width=8)
+                                         ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=8)
+                                               ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=8)
+                                                     ->  Seq Scan on issue_12656 b  (cost=0.00..321.00 rows=28700 width=8)
+(15 rows)
 
 select * from issue_12656 a where (i, j) in
 (select distinct on (i) i, j from issue_12656 b where a.i=b.i order by i, j asc);
@@ -3174,10 +2911,7 @@ select * from issue_12656 a where (i, j) in
 --- Test param info is preserved when bringing a path to OuterQuery locus
 ---
 drop table if exists param_t;
-NOTICE:  table "param_t" does not exist, skipping
 create table param_t (i int, j int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into param_t select i, i from generate_series(1,10)i;
 analyze param_t;
 explain (costs off)
@@ -3210,7 +2944,6 @@ select * from param_t a where a.i in
                        ->  Materialize
                              ->  Broadcast Motion 3:3  (slice4; segments: 3)
                                    ->  Seq Scan on param_t b
- Optimizer: Postgres query optimizer
 (23 rows)
 
 select * from param_t a where a.i in
@@ -3264,8 +2997,8 @@ with cte(table_oid, size) as
 select pc.relname, ts.size
 from pg_class pc, cte ts
 where pc.oid = ts.table_oid;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                  QUERY PLAN                                                                                                   
+---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: pc.relname, (sum((pg_relation_size((pg_class.oid)::regclass, 'main'::text))))
    ->  Nested Loop
@@ -3286,8 +3019,7 @@ where pc.oid = ts.table_oid;
                            Hash Key: pg_class.oid
                            ->  Seq Scan on pg_catalog.pg_class
                                  Output: pg_class.oid, pg_relation_size((pg_class.oid)::regclass, 'main'::text)
- Optimizer: Postgres query optimizer
-(21 rows)
+(22 rows)
 
 set gp_enable_multiphase_agg = off;
 explain (verbose on, costs off)
@@ -3306,8 +3038,8 @@ with cte(table_oid, size) as
 select pc.relname, ts.size
 from pg_class pc, cte ts
 where pc.oid = ts.table_oid;
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
+                                                                                                                   QUERY PLAN                                                                                                                    
+-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: pc.relname, (sum((pg_relation_size((pg_class.oid)::regclass, 'main'::text))))
    ->  Nested Loop
@@ -3328,8 +3060,7 @@ where pc.oid = ts.table_oid;
                            Hash Key: pg_class.oid
                            ->  Seq Scan on pg_catalog.pg_class
                                  Output: pg_class.oid, pg_relation_size((pg_class.oid)::regclass, 'main'::text)
- Optimizer: Postgres query optimizer
-(21 rows)
+(22 rows)
 
 reset gp_enable_multiphase_agg;
 reset enable_hashjoin;
@@ -3340,71 +3071,75 @@ create table sublink_outer_table(a int, b int) distributed by(b);
 create table sublink_inner_table(x int, y bigint) distributed by(y);
 set optimizer to off;
 explain select t.* from sublink_outer_table t join (select y ,10*avg(x) s from sublink_inner_table group by y) RR on RR.y = t.b and t.a > rr.s;
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                  
+--------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=436.00..1310.77 rows=28700 width=8)
-   ->  Hash Join  (cost=436.00..928.11 rows=9567 width=8)
-         Hash Cond: (t.b = sublink_inner_table.y)
-         Join Filter: ((t.a)::numeric > (('10'::numeric * avg(sublink_inner_table.x))))
-         ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=431.83..431.83 rows=333 width=40)
-               ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
-                     Group Key: sublink_inner_table.y
-                     ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
-(10 rows)
-
-explain select * from sublink_outer_table T where a > (select 10*avg(x) from sublink_inner_table R where T.b=R.y);
-                                                QUERY PLAN                                                
-----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=436.00..1310.77 rows=28700 width=8)
-   ->  Hash Join  (cost=436.00..928.11 rows=9567 width=8)
-         Hash Cond: (t.b = "Expr_SUBQUERY".csq_c0)
-         Join Filter: ((t.a)::numeric > "Expr_SUBQUERY".csq_c1)
-         ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=431.83..431.83 rows=333 width=40)
-               ->  Subquery Scan on "Expr_SUBQUERY"  (cost=423.50..431.83 rows=333 width=40)
-                     ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
-                           Group Key: r.y
-                           ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
-(11 rows)
-
-set enable_hashagg to off;
-explain select t.* from sublink_outer_table t join (select y ,10*avg(x) s from sublink_inner_table group by y) RR on RR.y = t.b and t.a > rr.s;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=2404.84..3279.62 rows=28700 width=8)
-   ->  Hash Join  (cost=2404.84..2896.95 rows=9567 width=8)
-         Hash Cond: (t.b = sublink_inner_table.y)
-         Join Filter: ((t.a)::numeric > (('10'::numeric * avg(sublink_inner_table.x))))
-         ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=2400.67..2400.67 rows=333 width=40)
-               ->  GroupAggregate  (cost=2197.59..2397.34 rows=333 width=40)
-                     Group Key: sublink_inner_table.y
-                     ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
-                           Sort Key: sublink_inner_table.y
-                           ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
+   ->  Custom Scan (VectorRegion)  (cost=436.00..928.11 rows=9567 width=8)
+         ->  Hash Join  (cost=436.00..928.11 rows=9567 width=8)
+               Hash Cond: (t.b = vector_region.c1)
+               Join Filter: ((t.a)::numeric > vector_region.c2)
+               ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=431.83..431.83 rows=333 width=40)
+                     ->  Custom Scan (VectorRegion)  (cost=423.50..428.50 rows=333 width=40)
+                           ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
+                                 Group Key: sublink_inner_table.y
+                                 ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
 (12 rows)
 
 explain select * from sublink_outer_table T where a > (select 10*avg(x) from sublink_inner_table R where T.b=R.y);
-                                                   QUERY PLAN                                                   
-----------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=2404.84..3279.62 rows=28700 width=8)
-   ->  Hash Join  (cost=2404.84..2896.95 rows=9567 width=8)
-         Hash Cond: (t.b = "Expr_SUBQUERY".csq_c0)
-         Join Filter: ((t.a)::numeric > "Expr_SUBQUERY".csq_c1)
-         ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
-         ->  Hash  (cost=2400.67..2400.67 rows=333 width=40)
-               ->  Subquery Scan on "Expr_SUBQUERY"  (cost=2197.59..2400.67 rows=333 width=40)
-                     ->  GroupAggregate  (cost=2197.59..2397.34 rows=333 width=40)
-                           Group Key: r.y
-                           ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
-                                 Sort Key: r.y
-                                 ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
- Optimizer: Postgres query optimizer
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=436.00..1310.77 rows=28700 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=436.00..928.11 rows=9567 width=8)
+         ->  Hash Join  (cost=436.00..928.11 rows=9567 width=8)
+               Hash Cond: (t.b = "Expr_SUBQUERY".csq_c0)
+               Join Filter: ((t.a)::numeric > "Expr_SUBQUERY".csq_c1)
+               ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=431.83..431.83 rows=333 width=40)
+                     ->  Subquery Scan on "Expr_SUBQUERY"  (cost=423.50..431.83 rows=333 width=40)
+                           ->  Custom Scan (VectorRegion)  (cost=423.50..428.50 rows=333 width=40)
+                                 ->  HashAggregate  (cost=423.50..428.50 rows=333 width=40)
+                                       Group Key: r.y
+                                       ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
 (13 rows)
+
+set enable_hashagg to off;
+explain select t.* from sublink_outer_table t join (select y ,10*avg(x) s from sublink_inner_table group by y) RR on RR.y = t.b and t.a > rr.s;
+                                                     QUERY PLAN                                                     
+--------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=2404.84..3279.62 rows=28700 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=2404.84..2896.95 rows=9567 width=8)
+         ->  Hash Join  (cost=2404.84..2896.95 rows=9567 width=8)
+               Hash Cond: (t.b = vector_region.c1)
+               Join Filter: ((t.a)::numeric > vector_region.c2)
+               ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=2400.67..2400.67 rows=333 width=40)
+                     ->  Custom Scan (VectorRegion)  (cost=2197.59..2397.34 rows=333 width=40)
+                           ->  GroupAggregate  (cost=2197.59..2397.34 rows=333 width=40)
+                                 Group Key: sublink_inner_table.y
+                                 ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
+                                       Sort Key: sublink_inner_table.y
+                                       ->  Seq Scan on sublink_inner_table  (cost=0.00..293.67 rows=25967 width=12)
+(14 rows)
+
+explain select * from sublink_outer_table T where a > (select 10*avg(x) from sublink_inner_table R where T.b=R.y);
+                                                         QUERY PLAN                                                         
+----------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=2404.84..3279.62 rows=28700 width=8)
+   ->  Custom Scan (VectorRegion)  (cost=2404.84..2896.95 rows=9567 width=8)
+         ->  Hash Join  (cost=2404.84..2896.95 rows=9567 width=8)
+               Hash Cond: (t.b = "Expr_SUBQUERY".csq_c0)
+               Join Filter: ((t.a)::numeric > "Expr_SUBQUERY".csq_c1)
+               ->  Seq Scan on sublink_outer_table t  (cost=0.00..321.00 rows=28700 width=8)
+               ->  Hash  (cost=2400.67..2400.67 rows=333 width=40)
+                     ->  Subquery Scan on "Expr_SUBQUERY"  (cost=2197.59..2400.67 rows=333 width=40)
+                           ->  Custom Scan (VectorRegion)  (cost=2197.59..2397.34 rows=333 width=40)
+                                 ->  GroupAggregate  (cost=2197.59..2397.34 rows=333 width=40)
+                                       Group Key: r.y
+                                       ->  Sort  (cost=2197.59..2262.51 rows=25967 width=12)
+                                             Sort Key: r.y
+                                             ->  Seq Scan on sublink_inner_table r  (cost=0.00..293.67 rows=25967 width=12)
+(15 rows)
 
 drop table sublink_outer_table;
 drop table sublink_inner_table;
@@ -3426,7 +3161,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
                      ->  Seq Scan on s
                            Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c);
@@ -3447,7 +3181,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                ->  Gather Motion 3:1  (slice2; segments: 3)
                      ->  Seq Scan on s
                            Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c limit 2);
@@ -3467,7 +3200,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
                      ->  Seq Scan on s
                            Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c, b);
@@ -3491,7 +3223,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                            Sort Key: s.b
                            ->  Seq Scan on s
                                  Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from r where b in (select b from s where c=10 order by r.c, b limit 2);
@@ -3511,7 +3242,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
                      ->  Seq Scan on s
                            Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 select * from r where b in (select b from s where c=10 order by c);
@@ -3535,7 +3265,6 @@ explain (costs off) select * from r where b in (select b from s where c=10 order
                            Sort Key: s.c
                            ->  Seq Scan on s
                                  Filter: (c = 10)
- Optimizer: Pivotal Optimizer (GPORCA)
 (13 rows)
 
 select * from r where b in (select b from s where c=10 order by c limit 2);
@@ -3558,38 +3287,35 @@ explain (COSTS OFF) with t0 AS (
         JOIN s as t ON  true
    )
 SELECT c FROM t0;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                         QUERY PLAN                                          
+---------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Nested Loop
                      ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                           ->  Nested Loop
-                                 ->  Seq Scan on r
-                                 ->  Materialize
-                                       ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                             ->  Seq Scan on s
-                     ->  Materialize
-                           ->  Seq Scan on s t
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Nested Loop
+                                       ->  Seq Scan on r
+                                       ->  Materialize
+                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                   ->  Seq Scan on s
+                     ->  Custom Scan (VectorRegion)
+                           ->  Materialize
+                                 ->  Seq Scan on s t
    SubPlan 1
      ->  Result
- Optimizer: Postgres-based planner
-(15 rows)
+(17 rows)
 
 -- Test push predicate into subquery
 -- more details could be found at https://github.com/GreengageDB/greengage/issues/8429
 CREATE TABLE foo_predicate_pushdown (a int, b  int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bar_predicate_pushdown (c int, d int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (costs off) select * from (   
  select distinct (select bar.c from bar_predicate_pushdown bar where c = foo.b) as ss from foo_predicate_pushdown foo
 ) ABC where ABC.ss = 5;
-                                              QUERY PLAN                                               
--------------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                           
+------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  GroupAggregate
          Group Key: ((SubPlan 1))
@@ -3606,7 +3332,6 @@ explain (costs off) select * from (
                                          ->  Materialize
                                                ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                                      ->  Seq Scan on bar_predicate_pushdown bar
- Optimizer: GPORCA
 (17 rows)
 
 DROP TABLE foo_predicate_pushdown;
@@ -3646,7 +3371,6 @@ explain (costs off) select * from table_left where exists (select 1 from table_r
          ->  Hash
                ->  Seq Scan on table_left
                      Filter: (NOT (l1 IS NULL))
- Optimizer: GPORCA
 (12 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3668,7 +3392,6 @@ explain (costs off) select * from table_left where l1 in (select r1 from table_r
                      ->  Seq Scan on table_right
          ->  Hash
                ->  Seq Scan on table_left
- Optimizer: GPORCA
 (11 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3692,7 +3415,6 @@ explain (costs off) select * from table_left where exists (select 1 from table_r
                Group Key: table_right.r1
                ->  Index Scan using table_right_idx on table_right
                      Index Cond: (r1 = table_left.l1)
- Optimizer: GPORCA
 (11 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3713,7 +3435,6 @@ explain (costs off) select * from table_left where l1 in (select r1 from table_r
                Group Key: table_right.r1
                ->  Index Scan using table_right_idx on table_right
                      Index Cond: (r1 = table_left.l1)
- Optimizer: GPORCA
 (10 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3743,7 +3464,6 @@ explain (costs off) select * from table_left where exists (select 1 from table_r
                            Hash Key: table_right.r1
                            ->  Dynamic Seq Scan on table_right
                                  Number of partitions to scan: 3 (out of 3)
- Optimizer: GPORCA
 (12 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3764,7 +3484,6 @@ explain (costs off) select * from table_left where l1 in (select r1 from table_r
                      Hash Key: table_right.r1
                      ->  Dynamic Seq Scan on table_right
                            Number of partitions to scan: 3 (out of 3)
- Optimizer: GPORCA
 (10 rows)
 
 select * from table_left where exists (select 1 from table_right where l1 = r1);
@@ -3779,8 +3498,6 @@ drop table table_right;
 -- test cross params of initplan
 -- https://github.com/GreengageDB/greengage/pull/165
 create table tmp (a varchar, b varchar, c varchar);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select (SELECT EXISTS
                  (SELECT
                   FROM pg_views
@@ -3800,7 +3517,6 @@ explain (costs off) select foo.a from foo where foo.a <= LEAST(foo.b, (SELECT 1)
          Filter: (a <= LEAST(b, (SubPlan 1), NULL::integer))
          SubPlan 1
            ->  Result
- Optimizer: GPORCA
 (6 rows)
 
 select foo.a from foo where foo.a <= LEAST(foo.b, (SELECT 1), NULL);
@@ -3817,15 +3533,14 @@ explain (costs off) select foo.a from foo where foo.a <= GREATEST(foo.b, (SELECT
          Filter: (a <= GREATEST(b, (SubPlan 1), NULL::integer))
          SubPlan 1
            ->  Result
- Optimizer: GPORCA
 (6 rows)
 
 select foo.a from foo where foo.a <= GREATEST(foo.b, (SELECT 1), NULL);
  a 
 ---
+ 1
  2
  3
- 1
 (3 rows)
 
 explain (costs off) select least((select 5), greatest(b, NULL, (select 1)), a) from foo;
@@ -3841,15 +3556,14 @@ explain (costs off) select least((select 5), greatest(b, NULL, (select 1)), a) f
                      ->  Result
          ->  Materialize
                ->  Result
- Optimizer: GPORCA
 (11 rows)
 
 select least((select 5), greatest(b, NULL, (select 1)), a) from foo;
  least 
 -------
+     1
      2
      3
-     1
 (3 rows)
 
 drop table foo;
@@ -3872,7 +3586,6 @@ explain (costs off) select (select a from bar)[1] from bar;
                            ->  WindowAgg
                                  ->  Gather Motion 3:1  (slice3; segments: 3)
                                        ->  Seq Scan on bar
- Optimizer: GPORCA
 (12 rows)
 
 select (select a from bar)[1] from bar;
@@ -3899,7 +3612,6 @@ explain (costs off) select (select a from bar)[(select 1)] from bar;
                            ->  WindowAgg
                                  ->  Gather Motion 3:1  (slice3; segments: 3)
                                        ->  Seq Scan on bar
- Optimizer: GPORCA
 (16 rows)
 
 select (select a from bar)[(select 1)] from bar;
@@ -3922,7 +3634,6 @@ explain (costs off) select (select b from bar)[1][1:3] from bar;
                            ->  WindowAgg
                                  ->  Gather Motion 3:1  (slice3; segments: 3)
                                        ->  Seq Scan on bar
- Optimizer: GPORCA
 (12 rows)
 
 select (select b from bar)[1][1:3] from bar;
@@ -3949,7 +3660,6 @@ explain (costs off) select (select b from bar)[(select 1)][1:3] from bar;
                            ->  WindowAgg
                                  ->  Gather Motion 3:1  (slice3; segments: 3)
                                        ->  Seq Scan on bar
- Optimizer: GPORCA
 (16 rows)
 
 select (select b from bar)[(select 1)][1:3] from bar;
@@ -3973,31 +3683,32 @@ explain (costs off) select t1.a from outer_foo t1,  LATERAL(SELECT  distinct t2.
          ->  Index Scan using outer_foo_pkey on outer_foo t1
    ->  Materialize
          ->  HashAggregate
-               Group Key: t2.a
+               Group Key: vector_region.c1
                ->  Result
-                     Filter: (t1.b = t2.b)
+                     Filter: (t1.b = vector_region.c2)
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice2; segments: 3)
-                                 ->  Seq Scan on inner_bar t2
- Optimizer: Postgres-based planner
-(13 rows)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on inner_bar t2
+(14 rows)
 
 explain (costs off) select t1.a from outer_foo t1,  LATERAL(SELECT  distinct t2.a from inner_bar t2 where t1.b=t2.b) q;
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Nested Loop
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Seq Scan on outer_foo t1
+         ->  Custom Scan (VectorRegion)
+               ->  Seq Scan on outer_foo t1
    ->  Materialize
          ->  HashAggregate
-               Group Key: t2.a
+               Group Key: vector_region_1.c1
                ->  Result
-                     Filter: (t1.b = t2.b)
+                     Filter: (vector_region.c2 = vector_region_1.c2)
                      ->  Materialize
                            ->  Gather Motion 3:1  (slice2; segments: 3)
-                                 ->  Seq Scan on inner_bar t2
- Optimizer: Postgres-based planner
-(12 rows)
+                                 ->  Custom Scan (VectorRegion)
+                                       ->  Seq Scan on inner_bar t2
+(14 rows)
 
 select t1.a from outer_foo t1,  LATERAL(SELECT  distinct t2.a from inner_bar t2 where t1.b=t2.b) q order by 1;
  a  
@@ -4011,12 +3722,10 @@ select t1.a from outer_foo t1,  LATERAL(SELECT  distinct t2.a from inner_bar t2 
 (6 rows)
 
 create table t(a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 explain (costs off) with cte(x) as (select t1.a from outer_foo t1, LATERAL(SELECT distinct t2.a from inner_bar t2 where t1.b=t2.b) q order by 1)
 select * from t where a > (select count(1) from cte where x > t.a + random());
-                                             QUERY PLAN                                              
------------------------------------------------------------------------------------------------------
+                                                QUERY PLAN                                                 
+-----------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t
          Filter: (a > (SubPlan 1))
@@ -4031,15 +3740,16 @@ select * from t where a > (select count(1) from cte where x > t.a + random());
                                          ->  Broadcast Motion 3:3  (slice2; segments: 3)
                                                ->  Index Scan using outer_foo_pkey on outer_foo t1
                              ->  Materialize
-                                   ->  HashAggregate
-                                         Group Key: t2.a
-                                         ->  Result
-                                               Filter: (t1.b = t2.b)
-                                               ->  Materialize
-                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                           ->  Seq Scan on inner_bar t2
- Optimizer: Postgres-based planner
-(22 rows)
+                                   ->  Custom Scan (VectorRegion)
+                                         ->  HashAggregate
+                                               Group Key: vector_region.c1
+                                               ->  Result
+                                                     Filter: (t1.b = vector_region.c2)
+                                                     ->  Materialize
+                                                           ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                                 ->  Custom Scan (VectorRegion)
+                                                                       ->  Seq Scan on inner_bar t2
+(24 rows)
 
 with cte(x) as (select t1.a from outer_foo t1, LATERAL(SELECT distinct t2.a from inner_bar t2 where t1.b=t2.b) q order by 1)
 select * from t where a > (select count(1) from cte where x > t.a + random());
@@ -4083,22 +3793,24 @@ select (select count(*) from foo), (select count(*) from foo);
            Output: count(*)
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo
-                             Output: foo.i
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo
+                                   Output: foo.i
    InitPlan 2 (returns $1)  (slice3)
      ->  Finalize Aggregate
            Output: count(*)
            ->  Gather Motion 3:1  (slice4; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo foo_1
-                             Output: foo_1.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
-(22 rows)
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo foo_1
+                                   Output: foo_1.i
+(26 rows)
 
 select (select count(*) from foo), (select count(*) from foo);
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
@@ -4121,33 +3833,37 @@ select (select count(*) from foo), (select i/0 from foo), (select count(*) from 
            Output: count(*)
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo
-                             Output: foo.i
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo
+                                   Output: foo.i
    InitPlan 2 (returns $1)  (slice3)
      ->  Gather Motion 3:1  (slice4; segments: 3)
-           Output: ((foo_1.i / 0))
-           ->  Seq Scan on subselect_gp.foo foo_1
-                 Output: (foo_1.i / 0)
+           Output: vector_region_1."?column?"
+           ->  Custom Scan (VectorRegion)
+                 Output: vector_region_1."?column?"
+                 ->  Seq Scan on subselect_gp.foo foo_1
+                       Output: (foo_1.i / 0)
    InitPlan 3 (returns $2)  (slice5)
      ->  Finalize Aggregate
            Output: count(*)
            ->  Gather Motion 3:1  (slice6; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo foo_2
-                             Output: foo_2.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
-(27 rows)
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo foo_2
+                                   Output: foo_2.i
+(33 rows)
 
 select (select count(*) from foo), (select i/0 from foo), (select count(*) from foo);
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 4) Dispatch command to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Abort (No Prepared)' to ALL contents: 0 1 2
-ERROR:  division by zero  (seg2 slice4 127.0.1.1:7004 pid=17083)
+ERROR:  division by zero
 -- Even if direct dispatch is used
 explain (verbose, costs off)
 select (select count(*) from foo), (select i/0 from foo where i = 1), (select count(*) from foo);
@@ -4160,10 +3876,12 @@ select (select count(*) from foo), (select i/0 from foo where i = 1), (select co
            Output: count(*)
            ->  Gather Motion 3:1  (slice2; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo
-                             Output: foo.i
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo
+                                   Output: foo.i
    InitPlan 2 (returns $1)  (slice3)
      ->  Gather Motion 1:1  (slice4; segments: 1)
            Output: ((foo_1.i / 0))
@@ -4175,47 +3893,49 @@ select (select count(*) from foo), (select i/0 from foo where i = 1), (select co
            Output: count(*)
            ->  Gather Motion 3:1  (slice6; segments: 3)
                  Output: (PARTIAL count(*))
-                 ->  Partial Aggregate
-                       Output: PARTIAL count(*)
-                       ->  Seq Scan on subselect_gp.foo foo_2
-                             Output: foo_2.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
-(28 rows)
+                 ->  Custom Scan (VectorRegion)
+                       Output: (PARTIAL count(*))
+                       ->  Partial Aggregate
+                             Output: PARTIAL count(*)
+                             ->  Seq Scan on subselect_gp.foo foo_2
+                                   Output: foo_2.i
+(32 rows)
 
 select (select count(*) from foo), (select i/0 from foo where i = 1), (select count(*) from foo);
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 4) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Abort (No Prepared)' to ALL contents: 0 1 2
-ERROR:  division by zero  (seg1 slice4 127.0.1.1:7003 pid=17104)
+ERROR:  division by zero
 -- Check InitPlans not on the root node
 explain (verbose, costs off)
 select (select (select count(*) from foo) from foo t1 where t1.i = t2.i) from foo t2;
                                                          QUERY PLAN                                                         
 ----------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 2))
-   ->  Seq Scan on subselect_gp.foo t2
-         Output: (SubPlan 2)
-         SubPlan 2
-           ->  Result
-                 Output: $0
-                 Filter: (t1.i = t2.i)
-                 InitPlan 1 (returns $0)  (slice3)
-                   ->  Aggregate
-                         Output: count(*)
-                         ->  Materialize
-                               ->  Gather Motion 3:1  (slice4; segments: 3)
-                                     ->  Seq Scan on subselect_gp.foo
-                 ->  Materialize
-                       Output: t1.i
-                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                             Output: t1.i
-                             ->  Seq Scan on subselect_gp.foo t1
-                                   Output: t1.i
- Optimizer: Postgres-based planner
- Settings: optimizer = 'off', optimizer_enable_coordinator_only_queries = 'on', optimizer_enable_master_only_queries = 'on'
-(22 rows)
+   Output: vector_region.count
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.count
+         ->  Seq Scan on subselect_gp.foo t2
+               Output: (SubPlan 2)
+               SubPlan 2
+                 ->  Result
+                       Output: $0
+                       Filter: (vector_region_1.c1 = t2.i)
+                       InitPlan 1 (returns $0)  (slice3)
+                         ->  Aggregate
+                               Output: count(*)
+                               ->  Materialize
+                                     ->  Gather Motion 3:1  (slice4; segments: 3)
+                                           ->  Seq Scan on subselect_gp.foo
+                       ->  Materialize
+                             Output: vector_region_1.c1
+                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                   Output: vector_region_1.c1
+                                   ->  Custom Scan (VectorRegion)
+                                         Output: vector_region_1.c1
+                                         ->  Seq Scan on subselect_gp.foo t1
+                                               Output: t1.i
+(26 rows)
 
 select (select (select count(*) from foo) from foo t1 where t1.i = t2.i) from foo t2;
 INFO:  (slice 4) Dispatch command to ALL contents: 0 1 2
@@ -4267,7 +3987,6 @@ select * from subquery_outer where
                        ->  Materialize
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
                                    ->  Seq Scan on subquery_right
- Optimizer: GPORCA
 (19 rows)
 
 -- Ordering makes the scalar subquery results deterministic across segments.

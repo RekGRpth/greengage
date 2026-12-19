@@ -5,6 +5,7 @@
 -- end_matchsubs
 -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -412,29 +413,29 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entr
 select * from foo where not exists (select * from bar where foo.a + bar.c = 1);
  a | b 
 ---+---
- 1 | a
  2 | b
+ 1 | a
 (2 rows)
 
 select * from foo where not exists (select * from bar where foo.b || bar.d = 'hola');
  a | b 
 ---+---
- 1 | a
  2 | b
+ 1 | a
 (2 rows)
 
 select * from foo where not exists (select * from bar where foo.a = foo.a + 1);
  a | b 
 ---+---
- 1 | a
  2 | b
+ 1 | a
 (2 rows)
 
 select * from foo where not exists (select * from bar where foo.b = foo.b || 'a');
  a | b 
 ---+---
- 1 | a
  2 | b
+ 1 | a
 (2 rows)
 
 select * from foo where foo.a = (select min(bar.c) from bar where foo.b || bar.d = 'bb');
@@ -487,14 +488,15 @@ SELECT (EXISTS (SELECT UNNEST(X))) AS B FROM A;
 EXPLAIN SELECT (EXISTS (SELECT UNNEST(X))) AS B FROM A;
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882690.51 rows=1 width=1)
-   ->  Seq Scan on a  (cost=0.00..882690.51 rows=334 width=1)
-         SubPlan 1
-           ->  Result  (cost=0.00..0.00 rows=1 width=6)
-                 ->  ProjectSet  (cost=0.00..0.00 rows=1 width=6)
-                       ->  Result  (cost=0.00..0.00 rows=1 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882690.58 rows=1 width=1)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..882690.58 rows=334 width=1)
+         ->  Seq Scan on a  (cost=0.00..882690.58 rows=334 width=1)
+               SubPlan 1
+                 ->  Result  (cost=0.00..0.00 rows=1 width=6)
+                       ->  ProjectSet  (cost=0.00..0.00 rows=1 width=6)
+                             ->  Result  (cost=0.00..0.00 rows=1 width=1)
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(8 rows)
 
 DROP TABLE A;
 --
@@ -520,10 +522,13 @@ drop table t1;
 -- have a filter.
 -- start_ignore
 drop table if exists with_test1;
-NOTICE:  table "with_test1" does not exist, skipping
+ERROR:  cannot drop table with_test1 because other objects depend on it
+DETAIL:  view my_view depends on table with_test1
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
 drop table if exists with_test2;
 NOTICE:  table "with_test2" does not exist, skipping
 create table with_test1 (i int, value int) distributed by (i);
+ERROR:  relation "with_test1" already exists
 insert into with_test1 select i%10, i%30 from generate_series(0, 99) i;
 create table with_test2 (i int, value int);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.

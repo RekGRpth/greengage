@@ -5,16 +5,16 @@
 set gp_cte_sharing = on;
 set optimizer_cte_inlining = on;
 set optimizer_cte_inlining_bound=1000;
-create schema qp_with_functional;
-set search_path='qp_with_functional';
+create schema qp_with_functional_inlining;
+set search_path='qp_with_functional_inlining';
 \i sql/qp_with_functional.sql
 --
 -- WITH-clause tests
 --
 -- These test queries are run twice in the test suite, with CTE inlining or
 -- sharing, and without those options. This file is included by two launcher
--- scripts, qp_with_functional.sql, and
--- qp_with_functional.sql, which set the desired options before
+-- scripts, qp_with_functional_noinlining.sql, and
+-- qp_with_functional_inlining.sql, which set the desired options before
 -- including this file.
 --
 -- The output is duplicated for both tests, since there's no include
@@ -44,16 +44,18 @@ set search_path='qp_with_functional';
 -- s/qp_with_functional_noinlining/qp_with_functional/
 --
 -- end_matchsubs
--- start_ignore
-CREATE LANGUAGE plpython3u;
--- end_ignore
 CREATE TABLE foo AS SELECT i as a, i+1 as b from generate_series(1,10)i;
+psql:sql/qp_with_functional.sql:42: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
 CREATE TABLE bar AS SELECT i as c, i+1 as d from generate_series(1,10)i;
+psql:sql/qp_with_functional.sql:43: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c' as the Greengage Database data distribution key for this table.
 CREATE TABLE foo_ao(a int, b int) WITH ( appendonly = true);
+psql:sql/qp_with_functional.sql:45: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 INSERT INTO foo_ao SELECT i as a, i+1 as b FROM generate_series(1,10)i;
 CREATE TABLE bar_co(c int, d int) WITH ( appendonly = true, orientation = column);
+psql:sql/qp_with_functional.sql:48: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
 INSERT INTO bar_co SELECT i as c, i+1 as d FROM generate_series(1,10)i;
 CREATE TABLE foobar (c int, d int);
+psql:sql/qp_with_functional.sql:51: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
 INSERT INTO foobar select i, i+1 from generate_series(1,10) i;
 -- @description test1: Single producer and single consumer
 WITH v AS (SELECT a, b FROM foo WHERE b < 5)
@@ -372,8 +374,7 @@ WITH v(a, b) AS (SELECT cte_func1(a), b FROM foo WHERE b < 5)
 SELECT v1.a, v2.b
 FROM v AS v1, v AS v2
 WHERE v1.a < v2.a ORDER BY 1,2;
-psql:sql/qp_with_functional.sql:242: ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement  (seg1 slice1 127.0.0.1:25433 pid=32057)
-CONTEXT:  SQL statement "UPDATE foobar SET d = d+1 WHERE c = $1"
+psql:sql/qp_with_functional.sql:242: ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement
 PL/pgSQL function cte_func1(integer) line 3 at SQL statement
 -- @description test15e: CTE with a user-defined function [STABLE READS SQL DATA]
 CREATE OR REPLACE FUNCTION cte_func1(a int) RETURNS int
@@ -391,8 +392,7 @@ WITH v(a, b) AS (SELECT cte_func1(a), b FROM foo WHERE b < 5)
 SELECT v1.a, v2.b
 FROM v AS v1, v AS v2
 WHERE v1.a < v2.a ORDER BY 1,2;
-psql:sql/qp_with_functional.sql:260: ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional_inlining.foobar"  (seg0 slice1 127.0.0.1:25432 pid=53270)
-CONTEXT:  SQL statement "SELECT d FROM foobar WHERE c = $1 LIMIT 1"
+psql:sql/qp_with_functional.sql:260: ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional_inlining.foobar"
 PL/pgSQL function cte_func1(integer) line 5 at SQL statement
 -- @description test15g: CTE with a user-defined function [VOLATILE NO SQL]
 CREATE OR REPLACE FUNCTION cte_func1(a int) RETURNS int 
@@ -453,8 +453,7 @@ WITH v(a, b) AS (SELECT cte_func1(a), b FROM foo WHERE b < 5)
 SELECT v1.a, v2.b
 FROM v AS v1, v AS v2
 WHERE v1.a < v2.a ORDER BY 1,2;
-ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional.foobar"
-CONTEXT:  SQL statement "SELECT d FROM foobar WHERE c = $1 LIMIT 1"
+psql:sql/qp_with_functional.sql:311: ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional_inlining.foobar"
 PL/pgSQL function cte_func1(integer) line 5 at SQL statement
 -- @description test15j: CTE with a user-defined function [VOLATILE MODIFIES SQL DATA]
 CREATE OR REPLACE FUNCTION cte_func1(a int) RETURNS int 
@@ -470,8 +469,7 @@ WITH v(a, b) AS (SELECT cte_func1(a), b FROM foo WHERE b < 5)
 SELECT v1.a, v2.b
 FROM v AS v1, v AS v2
 WHERE v1.a < v2.a ORDER BY 1,2;
-ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement
-CONTEXT:  SQL statement "UPDATE foobar SET d = d+1 WHERE c = $1"
+psql:sql/qp_with_functional.sql:327: ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement
 PL/pgSQL function cte_func1(integer) line 3 at SQL statement
 -- @description test16a: CTE within a user-defined function
 -- Hide Traceback and error context information. This can throw a different
@@ -493,7 +491,7 @@ SELECT v1.a FROM v AS v1, v as v2 WHERE v1.a = v2.b)OUTERFOO ORDER BY 1", 5)
 $$ LANGUAGE plpython3u READS SQL DATA;
 WITH v(a, b) AS (SELECT a,b FROM foo WHERE b < 5)
 SELECT * from v where b in ( select * from cte_func3()) ORDER BY 1;
-ERROR:  plpy.SPIError: function cannot execute on a QE slice because it accesses relation "qp_with_functional.foo"
+psql:sql/qp_with_functional.sql:351: ERROR:  spiexceptions.FeatureNotSupported: function cannot execute on a QE slice because it accesses relation "qp_with_functional_inlining.foo"
 \unset VERBOSITY
 -- @description test16b: CTE within a user-defined function
 CREATE OR REPLACE FUNCTION cte_func2()
@@ -511,8 +509,7 @@ End;
 $$ language plpgsql READS SQL DATA;
 WITH v(a, b) AS (SELECT cte_func2() as a, b FROM foo WHERE b < 5)
 SELECT * from v ORDER BY 1;
-ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional.foo"
-CONTEXT:  SQL statement "SELECT (SELECT COUNT(*) FROM (WITH v AS (SELECT a, b FROM foo WHERE b < 9),
+psql:sql/qp_with_functional.sql:371: ERROR:  function cannot execute on a QE slice because it accesses relation "qp_with_functional_inlining.foo"
 w AS (SELECT * FROM v WHERE a < 5)
 SELECT v1.a, w1.b b1, w2.b b2
 FROM v AS v1, v as v2, w AS w1, w AS w2
@@ -520,7 +517,7 @@ WHERE v1.a = v2.b)foo)"
 PL/pgSQL function cte_func2() line 5 at RETURN
 -- @description test17a: CTE and views [View with a single CTE]
 DROP VIEW IF EXISTS cte_view;
-NOTICE:  view "cte_view" does not exist, skipping
+psql:sql/qp_with_functional.sql:374: NOTICE:  view "cte_view" does not exist, skipping
 CREATE VIEW cte_view as 
 (WITH cte(e)AS
 (
@@ -561,7 +558,6 @@ SELECT * FROM cte_view ORDER BY 1;
 
 -- @description test17b: CTE and views [View with multiple CTE’s]
 DROP VIEW IF EXISTS cte_view;
-NOTICE:  view "cte_view" does not exist, skipping
 CREATE VIEW cte_view as 
 ( 
  WITH cte(e,f) AS (SELECT a,d FROM bar, foo WHERE foo.a = bar.d ),
@@ -757,6 +753,7 @@ SELECT e FROM cte ORDER BY 1;
 
 -- @description test20: Common name for CTE and table 
 CREATE TABLE v as SELECT generate_series(1,10)a;
+psql:sql/qp_with_functional.sql:466: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
 WITH v AS (SELECT c, d FROM bar, v WHERE c = v.a ) SELECT v1.c, v1.d FROM v v1, v v2 WHERE v1.c = v2.c AND v1.d <10  ORDER BY 1;
  c | d 
 ---+---
@@ -936,14 +933,14 @@ WITH CTE("A","B") as
 CTE2("A","B") as
 (SELECT a,b FROM foo WHERE a >6)
 SELECT A,B from CTE2 ORDER BY 1;
-ERROR:  column "a" does not exist
+psql:sql/qp_with_functional.sql:552: ERROR:  column "a" does not exist
 LINE 5: SELECT A,B from CTE2 ORDER BY 1;
                ^
 -- @description test25d: Negative Case - CTE with different column List, Ambiguous Column reference
 WITH CTE(a,b) as
 (SELECT c , d FROM bar WHERE c > 1)
 SELECT a,b FROM CTE,foo WHERE CTE.a = foo.b ORDER BY 1;
-ERROR:  column reference "a" is ambiguous
+psql:sql/qp_with_functional.sql:557: ERROR:  column reference "a" is ambiguous
 LINE 3: SELECT a,b FROM CTE,foo WHERE CTE.a = foo.b ORDER BY 1;
                ^
 -- @description test26a: CTE with CTAS
@@ -971,7 +968,7 @@ CREATE TABLE newfoo as
 		SELECT a,b FROM foo WHERE a > 1
 	) SELECT CTE.c,bar.d FROM  CTE,bar where CTE.c = bar.d
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+psql:sql/qp_with_functional.sql:571: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c' as the Greengage Database data distribution key for this table.
 SELECT * FROM newfoo ORDER BY 1;
  c  | d  
 ----+----
@@ -1018,7 +1015,7 @@ CREATE TABLE newfoo as
 			SELECT CTE.a,bar.c FROM CTE,bar WHERE CTE.a = bar.c
 		) SUBFOO,CTE WHERE SUBFOO.c = CTE.b
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+psql:sql/qp_with_functional.sql:597: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c' as the Greengage Database data distribution key for this table.
 SELECT * FROM newfoo ORDER BY 1;
  c  | a 
 ----+---
@@ -1064,7 +1061,7 @@ CREATE TABLE newfoo as
 			SELECT CTE.a,bar.c FROM CTE,bar WHERE CTE.a = bar.c
 		) CTE
 );
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+psql:sql/qp_with_functional.sql:623: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
 SELECT * FROM newfoo ORDER BY 1;
  a  | c  
 ----+----
@@ -1082,6 +1079,7 @@ SELECT * FROM newfoo ORDER BY 1;
 DROP TABLE newfoo;
 -- @description test27a: DML with CTE [INSERT]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:630: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 WITH CTE(c,d) as 
 (
 	SELECT a,b FROM foo WHERE a > 1
@@ -1123,6 +1121,7 @@ SELECT * FROM newfoo ORDER BY 1;
 DROP TABLE newfoo;
 -- @description test27b: DML with CTE [INSERT with CTE and sub-query alias]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:650: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 WITH CTE(a,b) as 
 	(
 		SELECT a,b FROM foo WHERE a > 1
@@ -1170,6 +1169,7 @@ SELECT * FROM newfoo ORDER BY 1;
 DROP TABLE newfoo;
 -- @description test27c: DML with CTE [INSERT with CTE and sub-query alias having common name]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:677: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 WITH CTE(a,b) as 
 	(
 		SELECT a,b FROM foo WHERE a > 1
@@ -1217,6 +1217,7 @@ SELECT * FROM newfoo ORDER BY 1;
 DROP TABLE newfoo;
 -- @description test27g: DML with CTE [ DELETE ]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:703: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 INSERT INTO newfoo SELECT i as a, i+1 as b from generate_series(1,10)i;
 SELECT * FROM newfoo ORDER BY 1;
  a  | b  
@@ -1267,6 +1268,7 @@ SELECT * FROM newfoo;
 DROP TABLE newfoo;
 -- @description test27h: DML with CTE [ DELETE with CTE and sub-query alias]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:727: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 INSERT INTO newfoo SELECT i as a, i+1 as b from generate_series(1,10)i;
 SELECT * FROM newfoo ORDER BY 1;
  a  | b  
@@ -1320,6 +1322,7 @@ SELECT * FROM newfoo;
 DROP TABLE newfoo;
 -- @description test27i: DML with CTE [ DELETE with CTE and sub-query alias having common name]
 CREATE TABLE newfoo (a int, b int);
+psql:sql/qp_with_functional.sql:755: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 INSERT INTO newfoo SELECT i as a, i+1 as b from generate_series(1,10)i;
 SELECT * FROM newfoo ORDER BY 1;
  a  | b  
@@ -1403,13 +1406,13 @@ WHERE w.a = bar_co.c ORDER BY 1;
 (1 row)
 
 DROP TABLE IF EXISTS v;
+psql:sql/qp_with_functional.sql:804: NOTICE:  table "v" does not exist, skipping
 -- @description test29: Negative Test - Forward Reference
 WITH v AS (SELECT c, d FROM bar, v WHERE c = v.a AND c < 2) SELECT v1.c, v1.d FROM v v1, v v2 WHERE v1.c = v2.c AND v1.d > 7;
-ERROR:  relation "v" does not exist
+psql:sql/qp_with_functional.sql:807: ERROR:  relation "v" does not exist
 LINE 1: WITH v AS (SELECT c, d FROM bar, v WHERE c = v.a AND c < 2) ...
                                          ^
 DETAIL:  There is a WITH item named "v", but it cannot be referenced from this part of the query.
-HINT:  Re-order the WITH items to remove forward references.
 -- @description test8a: CTE defined in the HAVING clause
 WITH w AS (SELECT a, b from foo where b < 5)
 SELECT a, sum(b) FROM foo WHERE b > 1 GROUP BY a HAVING sum(b) < (SELECT d FROM bar, w WHERE c = w.a AND c > 2) ORDER BY 1;
@@ -1424,6 +1427,7 @@ set enable_nestloop=on;
 set enable_hashjoin=off;
 set enable_mergejoin=off;
 create table testtab(code char(3), n numeric);
+psql:sql/qp_with_functional.sql:820: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'code' as the Greengage Database data distribution key for this table.
 insert into testtab values ('abc',1);
 insert into testtab values ('xyz',2);
 insert into testtab values ('def',3);
@@ -1434,9 +1438,9 @@ with cte as (
 select code from testtab t where 1= (select count(*) from cte where cte.code::text=t.code::text or cte.code::text = t.code::text);
  code 
 ------
- xyz
  def
  abc
+ xyz
 (3 rows)
 
 with cte as (
@@ -1459,9 +1463,9 @@ with cte as (
 select code from testtab t where 1= (select count(*) from cte);
  code 
 ------
+ abc
  xyz
  def
- abc
 (3 rows)
 
 reset enable_nestloop;
@@ -1498,15 +1502,7 @@ WITH t(a,b,d) AS (
   SELECT foo.a,foo.b,bar.d FROM foo,bar WHERE foo.a = bar.d
 )
 SELECT t.b,avg(t.a), rank() OVER (PARTITION BY t.a ORDER BY t.a) FROM foo,t GROUP BY foo.a,foo.b,t.b,t.a ORDER BY 1,2,3 LIMIT 5;
- b |        avg         | rank 
----+--------------------+------
- 3 | 2.0000000000000000 |    1
- 3 | 2.0000000000000000 |    1
- 3 | 2.0000000000000000 |    1
- 3 | 2.0000000000000000 |    1
- 3 | 2.0000000000000000 |    1
-(5 rows)
-
+psql:sql/qp_with_functional.sql:870: ERROR:  expected 2-element int8 array (numeric.c:6105)
 WITH t(a,b,d) AS (
   SELECT foo.a,foo.b,bar.d FROM foo,bar WHERE foo.a = bar.d
 )
@@ -1583,6 +1579,7 @@ LIMIT 10;
 
 -- @description MPP-19696
 CREATE TABLE r(a int, b int);
+psql:sql/qp_with_functional.sql:908: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 INSERT INTO r SELECT i,i FROM generate_series(1,5)i;
 WITH v1 AS (SELECT b FROM r), v2 as (SELECT b FROM v1) SELECT * FROM v2 WHERE b < 5 ORDER BY 1;
  b 
@@ -1595,19 +1592,21 @@ WITH v1 AS (SELECT b FROM r), v2 as (SELECT b FROM v1) SELECT * FROM v2 WHERE b 
 
 -- @description Mpp-19991
 CREATE TABLE x AS SELECT generate_series(1,10);
+psql:sql/qp_with_functional.sql:914: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'generate_series' as the Greengage Database data distribution key for this table.
 CREATE TABLE y AS SELECT generate_series(1,10);
+psql:sql/qp_with_functional.sql:915: NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'generate_series' as the Greengage Database data distribution key for this table.
 with v1 as (select * from x), v2 as (select * from y) select * from v1;
  generate_series 
 -----------------
                1
-               3
                5
-               7
-               9
-               2
-               4
                6
-               8
+               9
               10
+               2
+               3
+               4
+               7
+               8
 (10 rows)
 

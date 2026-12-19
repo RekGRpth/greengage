@@ -122,7 +122,7 @@ order by 1,2;
                ->  Gather Motion 3:1  (slice2; segments: 3)
                      ->  Partial Aggregate
                            ->  Seq Scan on mergeappend_test r_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (12 rows)
 
 select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r group by a, b
@@ -146,28 +146,30 @@ select null, null, array_dims(gp_array_agg(x)) from mergeappend_test r
 order by 1,2;
                                                                    QUERY PLAN                                                                   
 ------------------------------------------------------------------------------------------------------------------------------------------------
- Sort  (cost=9.02..9.11 rows=37 width=40) (actual time=0.826..0.839 rows=7 loops=1)
+ Sort  (cost=9.02..9.11 rows=37 width=40) (actual time=1.799..1.804 rows=7 loops=1)
    Sort Key: r.a, r.b
-   Sort Method:  quicksort  Memory: 50kB
+   Sort Method:  quicksort  Memory: 25kB
    Executor Memory: 26kB  Segments: 1  Max: 26kB (segment -1)
-   ->  Append  (cost=3.92..8.06 rows=37 width=40) (actual time=0.539..0.806 rows=7 loops=1)
-         ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=3.92..4.70 rows=36 width=40) (actual time=0.538..0.744 rows=6 loops=1)
-               ->  HashAggregate  (cost=3.92..4.10 rows=12 width=40) (actual time=0.356..0.364 rows=4 loops=1)
+   ->  Append  (cost=3.92..8.06 rows=37 width=40) (actual time=0.787..1.793 rows=7 loops=1)
+         ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=3.92..4.70 rows=36 width=40) (actual time=0.787..0.790 rows=6 loops=1)
+               ->  HashAggregate  (cost=3.92..4.10 rows=12 width=40) (actual time=0.536..0.543 rows=4 loops=1)
                      Group Key: r.a, r.b
-                     Peak Memory Usage: 0 kB
-                     ->  Seq Scan on mergeappend_test r  (cost=0.00..2.67 rows=167 width=12) (actual time=0.095..0.141 rows=301 loops=1)
-         ->  Finalize Aggregate  (cost=3.15..3.17 rows=1 width=40) (actual time=0.048..0.048 rows=1 loops=1)
-               ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=3.09..3.14 rows=3 width=32) (actual time=0.003..0.007 rows=3 loops=1)
-                     ->  Partial Aggregate  (cost=3.09..3.10 rows=1 width=32) (actual time=0.243..0.243 rows=1 loops=1)
-                           ->  Seq Scan on mergeappend_test r_1  (cost=0.00..2.67 rows=167 width=4) (actual time=0.117..0.161 rows=301 loops=1)
- Planning Time: 0.688 ms
-   (slice0)    Executor memory: 73K bytes.  Work_mem: 26K bytes max.
-   (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 24K bytes max.
+                     Extra Text: (seg0)   hash table(s): 1; chain length 1.0 avg, 1 max; using 4 of 16 buckets; total 0 expansions.
+ 
+                     ->  Seq Scan on mergeappend_test r  (cost=0.00..2.67 rows=167 width=12) (actual time=0.025..0.235 rows=301 loops=1)
+         ->  Finalize Aggregate  (cost=3.15..3.17 rows=1 width=40) (actual time=1.000..1.000 rows=1 loops=1)
+               ->  Gather Motion 3:1  (slice2; segments: 3)  (cost=3.09..3.14 rows=3 width=32) (actual time=0.588..0.974 rows=3 loops=1)
+                     ->  Partial Aggregate  (cost=3.09..3.10 rows=1 width=32) (actual time=0.316..0.317 rows=1 loops=1)
+                           ->  Seq Scan on mergeappend_test r_1  (cost=0.00..2.67 rows=167 width=4) (actual time=0.020..0.256 rows=301 loops=1)
+ Optimizer: Postgres-based planner
+ Planning Time: 0.418 ms
+   (slice0)    Executor memory: 69K bytes.  Work_mem: 26K bytes max.
+ * (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 25K bytes max, 25K bytes wanted.
    (slice2)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).
- Memory used:  128000kB
- Optimizer: Postgres query optimizer
- Execution Time: 1.461 ms
-(21 rows)
+ Memory used:  256000kB
+ Memory wanted:  750kB
+ Execution Time: 3.026 ms
+(23 rows)
 
 set optimizer_trace_fallback = off;
 select * from
@@ -241,7 +243,7 @@ explain (costs off) select * from v_pagg_test order by y;
                                  ->  Redistribute Motion 3:3  (slice2; segments: 3)
                                        Hash Key: pagg_test.y
                                        ->  Seq Scan on pagg_test
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 -- Test array_agg(anyarray)
@@ -312,28 +314,30 @@ select array_dims(gp_array_agg(distinct arr)) from int_array_table;
 (1 row)
 
 explain (verbose, costs off) select array_dims(gp_array_agg(distinct arr)) from int_array_table;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                         QUERY PLAN                                         
+--------------------------------------------------------------------------------------------
  Finalize Aggregate
-   Output: array_dims(gp_array_agg(arr))
+   Output: array_dims(gp_array_agg(vector_region.c1))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL gp_array_agg(arr))
+         Output: (PARTIAL gp_array_agg(vector_region.c1))
          ->  Partial Aggregate
-               Output: PARTIAL gp_array_agg(arr)
+               Output: PARTIAL gp_array_agg(vector_region.c1)
                ->  HashAggregate
-                     Output: arr
-                     Group Key: int_array_table.arr
+                     Output: vector_region.c1
+                     Group Key: vector_region.c1
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: arr
-                           Hash Key: arr
-                           ->  Streaming HashAggregate
-                                 Output: arr
-                                 Group Key: int_array_table.arr
-                                 ->  Seq Scan on test_gp_array_agg.int_array_table
-                                       Output: a, arr
- Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(19 rows)
+                           Output: vector_region.c1
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 Output: vector_region.c1
+                                 ->  Streaming HashAggregate
+                                       Output: int_array_table.arr
+                                       Group Key: int_array_table.arr
+                                       ->  Seq Scan on test_gp_array_agg.int_array_table
+                                             Output: int_array_table.a, int_array_table.arr
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(21 rows)
 
 CREATE TABLE arrtest (
     a        int2[],
@@ -375,8 +379,8 @@ EXPLAIN (COSTS OFF, VERBOSE)
                Output: PARTIAL array_agg(a), PARTIAL array_agg(b), PARTIAL array_agg(c), PARTIAL array_agg(d), PARTIAL array_agg(e), PARTIAL array_agg(f), PARTIAL array_agg(g)
                ->  Seq Scan on test_gp_array_agg.arrtest
                      Output: a, b, c, d, e, f, g
- Optimizer: Postgres query optimizer
- Settings: optimizer=off
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (10 rows)
 
 :qry ;

@@ -1,19 +1,6 @@
---start_ignore
-drop table if exists testbadsql;
-NOTICE:  table "testbadsql" does not exist, skipping
-drop table if exists bfv_planner_x;
-NOTICE:  table "bfv_planner_x" does not exist, skipping
-drop table if exists bfv_planner_foo;
-NOTICE:  table "bfv_planner_foo" does not exist, skipping
---end_ignore
 CREATE TABLE testbadsql(id int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bfv_planner_x(i integer);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bfv_planner_foo AS SELECT i as a, i+1 as b from generate_series(1,10)i;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 --
 -- Test unexpected internal error (execQual.c:4413) when using subquery+window function+union in 4.2.6.x
 --
@@ -59,10 +46,6 @@ as bfv_planner_foo where w > 0;
 --
 -- Test query when using median function with count(*)
 --
---start_ignore
-drop table if exists testmedian;
-NOTICE:  table "testmedian" does not exist, skipping
---end_ignore
 CREATE TABLE testmedian
 (
   a character(2) NOT NULL,
@@ -205,11 +188,11 @@ delete from p where b = 1 or (b=2 and a in (select r.a from r));
 select * from p;
  a | b 
 ---+---
+ 2 | 2
+ 2 | 3
  3 | 3
  1 | 2
  1 | 3
- 2 | 2
- 2 | 3
 (5 rows)
 
 delete from p where b = 1 or (b=2 and a in (select b from r));
@@ -226,24 +209,21 @@ select * from p;
 -- hash joinable, and create a plan with a hash join on "(a = b)". That
 -- was wrong, because NULLs are treated differently.
 create table booltest (b bool);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into booltest values ('t');
 insert into booltest values (null);
 select * from booltest a, booltest b where (a.b = b.b) is not false;
  b | b 
 ---+---
-   | 
-   | t
  t | 
+   | 
  t | t
+   | t
 (4 rows)
 
 -- Lossy index qual, used as a partial index predicate, and same column is
 -- used in FOR SHARE. Once upon a time, this happened to tickle a bug in the
 -- planner at one point.
 create table tstest (t tsvector);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
 create index i_tstest on tstest using gist (t) WHERE t @@ 'bar';
 insert into tstest values ('foo');
 insert into tstest values ('bar');
@@ -266,8 +246,6 @@ begin
 end;
 $$ language plpgsql stable;
 create table stabletesttab (id integer);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into stabletesttab values (1);
 insert into stabletesttab values (1000);
 -- This might evaluate the function, for cost estimate purposes. That's
@@ -339,7 +317,7 @@ INSERT INTO oneoffplantest VALUES (0), (0), (0);
 -- cached.  So we expect the NOTICE to be printed only once,
 -- regardless of the number of tuples in the table.
 select volatilefunc(a) from oneoffplantest;
-NOTICE:  immutablefunc executed  (seg0 slice1 127.0.1.1:25432 pid=6257)
+NOTICE:  immutablefunc executed
  volatilefunc 
 --------------
             0
@@ -353,7 +331,6 @@ CREATE TABLE bfv_planner_t2 (f int,g int) DISTRIBUTED BY (f) PARTITION BY RANGE(
 (
 PARTITION "201612" START (1) END (10)
 );
-NOTICE:  CREATE TABLE will create partition "bfv_planner_t2_1_prt_201612" for table "bfv_planner_t2"
 insert into bfv_planner_t1 values(1,2,3), (2,3,4), (3,4,5);
 insert into bfv_planner_t2 values(3,1), (4,2), (5,2);
 select count(*) from
@@ -373,8 +350,6 @@ T1.a=T2.g and T1.c=T2.f;
 -- maintain the ordering (a,b) in the Gather Motion node, which would have
 -- required column b to be present, at least as a junk column.
 create table bfv_planner_t3 (a int4, b int4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 select a from (select * from bfv_planner_t3 order by a, b) as x limit 1;
  a 
 ---
@@ -404,8 +379,8 @@ explain (costs off)
 select * from
 (select a from generate_series(1, 10)a) x, t_hashdist
 where x.a > random();
-                                       QUERY PLAN                                       
-----------------------------------------------------------------------------------------
+                                          QUERY PLAN                                          
+----------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
@@ -414,7 +389,6 @@ where x.a > random();
                ->  Result
                      Filter: ((generate_series.generate_series)::double precision > random())
                      ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 ---- join qual
@@ -433,7 +407,6 @@ where x.a + y.a > random();
                Join Filter: (((generate_series_1.generate_series + generate_series.generate_series))::double precision > random())
                ->  Function Scan on generate_series generate_series_1
                ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 ---- sublink & subquery
@@ -449,7 +422,6 @@ explain (costs off) select * from t_hashdist where a > All (select random() from
            Filter: ((CASE WHEN (sum((CASE WHEN ((t_hashdist.a)::double precision <= random()) THEN 1 ELSE 0 END)) IS NULL) THEN true WHEN (sum((CASE WHEN (random() IS NULL) THEN 1 ELSE 0 END)) > '0'::bigint) THEN NULL::boolean WHEN ((t_hashdist.a)::double precision IS NULL) THEN NULL::boolean WHEN (sum((CASE WHEN ((t_hashdist.a)::double precision <= random()) THEN 1 ELSE 0 END)) = '0'::bigint) THEN true ELSE false END) = true)
            ->  Aggregate
                  ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 explain (costs off) select * from t_hashdist where a in (select random()::int from generate_series(1, 10));
@@ -463,7 +435,6 @@ explain (costs off) select * from t_hashdist where a in (select random()::int fr
                ->  Redistribute Motion 1:3  (slice2)
                      Hash Key: (int4(random()))
                      ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 -- subplan
@@ -489,8 +460,6 @@ t_hashdist left join (select a from generate_series(1, 10) a) x on t_hashdist.a 
          ->  Function Scan on pg_catalog.generate_series a
                Output: a.a
                Function Call: generate_series(1, 10)
- Optimizer: Postgres query optimizer
- Settings: enable_bitmapscan=off, enable_seqscan=off, optimizer=on
 (20 rows)
 
 -- targetlist
@@ -504,13 +473,12 @@ explain (costs off) select * from t_hashdist cross join (select random () from g
                ->  Seq Scan on t_hashdist
          ->  Materialize
                ->  Result
-                     One-Time Filter: (gp_execution_segment() = 2)
+                     One-Time Filter: (gp_execution_segment() = 0)
                      ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 explain (costs off) select * from t_hashdist cross join (select a, sum(random()) from generate_series(1, 10) a group by a) x;
-                              QUERY PLAN                              
+                      QUERY PLAN                      
 ------------------------------------------------------
  Nested Loop
    Join Filter: true
@@ -520,7 +488,6 @@ explain (costs off) select * from t_hashdist cross join (select a, sum(random())
    ->  Materialize
          ->  Gather Motion 3:1  (slice1; segments: 3)
                ->  Seq Scan on t_hashdist
- Optimizer: GPORCA
 (9 rows)
 
 explain (costs off) select * from t_hashdist cross join (select random() as k, sum(a) from generate_series(1, 10) a group by k) x;
@@ -537,7 +504,6 @@ explain (costs off) select * from t_hashdist cross join (select random() as k, s
          ->  Materialize
                ->  Broadcast Motion 3:3  (slice2; segments: 3)
                      ->  Seq Scan on t_hashdist
- Optimizer: Pivotal Optimizer (GPORCA)
 (12 rows)
 
 explain (costs off) select * from t_hashdist cross join (select a, count(1) as s from generate_series(1, 10) a group by a having count(1) > random() order by a) x ;
@@ -552,7 +518,6 @@ explain (costs off) select * from t_hashdist cross join (select a, count(1) as s
                      Group Key: generate_series.generate_series
                      ->  Function Scan on generate_series
          ->  Seq Scan on t_hashdist
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 -- limit
@@ -565,20 +530,18 @@ explain (costs off) select * from t_hashdist cross join (select * from generate_
          ->  Seq Scan on t_hashdist
          ->  Limit
                ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (7 rows)
 
 -- CTAS on general locus into replicated table
 create temp SEQUENCE test_seq;
 explain (costs off) create table t_rep as select nextval('test_seq') from (select generate_series(1, 10)) t1 distributed replicated;
-              QUERY PLAN               
----------------------------------------
+              QUERY PLAN              
+--------------------------------------
  Result
    ->  Broadcast Motion 1:3  (slice1)
          ->  Result
                ->  ProjectSet
                      ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
 (6 rows)
 
 create table t_rep1 as select nextval('test_seq') from (select generate_series(1, 10)) t1 distributed replicated;
@@ -607,7 +570,6 @@ explain (costs off) create table t_rep as select i from generate_series(5, 15) a
                      Group Key: generate_series
                      ->  Result
                            ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (9 rows)
 
 create table t_rep2 as select i from generate_series(5, 15) as i group by i having i < nextval('test_seq') distributed replicated;
@@ -637,7 +599,6 @@ explain (costs off) create table t_rep as select i > nextval('test_seq') from ge
                      ->  Redistribute Motion 1:3  (slice2)
                            Hash Key: ((generate_series > nextval('test_seq'::regclass)))
                            ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
 (10 rows)
 
 create table t_rep3 as select i > nextval('test_seq') as a from generate_series(5, 15) as i group by i > nextval('test_seq') distributed replicated;
@@ -662,7 +623,6 @@ explain (costs off) create table t_rep as select nextval('test_seq') from rep_tb
  Result
    ->  Broadcast Motion 1:3  (slice1; segments: 1)
          ->  Seq Scan on rep_tbl
- Optimizer: Pivotal Optimizer (GPORCA)
 (4 rows)
 
 create table t_rep4 as select nextval('test_seq') from rep_tbl distributed replicated;
@@ -760,7 +720,6 @@ from
                                        ->  Seq Scan on t3_12146 t3_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
                                  ->  Hash  (cost=10000000001.03..10000000001.03 rows=3 width=4)
                                        ->  Seq Scan on t4_12146 t4_12146_1  (cost=10000000000.00..10000000001.03 rows=3 width=4)
- Optimizer: Postgres query optimizer
 (27 rows)
 
 select count(*)
@@ -845,8 +804,6 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                                        Hash Key: (t_hashdist.a)::double precision
                                        ->  Seq Scan on public.t_hashdist
                                              Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off', gp_cte_sharing = 'on'
 (36 rows)
 
 explain (costs off, verbose) with cte as (
@@ -863,7 +820,7 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                Output: share0_ref1.generate_series, share0_ref1.count
                ->  Result
                      Output: generate_series.generate_series, (count())
-                     One-Time Filter: (gp_execution_segment() = 2)
+                     One-Time Filter: (gp_execution_segment() = 1)
                      ->  Result
                            Output: generate_series.generate_series, (count())
                            Filter: (((count()))::double precision > random())
@@ -893,8 +850,6 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                                              Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
                                              ->  Seq Scan on public.t_hashdist
                                                    Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off', gp_cte_sharing = 'on'
 (40 rows)
 
 set gp_cte_sharing = off;
@@ -925,8 +880,6 @@ select * from cte join t_hashdist using(a);
                      Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
                      ->  Seq Scan on public.t_hashdist
                            Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (23 rows)
 
 explain (costs off, verbose) with cte as (
@@ -961,8 +914,6 @@ select * from cte join t_hashdist using(a);
                      Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
                      ->  Seq Scan on public.t_hashdist
                            Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (28 rows)
 
 reset gp_cte_sharing;
@@ -995,7 +946,7 @@ a join t_hashdist on a.a = t_hashdist.a;
                                        Function Call: generate_series(1, 5)
                            ->  Result
                                  Output: random()
-                                 One-Time Filter: (gp_execution_segment() = 1)
+                                 One-Time Filter: (gp_execution_segment() = 2)
                                  ->  Function Scan on pg_catalog.generate_series generate_series_1
                                        Function Call: generate_series(1, 5)
          ->  Hash
@@ -1005,8 +956,6 @@ a join t_hashdist on a.a = t_hashdist.a;
                      Hash Key: (t_hashdist.a)::double precision
                      ->  Seq Scan on public.t_hashdist
                            Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (31 rows)
 
 explain (costs off, verbose) select * from (
@@ -1047,8 +996,6 @@ a join t_hashdist on a.a = t_hashdist.a;
                Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
                ->  Seq Scan on public.t_hashdist
                      Output: t_hashdist.a, t_hashdist.b, t_hashdist.c
- Optimizer: GPORCA
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (32 rows)
 
 -- ensure that the volatile function is executed on one segment
@@ -1078,8 +1025,6 @@ explain (costs off, verbose) select * from (
                                  ->  Function Scan on pg_catalog.generate_series a
                                        Output: (random())::integer
                                        Function Call: generate_series(1, 5)
- Optimizer: Postgres-based planner
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (22 rows)
 
 explain (costs off, verbose) select * from (
@@ -1110,17 +1055,12 @@ explain (costs off, verbose) select * from (
                                  ->  Function Scan on pg_catalog.generate_series a
                                        Output: a.a
                                        Function Call: generate_series(1, 5)
- Optimizer: Postgres-based planner
- Settings: enable_bitmapscan = 'off', enable_seqscan = 'off'
 (24 rows)
 
 -- if there is a volatile function in the target list of a plan with the locus type
 -- General or Segment General, then such a plan should be executed on single
 -- segment, since it is assumed that nodes with such locus types will give the same
 -- result on all segments, which is impossible for a volatile function.
--- start_ignore
-drop table if exists d;
--- end_ignore
 create table d (b int, a int default 1) distributed by (b);
 insert into d select * from generate_series(0, 20) j;
 -- change distribution without reorganize
@@ -1135,11 +1075,3 @@ select count(distinct(rand)) from cte join d on cte.a = d.a;
 (1 row)
 
 drop table d;
--- start_ignore
-drop table if exists bfv_planner_x;
-drop table if exists testbadsql;
-drop table if exists bfv_planner_foo;
-drop table if exists testmedian;
-drop table if exists bfv_planner_t1;
-drop table if exists bfv_planner_t2;
--- end_ignore

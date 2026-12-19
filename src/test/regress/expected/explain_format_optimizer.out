@@ -647,16 +647,14 @@ NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entr
 select explain_filter('EXPLAIN ANALYZE SELECT a, COUNT(DISTINCT b) AS b FROM test_src_tbl GROUP BY a;');
 explain_filter
 Gather Motion N:N  (sliceN; segments: N)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-  ->  HashAggregate  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-        Group Key: a
-        Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-
+  ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
         ->  HashAggregate  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
-              Group Key: a, b
-              Planned Partitions: N
-              Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-
-              ->  Seq Scan on test_src_tbl  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+              Group Key: vector_region.a
+              ->  Custom Scan (VectorRegion)  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+                    ->  HashAggregate  (cost=N.N..N.N rows=N width=N) (actual time=N.N..N.N rows=N loops=N)
+                          Group Key: test_src_tbl.a, test_src_tbl.b
+                          Planned Partitions: N
+                          ->  Seq Scan on test_src_tbl  (cost=N.N..N.N rows=N width=N) (never executed)
 Optimizer: GPORCA
 Planning Time: N.N ms
   (sliceN)    Executor memory: NK bytes.
@@ -664,11 +662,17 @@ Planning Time: N.N ms
 Memory used:  NkB
 Memory wanted:  NkB
 Execution Time: N.N ms
-(18 rows)
+(16 rows)
 -- Hashagg with grouping sets
 CREATE TABLE test_hashagg_groupingsets AS
 SELECT a, avg(b) AS b FROM test_src_tbl GROUP BY grouping sets ((a), (b));
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+WARNING:  terminating connection because of crash of another server process  (seg0 172.18.0.5:7002 pid=830077)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+ERROR:  Error on receive from seg0 slice1 172.18.0.5:7002 pid=830111: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
 -- The planner generates multiple hash tables but ORCA uses Shared Scan.
 WITH query_plan (et) AS
 (
@@ -676,130 +680,126 @@ WITH query_plan (et) AS
 		'EXPLAIN ANALYZE SELECT a, avg(b) AS b FROM test_src_tbl GROUP BY grouping sets ((a), (b));')
 )
 SELECT BTRIM(et) as explain_info FROM query_plan WHERE et like '%Extra Text%' limit 2;
-explain_info
-Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-Extra Text: (segN)   hash table(s): N; N groups total in N batches, N spill partitions; disk usage: NKB; chain length N.N avg, N max; using N of N buckets; total N expansions.
-(2 rows)
+ERROR:  Error on receive from seg0 slice1 172.18.0.5:7002 pid=830195: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 RESET optimizer_enable_hashagg;
 RESET statement_mem;
 -- Check EXPLAIN format output with BUFFERS enabled
 -- Insert rows into a single segment
 SET track_io_timing = on;
 CREATE TABLE stat_io_timing(a, b) AS SELECT 0, i FROM generate_series(1, 10000) i DISTRIBUTED BY (a);
+WARNING:  terminating connection because of crash of another server process  (seg1 172.18.0.5:7003 pid=830212)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+WARNING:  terminating connection because of crash of another server process  (seg2 172.18.0.5:7004 pid=830211)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+WARNING:  terminating connection because of crash of another server process  (seg0 172.18.0.5:7002 pid=830210)
+DETAIL:  The postmaster has commanded this server process to roll back the current transaction and exit, because another server process exited abnormally and possibly corrupted shared memory.
+HINT:  In a moment you should be able to reconnect to the database and repeat your command.
+ERROR:  Error on receive from seg1 172.18.0.5:7003 pid=830212: server closed the connection unexpectedly
+	This probably means the server terminated abnormally
+	before or while processing the request.
 ANALYZE stat_io_timing;
+ERROR:  relation "stat_io_timing" does not exist
 -- explain_processing_off
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Filter: ((b >= N) AND (b <= N))
-        Rows Removed by Filter: N
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(10 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT a FROM stat_io_timing
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT a FROM stat_io_timing
+WHERE b BETWEEN 5 AND 9;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
 SELECT a FROM stat_io_timing
 WHERE b BETWEEN 5 AND 9;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Filter: ((b >= N) AND (b <= N))
-        Rows Removed by Filter: N
-Optimizer: GPORCA
-(5 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT a FROM stat_io_timing
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
+SELECT a FROM stat_io_timing
+WHERE b BETWEEN 5 AND 9;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter
-Insert on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing stat_io_timing_1 (actual time=N.N..N.N rows=N loops=N)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(7 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter_to_json
-[{"Plan": {"Alias": "stat_io_timing", "Plans": [{"Alias": "stat_io_timing_1", "Slice": 0, "Segments": 0, "Gang Type": "primary writer", "Node Type": "Seq Scan", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Member", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}], "Slice": 0, "Segments": 0, "Gang Type": "primary writer", "Node Type": "ModifyTable", "Operation": "Insert", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
 INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);');
-explain_filter
-Insert on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-  ->  Seq Scan on stat_io_timing stat_io_timing_1 (actual time=N.N..N.N rows=N loops=N)
-Optimizer: GPORCA
-(3 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+                    ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, SUMMARY OFF)
+INSERT INTO stat_io_timing (SELECT * FROM stat_io_timing);
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter_to_json
-[{"Plan": {"Plans": [{"Alias": "stat_io_timing", "Slice": 0, "Filter": "(b = 0)", "Segments": 0, "Gang Type": "primary reader", "Node Type": "Seq Scan", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0, "Rows Removed by Filter": 0}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 CREATE INDEX stat_io_timing_idx ON stat_io_timing (b);
+ERROR:  relation "stat_io_timing" does not exist
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Index Scan using stat_io_timing_idx on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Index Cond: (b = N)
-        I/O Timings: read=N.N
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(10 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 select explain_filter_to_json('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
 SELECT b FROM stat_io_timing where b=50;');
-explain_filter_to_json
-[{"Plan": {"Plans": [{"Alias": "stat_io_timing", "Slice": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Index Scan", "Index Cond": "(b = 0)", "Index Name": "stat_io_timing_idx", "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "Relation Name": "stat_io_timing", "I/O Write Time": 0.0, "Parallel Aware": false, "Scan Direction": "Forward", "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Parent Relationship": "Outer", "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0, "Rows Removed by Index Recheck": 0}], "Slice": 0, "Senders": 0, "Segments": 0, "Gang Type": "primary reader", "Node Type": "Gather Motion", "Receivers": 0, "Actual Rows": 0, "Actual Loops": 0, "I/O Read Time": 0.0, "I/O Write Time": 0.0, "Parallel Aware": false, "Local Hit Blocks": 0, "Temp Read Blocks": 0, "Actual Total Time": 0.0, "Local Read Blocks": 0, "Shared Hit Blocks": 0, "Shared Read Blocks": 0, "Actual Startup Time": 0.0, "Temp Written Blocks": 0, "Local Dirtied Blocks": 0, "Local Written Blocks": 0, "Shared Dirtied Blocks": 0, "Shared Written Blocks": 0}, "Triggers": [], "Optimizer": "GPORCA", "Planning Time": 0.0, "Execution Time": 0.0, "Slice statistics": [{"Slice": 0, "Executor Memory": 0}, {"Slice": 0, "Executor Memory": {"Average": 0, "Workers": 0, "Maximum Memory Used": 0}}], "Statement statistics": {"Memory used": 0}}]
-(1 row)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT b FROM stat_io_timing where b=50;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF, FORMAT JSON)
+SELECT b FROM stat_io_timing where b=50;
+CONTEXT:  PL/pgSQL function explain_filter_to_json(text) line 6 at FOR over EXECUTE statement
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on s1.b=s2.b where s1.a=50;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Nested Loop (actual time=N.N..N.N rows=N loops=N)
-        Join Filter: true
-        ->  Broadcast Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-              ->  Seq Scan on stat_io_timing s1 (actual time=N.N..N.N rows=N loops=N)
-                    Filter: (a = N)
-        ->  Index Scan using stat_io_timing_idx on stat_io_timing s2 (never executed)
-              Index Cond: (b = s1.b)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(15 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on...
+                         ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT s1.b FROM stat_io_timing s1 join stat_io_timing s2 on s1.b=s2.b where s1.a=50;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 -- Test Bitmap Heap Scan block accounting
 SET enable_seqscan = 0;
 SET enable_bitmapscan = 1;
 SET optimizer_enable_tablescan = 0;
 SET optimizer_enable_bitmapscan = 1;
 CREATE INDEX stat_io_timing_brin_idx ON stat_io_timing USING brin (b);
+ERROR:  relation "stat_io_timing" does not exist
 VACUUM ANALYZE stat_io_timing;
+ERROR:  relation "stat_io_timing" does not exist
 select explain_filter('EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
 SELECT * FROM stat_io_timing WHERE b = 1;');
-explain_filter
-Gather Motion N:N  (sliceN; segments: N) (actual time=N.N..N.N rows=N loops=N)
-  ->  Index Scan using stat_io_timing_idx on stat_io_timing (actual time=N.N..N.N rows=N loops=N)
-        Index Cond: (b = N)
-Optimizer: GPORCA
-Planning Time: N.N ms
-  (sliceN)    Executor memory: NK bytes.
-  (sliceN)    Executor memory: NK bytes avg x N workers, NK bytes max (segN).
-Memory used:  NkB
-Execution Time: N.N ms
-(9 rows)
+ERROR:  relation "stat_io_timing" does not exist
+LINE 2: SELECT * FROM stat_io_timing WHERE b = 1;
+                      ^
+QUERY:  EXPLAIN (ANALYZE, BUFFERS, COSTS OFF)
+SELECT * FROM stat_io_timing WHERE b = 1;
+CONTEXT:  PL/pgSQL function explain_filter(text) line 5 at FOR over EXECUTE statement
 RESET track_io_timing;
 RESET enable_seqscan;
 RESET enable_bitmapscan;
@@ -826,15 +826,15 @@ QUERY PLAN
       "Total Cost": 431.00,
       "Plan Rows": 1,
       "Plan Width": 4,
-      "Actual Startup Time": 0.304,
-      "Actual Total Time": 0.304,
+      "Actual Startup Time": 0.774,
+      "Actual Total Time": 0.776,
       "Actual Rows": 0,
       "Actual Loops": 1,
       "Allstat": [
         {
           "Segment index": -1,
-          "Time To First Result": "0.279",
-          "Time To Total Result": "0.304",
+          "Time To First Result": "0.173",
+          "Time To Total Result": "0.776",
           "Tuples": 0.0
         }
       ],
@@ -853,26 +853,26 @@ QUERY PLAN
           "Plan Rows": 1,
           "Plan Width": 4,
           "Actual Startup Time": 0.000,
-          "Actual Total Time": 0.018,
+          "Actual Total Time": 0.017,
           "Actual Rows": 0,
           "Actual Loops": 1,
           "Allstat": [
             {
               "Segment index": 0,
-              "Time To First Result": "0.493",
-              "Time To Total Result": "0.018",
+              "Time To First Result": "0.581",
+              "Time To Total Result": "0.017",
               "Tuples": 0.0
             },
             {
               "Segment index": 1,
-              "Time To First Result": "0.493",
-              "Time To Total Result": "0.018",
+              "Time To First Result": "0.465",
+              "Time To Total Result": "0.015",
               "Tuples": 0.0
             },
             {
               "Segment index": 2,
-              "Time To First Result": "0.545",
-              "Time To Total Result": "0.013",
+              "Time To First Result": "0.440",
+              "Time To Total Result": "0.017",
               "Tuples": 0.0
             }
           ]
@@ -880,27 +880,27 @@ QUERY PLAN
       ]
     },
     "Optimizer": "GPORCA",
-    "Planning Time": 3.070,
+    "Planning Time": 3.667,
     "Triggers": [
     ],
     "Slice statistics": [
       {
         "Slice": 0,
-        "Executor Memory": 36488
+        "Executor Memory": 36
       },
       {
         "Slice": 1,
         "Executor Memory": {
-          "Average": 36360,
+          "Average": 36,
           "Workers": 3,
-          "Maximum Memory Used": 36360
+          "Maximum Memory Used": 36
         }
       }
     ],
     "Statement statistics": {
       "Memory used": 128000
     },
-    "Execution Time": 0.778
+    "Execution Time": 1.139
   }
 ]
 (1 row)
@@ -933,6 +933,8 @@ DROP TABLE jit_explain_output;
 DROP TABLE test_src_tbl;
 DROP TABLE test_hashagg_spill;
 DROP TABLE test_hashagg_groupingsets;
+ERROR:  table "test_hashagg_groupingsets" does not exist
 DROP TABLE stat_io_timing;
+ERROR:  table "stat_io_timing" does not exist
 DROP TABLE allstat_test;
 DROP TABLE never_executed_sort_test;

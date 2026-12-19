@@ -111,12 +111,12 @@ SELECT xmlelement(name element, xmlelement(name nested, 'stuff'));
 SELECT xmlelement(name employee, xmlforest(name, age, salary as pay)) FROM emp;
                               xmlelement                              
 ----------------------------------------------------------------------
+ <employee><name>bill</name><age>20</age><pay>1000</pay></employee>
  <employee><name>sharon</name><age>25</age><pay>1000</pay></employee>
  <employee><name>sam</name><age>30</age><pay>2000</pay></employee>
- <employee><name>bill</name><age>20</age><pay>1000</pay></employee>
- <employee><name>jeff</name><age>23</age><pay>600</pay></employee>
  <employee><name>cim</name><age>30</age><pay>400</pay></employee>
  <employee><name>linda</name><age>19</age><pay>100</pay></employee>
+ <employee><name>jeff</name><age>23</age><pay>600</pay></employee>
 (6 rows)
 
 SELECT xmlelement(name duplicate, xmlattributes(1 as a, 2 as b, 3 as a));
@@ -434,8 +434,8 @@ SELECT xmlroot (
 SELECT xmlserialize(content data as character varying(20)) FROM xmltest;
     xmlserialize    
 --------------------
- <value>one</value>
  <value>two</value>
+ <value>one</value>
 (2 rows)
 
 SELECT xmlserialize(content 'good' as char(10));
@@ -612,8 +612,8 @@ SELECT table_name, view_definition FROM information_schema.views
 SELECT xpath('/value', data) FROM xmltest;
         xpath         
 ----------------------
- {<value>one</value>}
  {<value>two</value>}
+ {<value>one</value>}
 (2 rows)
 
 SELECT xpath(NULL, NULL) IS NULL FROM xmltest;
@@ -1117,33 +1117,35 @@ CREATE OR REPLACE VIEW public.xmltableview1 AS
            FROM xmldata) x,
     LATERAL XMLTABLE(('/ROWS/ROW'::text) PASSING (x.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME/text()'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
 EXPLAIN (COSTS OFF) SELECT * FROM xmltableview1;
-                     QUERY PLAN                      
------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Nested Loop
-         ->  Seq Scan on xmldata
-         ->  Materialize
-               ->  Table Function Scan on "xmltable"
+   ->  Custom Scan (VectorRegion)
+         ->  Nested Loop
+               ->  Seq Scan on xmldata
+               ->  Materialize
+                     ->  Table Function Scan on "xmltable"
  Optimizer: Postgres query optimizer
-(6 rows)
+(7 rows)
 
 EXPLAIN (COSTS OFF, VERBOSE) SELECT * FROM xmltableview1;
-                                                                                                                                                                                                                                  QUERY PLAN                                                                                                                                                                                                                                  
-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                     QUERY PLAN                                                                                                                                                                                                                                     
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-   ->  Nested Loop
-         Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-         ->  Seq Scan on public.xmldata
-               Output: xmldata.data
-         ->  Materialize
+   Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+         ->  Nested Loop
                Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-               ->  Table Function Scan on "xmltable"
+               ->  Seq Scan on public.xmldata
+                     Output: xmldata.data
+               ->  Materialize
                      Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-                     Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME/text()'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
+                     ->  Table Function Scan on "xmltable"
+                           Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
+                           Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME/text()'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(13 rows)
+(15 rows)
 
 -- errors
 SELECT * FROM XMLTABLE (ROW () PASSING null COLUMNS v1 timestamp) AS f (v1, v2);
@@ -1313,22 +1315,23 @@ SELECT  xmltable.*
                                   size float PATH 'SIZE',
                                   unit text PATH 'SIZE/@unit',
                                   premier_name text PATH 'PREMIER_NAME' DEFAULT 'not specified');
-                                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                                               
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-   ->  Nested Loop
-         Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-         ->  Seq Scan on public.xmldata
-               Output: xmldata.data
-         ->  Materialize
+   Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+         ->  Nested Loop
                Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-               ->  Table Function Scan on "xmltable"
+               ->  Seq Scan on public.xmldata
+                     Output: xmldata.data
+               ->  Materialize
                      Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-                     Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
+                     ->  Table Function Scan on "xmltable"
+                           Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
+                           Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(13 rows)
+(15 rows)
 
 -- test qual
 SELECT xmltable.* FROM xmldata, LATERAL xmltable('/ROWS/ROW[COUNTRY_NAME="Japan" or COUNTRY_NAME="India"]' PASSING data COLUMNS "COUNTRY_NAME" text, "REGION_ID" int) WHERE "COUNTRY_NAME" = 'Japan';
@@ -1339,23 +1342,24 @@ SELECT xmltable.* FROM xmldata, LATERAL xmltable('/ROWS/ROW[COUNTRY_NAME="Japan"
 
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT xmltable.* FROM xmldata, LATERAL xmltable('/ROWS/ROW[COUNTRY_NAME="Japan" or COUNTRY_NAME="India"]' PASSING data COLUMNS "COUNTRY_NAME" text, "REGION_ID" int) WHERE "COUNTRY_NAME" = 'Japan';
-                                                                                          QUERY PLAN                                                                                          
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                             QUERY PLAN                                                                                             
+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: "xmltable"."COUNTRY_NAME", "xmltable"."REGION_ID"
-   ->  Nested Loop
-         Output: "xmltable"."COUNTRY_NAME", "xmltable"."REGION_ID"
-         ->  Seq Scan on public.xmldata
-               Output: xmldata.data
-         ->  Materialize
+   Output: vector_region."COUNTRY_NAME", vector_region."REGION_ID"
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region."COUNTRY_NAME", vector_region."REGION_ID"
+         ->  Nested Loop
                Output: "xmltable"."COUNTRY_NAME", "xmltable"."REGION_ID"
-               ->  Table Function Scan on "xmltable"
+               ->  Seq Scan on public.xmldata
+                     Output: xmldata.data
+               ->  Materialize
                      Output: "xmltable"."COUNTRY_NAME", "xmltable"."REGION_ID"
-                     Table Function Call: XMLTABLE(('/ROWS/ROW[COUNTRY_NAME="Japan" or COUNTRY_NAME="India"]'::text) PASSING (xmldata.data) COLUMNS "COUNTRY_NAME" text, "REGION_ID" integer)
-                     Filter: ("xmltable"."COUNTRY_NAME" = 'Japan'::text)
+                     ->  Table Function Scan on "xmltable"
+                           Output: "xmltable"."COUNTRY_NAME", "xmltable"."REGION_ID"
+                           Table Function Call: XMLTABLE(('/ROWS/ROW[COUNTRY_NAME="Japan" or COUNTRY_NAME="India"]'::text) PASSING (xmldata.data) COLUMNS "COUNTRY_NAME" text, "REGION_ID" integer)
+                           Filter: ("xmltable"."COUNTRY_NAME" = 'Japan'::text)
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(14 rows)
+(16 rows)
 
 -- should to work with more data
 INSERT INTO xmldata VALUES('<ROWS>
@@ -1401,17 +1405,17 @@ SELECT  xmltable.*
                                   premier_name text PATH 'PREMIER_NAME' DEFAULT 'not specified');
  id | _id |  country_name  | country_id | region_id | size | unit | premier_name  
 ----+-----+----------------+------------+-----------+------+------+---------------
+ 10 |   1 | Czech Republic | CZ         |         2 |      |      | Milos Zeman
+ 11 |   2 | Germany        | DE         |         2 |      |      | not specified
+ 12 |   3 | France         | FR         |         2 |      |      | not specified
+ 20 |   1 | Egypt          | EG         |         1 |      |      | not specified
+ 21 |   2 | Sudan          | SD         |         1 |      |      | not specified
   1 |   1 | Australia      | AU         |         3 |      |      | not specified
   2 |   2 | China          | CN         |         3 |      |      | not specified
   3 |   3 | HongKong       | HK         |         3 |      |      | not specified
   4 |   4 | India          | IN         |         3 |      |      | not specified
   5 |   5 | Japan          | JP         |         3 |      |      | Sinzo Abe
   6 |   6 | Singapore      | SG         |         3 |  791 | km   | not specified
- 10 |   1 | Czech Republic | CZ         |         2 |      |      | Milos Zeman
- 11 |   2 | Germany        | DE         |         2 |      |      | not specified
- 12 |   3 | France         | FR         |         2 |      |      | not specified
- 20 |   1 | Egypt          | EG         |         1 |      |      | not specified
- 21 |   2 | Sudan          | SD         |         1 |      |      | not specified
 (11 rows)
 
 SELECT  xmltable.*
@@ -1448,23 +1452,24 @@ SELECT  xmltable.*
                                   unit text PATH 'SIZE/@unit',
                                   premier_name text PATH 'PREMIER_NAME' DEFAULT 'not specified')
   WHERE region_id = 2;
-                                                                                                                                                                                                                              QUERY PLAN                                                                                                                                                                                                                               
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                                                                                                                 QUERY PLAN                                                                                                                                                                                                                                  
+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-   ->  Nested Loop
-         Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-         ->  Seq Scan on public.xmldata
-               Output: xmldata.data
-         ->  Materialize
+   Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.id, vector_region._id, vector_region.country_name, vector_region.country_id, vector_region.region_id, vector_region.size, vector_region.unit, vector_region.premier_name
+         ->  Nested Loop
                Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-               ->  Table Function Scan on "xmltable"
+               ->  Seq Scan on public.xmldata
+                     Output: xmldata.data
+               ->  Materialize
                      Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
-                     Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
-                     Filter: ("xmltable".region_id = 2)
+                     ->  Table Function Scan on "xmltable"
+                           Output: "xmltable".id, "xmltable"._id, "xmltable".country_name, "xmltable".country_id, "xmltable".region_id, "xmltable".size, "xmltable".unit, "xmltable".premier_name
+                           Table Function Call: XMLTABLE(('/ROWS/ROW'::text) PASSING (xmldata.data) COLUMNS id integer PATH ('@id'::text), _id FOR ORDINALITY, country_name text PATH ('COUNTRY_NAME'::text) NOT NULL, country_id text PATH ('COUNTRY_ID'::text), region_id integer PATH ('REGION_ID'::text), size double precision PATH ('SIZE'::text), unit text PATH ('SIZE/@unit'::text), premier_name text DEFAULT ('not specified'::text) PATH ('PREMIER_NAME'::text))
+                           Filter: ("xmltable".region_id = 2)
  Optimizer: Postgres query optimizer
- Settings: optimizer=off
-(14 rows)
+(16 rows)
 
 -- should fail, NULL value
 SELECT  xmltable.*
@@ -1541,10 +1546,10 @@ INSERT INTO xmltest2 VALUES('<d><r><dc>2</dc></r></d>', 'D');
 SELECT xmltable.* FROM xmltest2, LATERAL xmltable('/d/r' PASSING x COLUMNS a int PATH '' || lower(_path) || 'c');
  a 
 ---
- 1
  2
  3
  2
+ 1
 (4 rows)
 
 SELECT xmltable.* FROM xmltest2, LATERAL xmltable(('/d/r/' || lower(_path) || 'c') PASSING x COLUMNS a int PATH '.');

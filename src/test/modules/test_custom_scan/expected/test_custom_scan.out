@@ -648,28 +648,31 @@ SELECT count(*) FROM cs_x x JOIN cs_y y
      x.b + y.a > (SELECT count(b)
                   FROM (SELECT z.b FROM cs_z z WHERE z.b < x.a + y.b OFFSET 0) cscan
                   OFFSET 0);
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                                               QUERY PLAN                                                               
+----------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Partial Aggregate
                ->  Nested Loop
-                     Join Filter: ((x.b = y.a) AND ((x.b + y.a) > (SubPlan 1)))
+                     Join Filter: ((vector_region.c1 = vector_region_1.c1) AND ((vector_region.c1 + vector_region_1.c1) > (SubPlan 1)))
                      ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: x.b
-                           ->  Seq Scan on cs_x x
-                     ->  Materialize
-                           ->  Seq Scan on cs_y y
+                           Hash Key: vector_region.c1
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Seq Scan on cs_x x
+                     ->  Custom Scan (VectorRegion)
+                           ->  Materialize
+                                 ->  Seq Scan on cs_y y
                      SubPlan 1
-                       ->  Aggregate
-                             ->  Custom Scan (TestPassThrough)
-                                   ->  Result
-                                         Filter: (z.b < (x.a + y.b))
-                                         ->  Materialize
-                                               ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                     ->  Seq Scan on cs_z z
+                       ->  Custom Scan (VectorRegion)
+                             ->  Aggregate
+                                   ->  Custom Scan (TestPassThrough)
+                                         ->  Result
+                                               Filter: (z.b < (vector_region.c2 + vector_region_1.c2))
+                                               ->  Materialize
+                                                     ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                                           ->  Seq Scan on cs_z z
  Optimizer: Postgres-based planner
-(19 rows)
+(22 rows)
 
 SET statement_timeout = '15s';
 SELECT count(*) FROM cs_x x JOIN cs_y y

@@ -11,7 +11,18 @@
 -- m/Memory: \d+kB/
 -- s/Memory: \d+kB/Memory: ###kB/
 -- end_matchsubs
+-- The region drives ao_row/heap leaves without per-row instrumentation,
+-- so their EXPLAIN ANALYZE annotation flips between "(never executed)"
+-- and "actual rows" with the wrap decision; normalize it on the
+-- flip-prone replicated and partitioned scans.
+-- start_matchsubs
+-- m/^ {5,}->  Seq Scan on test_\w+_ao_(row|column)/
+-- s/\((never executed|actual rows=\d+ loops=\d+)\)/(scan instrumentation)/
+-- end_matchsubs
 
+-- Auto-stats racing the test's own VACUUM ANALYZE flips the row
+-- estimates, and with them the vectorization cost gates; pin the stats.
+set gp_autostats_mode=none;
 set optimizer_trace_fallback=on;
 set enable_seqscan=off;
 

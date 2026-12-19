@@ -1406,9 +1406,9 @@ AS $$select $1-1, $1::text || 'z'$$ LANGUAGE sql;
 SELECT f1, rngfuncr(f1) FROM int4_tbl;
      f1      |          rngfuncr          
 -------------+----------------------------
-           0 | (-1,0z)
       123456 | (123455,123456z)
      -123456 | (-123457,-123456z)
+           0 | (-1,0z)
   2147483647 | (2147483646,2147483647z)
  -2147483647 | (-2147483648,-2147483647z)
 (5 rows)
@@ -1430,9 +1430,9 @@ AS $$select $2-1, $1::text || 'z'$$ LANGUAGE sql;
 SELECT f1, rngfuncb(f1, f1/2) FROM int4_tbl;
      f1      |          rngfuncb          
 -------------+----------------------------
-           0 | (-1,0z)
       123456 | (61727,123456z)
      -123456 | (-61729,-123456z)
+           0 | (-1,0z)
   2147483647 | (1073741822,2147483647z)
  -2147483647 | (-1073741824,-2147483647z)
 (5 rows)
@@ -1605,10 +1605,10 @@ select insert_tt('fool');
 select * from tt;
  f1 |   data   
 ----+----------
+  3 | fool
   1 | foo
   2 | bar
   4 | foolfool
-  3 | fool
 (4 rows)
 
 -- setof does what's expected
@@ -1658,10 +1658,10 @@ select * from tt;
   8 | quux
   9 | foolish
  10 | barrish
-  4 | foolfool
-  5 | foolish
   3 | fool
   6 | barrish
+  4 | foolfool
+  5 | foolish
 (10 rows)
 
 -- triggers will fire, too
@@ -1691,10 +1691,10 @@ select * from tt;
  10 | barrish
  11 | foolme
  12 | barme
-  3 | fool
-  6 | barrish
   4 | foolfool
   5 | foolish
+  3 | fool
+  6 | barrish
 (12 rows)
 
 -- and rules work
@@ -1723,10 +1723,10 @@ select * from tt;
  12 | barme
  13 | foollog
  14 | barlog
-  4 | foolfool
-  5 | foolish
   3 | fool
   6 | barrish
+  4 | foolfool
+  5 | foolish
 (14 rows)
 
 -- note that nextval() gets executed a second time in the rule expansion,
@@ -1738,8 +1738,8 @@ select * from tt;
 select data from tt_log;
   data   
 ---------
- barlog
  foollog
+ barlog
 (2 rows)
 
 -- test case for a whole-row-variable bug
@@ -1966,19 +1966,21 @@ create function extractq2(t int8_tbl) returns int8 as $$
 $$ language sql immutable;
 explain (verbose, costs off)
 select x from int8_tbl, extractq2(int8_tbl) f(x);
-                   QUERY PLAN                   
-------------------------------------------------
+                      QUERY PLAN                      
+------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: f.x
-   ->  Nested Loop
-         Output: f.x
-         ->  Seq Scan on public.int8_tbl
-               Output: int8_tbl.q1, int8_tbl.q2
-         ->  Function Scan on f
+   Output: vector_region.x
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.x
+         ->  Nested Loop
                Output: f.x
-               Function Call: int8_tbl.q2
+               ->  Seq Scan on public.int8_tbl
+                     Output: int8_tbl.q1, int8_tbl.q2
+               ->  Function Scan on f
+                     Output: f.x
+                     Function Call: int8_tbl.q2
  Optimizer: Postgres query optimizer
-(10 rows)
+(12 rows)
 
 select x from int8_tbl, extractq2(int8_tbl) f(x);
          x         
@@ -1995,21 +1997,22 @@ create function extractq2_2(t int8_tbl) returns table(ret1 int8) as $$
 $$ language sql immutable;
 explain (verbose, costs off)
 select x from int8_tbl, extractq2_2(int8_tbl) f(x);
-                 QUERY PLAN                  
----------------------------------------------
+                    QUERY PLAN                     
+---------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((int8_tbl.*).q2)
+   Output: ((vector_region.c1).q2)
    ->  Nested Loop
-         Output: ((int8_tbl.*).q2)
-         ->  Seq Scan on public.int8_tbl
-               Output: int8_tbl.*
+         Output: ((vector_region.c1).q2)
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.c1
+               ->  Seq Scan on public.int8_tbl
+                     Output: int8_tbl.*
          ->  Materialize
-               Output: ((int8_tbl.*).q2)
+               Output: ((vector_region.c1).q2)
                ->  Result
-                     Output: (int8_tbl.*).q2
+                     Output: (vector_region.c1).q2
  Optimizer: Postgres query optimizer
- Settings: optimizer=on
-(12 rows)
+(13 rows)
 
 select x from int8_tbl, extractq2_2(int8_tbl) f(x);
          x         
@@ -2030,11 +2033,13 @@ select x from int8_tbl, extractq2_2_opt(int8_tbl) f(x);
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: int8_tbl.q2
-   ->  Seq Scan on public.int8_tbl
-         Output: int8_tbl.q2
+   Output: vector_region.x
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.x
+         ->  Seq Scan on public.int8_tbl
+               Output: int8_tbl.q2
  Optimizer: Postgres query optimizer
-(5 rows)
+(7 rows)
 
 select x from int8_tbl, extractq2_2_opt(int8_tbl) f(x);
          x         
@@ -2053,32 +2058,33 @@ create function extractq2_append(t int8_tbl) returns table(ret1 int8) as $$
 $$ language sql immutable;
 explain (verbose, costs off)
 select x from (select * from int8_tbl order by 1 limit 100) as int8_tbl, extractq2_append(int8_tbl) f(x);
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Nested Loop
-   Output: (int8_tbl.q2)
+   Output: (vector_region.q2)
    ->  Limit
-         Output: int8_tbl.q1, int8_tbl.q2
+         Output: vector_region.q1, vector_region.q2
          ->  Gather Motion 3:1  (slice1; segments: 3)
-               Output: int8_tbl.q1, int8_tbl.q2
-               Merge Key: int8_tbl.q1
+               Output: vector_region.q1, vector_region.q2
+               Merge Key: vector_region.q1
                ->  Limit
-                     Output: int8_tbl.q1, int8_tbl.q2
-                     ->  Sort
-                           Output: int8_tbl.q1, int8_tbl.q2
-                           Sort Key: int8_tbl.q1
-                           ->  Seq Scan on public.int8_tbl
+                     Output: vector_region.q1, vector_region.q2
+                     ->  Custom Scan (VectorRegion)
+                           Output: vector_region.q1, vector_region.q2
+                           ->  Sort
                                  Output: int8_tbl.q1, int8_tbl.q2
+                                 Sort Key: int8_tbl.q1
+                                 ->  Seq Scan on public.int8_tbl
+                                       Output: int8_tbl.q1, int8_tbl.q2
    ->  Materialize
-         Output: (int8_tbl.q2)
+         Output: (vector_region.q2)
          ->  Append
                ->  Result
-                     Output: int8_tbl.q2
+                     Output: vector_region.q2
                ->  Result
-                     Output: int8_tbl.q2
+                     Output: vector_region.q2
  Optimizer: Postgres query optimizer
- Settings: optimizer=on
-(15 rows)
+(24 rows)
 
 select x from (select * from int8_tbl order by 1 limit 100) as int8_tbl, extractq2_append(int8_tbl) f(x);
          x         
@@ -2099,26 +2105,28 @@ create function extractq2_wapper(t int8_tbl) returns table(ret1 int8) as $$
   select (select extractq2(t))                                                  
 $$ language sql immutable;                                                      
 explain (verbose, costs off) select x from int8_tbl, extractq2_wapper(int8_tbl) f(x);
-                QUERY PLAN                
-------------------------------------------
+                  QUERY PLAN                   
+-----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: ((SubPlan 1))
-   ->  Seq Scan on public.int8_tbl
-         Output: (SubPlan 1)
-         SubPlan 1
-           ->  Result
-                 Output: (int8_tbl.*).q2
+   Output: vector_region.x
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region.x
+         ->  Seq Scan on public.int8_tbl
+               Output: (SubPlan 1)
+               SubPlan 1
+                 ->  Result
+                       Output: (int8_tbl.*).q2
  Optimizer: Postgres query optimizer
-(8 rows)
+(10 rows)
 
 select x from int8_tbl, extractq2_wapper(int8_tbl) f(x);
          x         
 -------------------
+               456
+  4567890123456789
                123
   4567890123456789
  -4567890123456789
-               456
-  4567890123456789
 (5 rows)
 
 -- check handling of nulls in SRF results (bug #7808)

@@ -308,12 +308,12 @@ select * from pt;
  i | j | k 
 ---+---+---
  2 | 2 | 2
- 6 | 6 | 6
- 1 | 1 | 1
  3 | 3 | 3
  4 | 4 | 4
- 5 | 5 | 5
  7 | 7 | 7
+ 1 | 1 | 1
+ 5 | 5 | 5
+ 6 | 6 | 6
 (7 rows)
 
 create table pt_1 (i int, j int, k int) distributed by (j);
@@ -566,16 +566,16 @@ select count(distinct gp_segment_id) from ctas_x where a is null;
 select a from ctas_x group by a;
  a  
 ----
- 18
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
+ 18
    
+ 12
+ 20
+  6
+ 10
  14
 (11 rows)
 
@@ -591,17 +591,17 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 select a from ctas_y group by a;
  a  
 ----
- 14
- 18
+ 12
+ 20
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
+ 18
    
+  6
+ 10
+ 14
 (11 rows)
 
 -- Same for INSERT.
@@ -618,54 +618,58 @@ select count(distinct gp_segment_id) from insert_z where a is null;
 select a from insert_z group by a;
  a  
 ----
- 18
+  2
   4
   8
- 20
- 10
-  6
- 12
-  2
  16
+ 18
    
+  6
+ 10
  14
+ 12
+ 20
 (11 rows)
 
 -- This doesn't need a Redistribute Motion.
 explain (costs off) select even.i from even left outer join odd on (even.i = odd.i) group by (even.i);
-                   QUERY PLAN                    
--------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: even.i
-         ->  Sort
-               Sort Key: even.i
-               ->  Hash Left Join
-                     Hash Cond: (even.i = odd.i)
-                     ->  Seq Scan on even
-                     ->  Hash
-                           ->  Seq Scan on odd
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: even.i
+               ->  Sort
+                     Sort Key: even.i
+                     ->  Hash Left Join
+                           Hash Cond: (even.i = odd.i)
+                           ->  Seq Scan on even
+                           ->  Hash
+                                 ->  Seq Scan on odd
  Optimizer: Pivotal Optimizer (GPORCA) version 3.9.0
-(11 rows)
+(12 rows)
 
 -- But this does.
 explain (costs off) select even.i from even right outer join odd on (even.i = odd.i) group by (even.i);
-                             QUERY PLAN                            
--------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: even.i
-         ->  Sort
-               Sort Key: even.i
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: even.i
-                     ->  Hash Left Join
-                           Hash Cond: (odd.i = even.i)
-                           ->  Seq Scan on odd
-                           ->  Hash
-                                 ->  Seq Scan on even
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region_1.i
+               ->  Sort
+                     Sort Key: vector_region_1.i
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: vector_region_1.i
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Hash Left Join
+                                       Hash Cond: (odd.i = vector_region.i)
+                                       ->  Seq Scan on odd
+                                       ->  Hash
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on even
  Optimizer: Pivotal Optimizer (GPORCA)
-(13 rows)
+(16 rows)
 
 -- Check that we can track the distribution through multiple FULL OUTER JOINs.
 -- This query should not need Redistribute Motion.
@@ -673,37 +677,40 @@ create temporary table a as select generate_series(1, 5) as i distributed by (i)
 create temporary table b as select generate_series(2, 6) as i distributed by (i);
 create temporary table c as select generate_series(3, 7) as i distributed by (i);
 explain (costs off) select * from a full join b on (a.i=b.i) full join c on (b.i=c.i);
-                 QUERY PLAN                  
----------------------------------------------
+                          QUERY PLAN                           
+---------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Merge Full Join
-         Merge Cond: (b.i = c.i)
+         Merge Cond: (vector_region_1.i_1 = vector_region_2.i)
          ->  Sort
-               Sort Key: b.i
-               ->  Merge Full Join
-                     Merge Cond: (b.i = a.i)
-                     ->  Sort
-                           Sort Key: b.i
-                           ->  Seq Scan on b
-                     ->  Sort
-                           Sort Key: a.i
-                           ->  Seq Scan on a
-         ->  Sort
-               Sort Key: c.i
-               ->  Seq Scan on c
+               Sort Key: vector_region_1.i_1
+               ->  Custom Scan (VectorRegion)
+                     ->  Merge Full Join
+                           Merge Cond: (b.i = vector_region.i)
+                           ->  Sort
+                                 Sort Key: b.i
+                                 ->  Seq Scan on b
+                           ->  Custom Scan (VectorRegion)
+                                 ->  Sort
+                                       Sort Key: a.i
+                                       ->  Seq Scan on a
+         ->  Custom Scan (VectorRegion)
+               ->  Sort
+                     Sort Key: c.i
+                     ->  Seq Scan on c
  Optimizer: GPORCA
-(17 rows)
+(20 rows)
 
 select * from a full join b on (a.i=b.i) full join c on (b.i=c.i);
  i | i | i 
 ---+---+---
- 4 | 4 | 4
-   |   | 7
- 2 | 2 |  
+ 1 |   |  
  5 | 5 | 5
    | 6 | 6
- 1 |   |  
+ 2 | 2 |  
  3 | 3 | 3
+ 4 | 4 | 4
+   |   | 7
 (7 rows)
 
 --
@@ -736,21 +743,21 @@ select * from xidtab a, xidtab b, xidtab c where a.x=b.x and b.x = c.x;
 select * from xidtab group by x;
  x 
 ---
- 5
  1
  2
- 4
  3
+ 4
+ 5
 (5 rows)
 
 select distinct x from xidtab;
  x 
 ---
- 5
  1
+ 5
  2
- 4
  3
+ 4
 (5 rows)
 
 -- Simple sanity tests for gp_dist_random()
@@ -759,11 +766,11 @@ INSERT INTO gp_dist_random_table SELECT generate_series(1,5);
 SELECT * FROM gp_dist_random('gp_dist_random_table');
  a 
 ---
- 5
  2
  3
  4
  1
+ 5
 (5 rows)
 
 CREATE SCHEMA "gp.dist.random.schema";
@@ -772,11 +779,11 @@ CREATE TABLE "gp.dist.random.schema".gp_dist_random_table_with_schema
 SELECT * FROM gp_dist_random('"gp.dist.random.schema".gp_dist_random_table_with_schema');
  a 
 ---
- 5
  2
  3
  4
  1
+ 5
 (5 rows)
 
 DROP SCHEMA "gp.dist.random.schema" CASCADE;

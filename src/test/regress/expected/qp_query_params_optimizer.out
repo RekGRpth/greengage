@@ -214,12 +214,13 @@ explain (costs off) execute q1(4);
 ------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: a
-         ->  Sort
-               Sort Key: a
-               ->  Seq Scan on t1
+         Merge Key: vector_region.a
+         ->  Custom Scan (VectorRegion)
+               ->  Sort
+                     Sort Key: t1.a
+                     ->  Seq Scan on t1
  Optimizer: GPORCA
-(7 rows)
+(8 rows)
 
 execute q1(4);
  a | b 
@@ -234,21 +235,23 @@ deallocate q1;
 -- Test normalization with params
 PREPARE q1 as select count(*)+$1+$2 from t1 group by t1.a;
 explain (verbose, costs off) execute q1(4,1);
-                    QUERY PLAN                    
---------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((count() + $1) + $2))
-   ->  GroupAggregate
-         Output: ((count() + $1) + $2)
-         Group Key: t1.a
-         ->  Sort
-               Output: a
-               Sort Key: t1.a
-               ->  Seq Scan on qp_query_params.t1
-                     Output: a
+   Output: vector_region."?column?"
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region."?column?"
+         ->  GroupAggregate
+               Output: ((count() + $1) + $2)
+               Group Key: t1.a
+               ->  Sort
+                     Output: t1.a
+                     Sort Key: t1.a
+                     ->  Seq Scan on qp_query_params.t1
+                           Output: t1.a
  Optimizer: GPORCA
  Settings: plan_cache_mode = 'force_generic_plan'
-(12 rows)
+(14 rows)
 
 execute q1(4,1);
  ?column? 
@@ -262,24 +265,26 @@ execute q1(4,1);
 deallocate q1;
 PREPARE q1 as select count(*)+$1+$2 from t1 group by t1.a+$2;
 explain (verbose, costs off) execute q1(3,2);
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((count() + $1) + $2))
-   ->  GroupAggregate
-         Output: ((count() + $1) + $2)
-         Group Key: ((t1.a + $2))
-         ->  Sort
-               Output: ((a + $2))
-               Sort Key: ((t1.a + $2))
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: ((a + $2))
-                     Hash Key: ((a + $2))
-                     ->  Seq Scan on qp_query_params.t1
-                           Output: (a + $2)
+   Output: vector_region."?column?"
+   ->  Custom Scan (VectorRegion)
+         Output: vector_region."?column?"
+         ->  GroupAggregate
+               Output: ((count() + $1) + $2)
+               Group Key: ((t1.a + $2))
+               ->  Sort
+                     Output: ((t1.a + $2))
+                     Sort Key: ((t1.a + $2))
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: ((t1.a + $2))
+                           Hash Key: ((t1.a + $2))
+                           ->  Seq Scan on qp_query_params.t1
+                                 Output: (t1.a + $2)
  Optimizer: GPORCA
  Settings: plan_cache_mode = 'force_generic_plan'
-(15 rows)
+(17 rows)
 
 execute q1(3,2);
  ?column? 
@@ -293,27 +298,31 @@ execute q1(3,2);
 deallocate q1;
 PREPARE q1 as select sum(b)+$1 from t1 group by(b) having count(*) > $2;
 explain (verbose, costs off) execute q1(4,0);
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Output: (((sum(b)) + $1))
+   Output: (((sum(vector_region_1.b)) + $1))
    ->  Result
-         Output: ((sum(b)) + $1)
+         Output: ((sum(vector_region_1.b)) + $1)
          Filter: ((count()) > $2)
-         ->  GroupAggregate
-               Output: sum(b), count(), b
-               Group Key: t1.b
-               ->  Sort
-                     Output: b
-                     Sort Key: t1.b
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: b
-                           Hash Key: b
-                           ->  Seq Scan on qp_query_params.t1
-                                 Output: b
+         ->  Custom Scan (VectorRegion)
+               Output: (sum(vector_region_1.b)), (count()), vector_region_1.count
+               ->  GroupAggregate
+                     Output: sum(vector_region.b), count(), vector_region.b
+                     Group Key: vector_region.b
+                     ->  Sort
+                           Output: vector_region.b
+                           Sort Key: vector_region.b
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Output: vector_region.b
+                                 Hash Key: vector_region.b
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.b
+                                       ->  Seq Scan on qp_query_params.t1
+                                             Output: t1.b
  Optimizer: GPORCA
  Settings: plan_cache_mode = 'force_generic_plan'
-(18 rows)
+(22 rows)
 
 execute q1(4,0);
  ?column? 

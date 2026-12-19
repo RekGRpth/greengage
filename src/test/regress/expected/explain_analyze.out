@@ -33,30 +33,35 @@ EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT a FROM empty_table;
                             QUERY PLAN                            
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Seq Scan on empty_table (actual rows=0 loops=1)
- Optimizer: Postgres query optimizer
-(3 rows)
+   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+         ->  Seq Scan on empty_table (never executed)
+ Optimizer: Postgres-based planner
+(4 rows)
 
 -- explain_processing_on
 -- For a node that is truly never executed, we still expect "never executed" to
 -- be reported
 -- explain_processing_off
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF, SUMMARY OFF) SELECT t1.a FROM empty_table t1 join empty_table t2 on t1.a = t2.a;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                                 QUERY PLAN                                 
+----------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=0 loops=1)
-   ->  Hash Join (actual rows=0 loops=1)
-         Hash Cond: (t1.a = t2.a)
-         ->  Seq Scan on empty_table t1 (actual rows=0 loops=1)
-         ->  Hash (never executed)
-               ->  Seq Scan on empty_table t2 (never executed)
- Optimizer: Postgres query optimizer
-(7 rows)
+   ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+         ->  Hash Join (actual rows=0 loops=1)
+               Hash Cond: (t1.a = vector_region.c1)
+               ->  Seq Scan on empty_table t1 (never executed)
+               ->  Hash (actual rows=0 loops=1)
+                     Buckets: 524288  Batches: 1  Memory Usage: 4096kB
+                     ->  Custom Scan (VectorRegion) (actual rows=0 loops=1)
+                           ->  Seq Scan on empty_table t2 (never executed)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 -- explain_processing_on
 -- If all QEs hit errors when executing sort, we might not receive stat data for sort.
 -- rethrow error before print explain info.
 create extension if not exists gp_inject_fault;
+NOTICE:  extension "gp_inject_fault" already exists, skipping
 create table sort_error_test1(tc1 int, tc2 int);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'tc1' as the Greengage Database data distribution key for this table.
 HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
@@ -74,7 +79,7 @@ select gp_inject_fault('explain_analyze_sort_error', 'error', dbid)
 (3 rows)
 
 EXPLAIN analyze insert into sort_error_test2 select * from sort_error_test1 order by 1;
-ERROR:  fault triggered, fault name:'explain_analyze_sort_error' fault type:'error'  (seg1 127.0.1.1:7003 pid=103595)
+ERROR:  fault triggered, fault name:'explain_analyze_sort_error' fault type:'error'  (seg0 172.17.0.2:7002 pid=36442)
 select count(*) from sort_error_test2;
  count 
 -------
@@ -113,18 +118,19 @@ explain (analyze, timing off, costs off) select a.i from slice_test a
          Rows Removed by Filter: 74
          SubPlan 1
            ->  Result (actual rows=1 loops=78)
-                 Filter: ((a.i = 0) OR (b.i = 0))
+                 Filter: ((a.i = 0) OR (vector_region.c1 = 0))
                  ->  Materialize (actual rows=1 loops=80)
                        ->  Broadcast Motion 3:3  (slice2; segments: 3) (actual rows=1 loops=1)
-                             ->  Seq Scan on slice_test2 b (actual rows=1 loops=1)
+                             ->  Custom Scan (VectorRegion) (actual rows=1 loops=1)
+                                   ->  Seq Scan on slice_test2 b (never executed)
  Optimizer: Postgres-based planner
- Planning Time: 0.662 ms
-   (slice0)    Executor memory: 47K bytes.
-   (slice1)    Executor memory: 43K bytes avg x 3 workers, 43K bytes max (seg0).  Work_mem: 17K bytes max.
-   (slice2)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
- Memory used:  128000kB
- Execution Time: 4.953 ms
-(17 rows)
+ Planning Time: 0.253 ms
+   (slice0)    Executor memory: 88K bytes.
+   (slice1)    Executor memory: 64K bytes avg x 3 workers, 64K bytes max (seg1).  Work_mem: 17K bytes max.
+   (slice2)    Executor memory: 58K bytes avg x 3 workers, 64K bytes max (seg1).
+ Memory used:  256000kB
+ Execution Time: 6.649 ms
+(18 rows)
 
 -- checking this didn't break previous behavior
 -- create multiple initplans in slice 0 (should be printed as two slices)
@@ -142,12 +148,12 @@ explain (analyze, timing off, costs off)
      ->  Result (actual rows=1 loops=2)
            One-Time Filter: ((x.x)::integer = 0)
  Optimizer: Postgres-based planner
- Planning Time: 0.245 ms
-   (slice0)    Executor memory: 19K bytes.
-   (slice1)    Executor memory: 36K bytes.  Work_mem: 17K bytes max.
- Memory used:  128000kB
- Execution Time: 0.082 ms
-(14 rows)
+ Planning Time: 0.117 ms
+   (slice0)    Executor memory: 18K bytes.
+   (slice1)    Executor memory: 35K bytes.  Work_mem: 17K bytes max.
+ Memory used:  256000kB
+ Execution Time: 0.044 ms
+(13 rows)
 
 -- explain_processing_on
 drop table slice_test;
@@ -174,12 +180,12 @@ WITH cte AS (
                      Hash Key: i.i
                      ->  Function Scan on generate_series i (actual rows=5 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 0.163 ms
-   (slice0)    Executor memory: 36K bytes.
+ Planning Time: 0.090 ms
+   (slice0)    Executor memory: 37K bytes.
    (slice1)    Executor memory: 36K bytes avg x 3 workers, 36K bytes max (seg0).  Work_mem: 17K bytes max.
-   (slice2)    Executor memory: 40K bytes (seg2).  Work_mem: 17K bytes max.
+   (slice2)    Executor memory: 40K bytes (seg1).  Work_mem: 17K bytes max.
  Memory used:  256000kB
- Execution Time: 7.189 ms
+ Execution Time: 4.825 ms
 (13 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -194,11 +200,11 @@ WITH cte AS (
          ->  Update on with_dml (actual rows=3 loops=1)
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 0.288 ms
+ Planning Time: 0.151 ms
    (slice0)    Executor memory: 38K bytes.
-   (slice1)    Executor memory: 38K bytes avg x 3 workers, 38K bytes max (seg0).  Work_mem: 17K bytes max.
+   (slice1)    Executor memory: 39K bytes avg x 3 workers, 39K bytes max (seg0).  Work_mem: 17K bytes max.
  Memory used:  256000kB
- Execution Time: 1.290 ms
+ Execution Time: 0.793 ms
 (10 rows)
 
 EXPLAIN (ANALYZE, TIMING OFF, COSTS OFF)
@@ -214,11 +220,11 @@ WITH cte AS (
                ->  Seq Scan on with_dml (actual rows=3 loops=1)
                      Filter: (i > 0)
  Optimizer: Postgres-based planner
- Planning Time: 0.232 ms
+ Planning Time: 0.125 ms
    (slice0)    Executor memory: 38K bytes.
    (slice1)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).  Work_mem: 17K bytes max.
  Memory used:  256000kB
- Execution Time: 0.947 ms
+ Execution Time: 0.618 ms
 (11 rows)
 
 DROP TABLE with_dml;
@@ -238,11 +244,11 @@ SELECT (SELECT count(*) FROM mat_cte), (SELECT count(*) FROM mat_cte);
      ->  Aggregate (actual rows=1 loops=1)
            ->  Shared Scan (share slice:id 0:0) (actual rows=10 loops=1)
  Optimizer: Postgres-based planner
- Planning Time: 0.426 ms
-   (slice0)    Executor memory: 52K bytes.  Work_mem: 17K bytes max.
-   (slice1)    Executor memory: 54K bytes.
-   (slice2)    Executor memory: 54K bytes.  Work_mem: 17K bytes max.
- Memory used:  128000kB
- Execution Time: 0.119 ms
+ Planning Time: 0.309 ms
+   (slice0)    Executor memory: 49K bytes.  Work_mem: 17K bytes max.
+   (slice1)    Executor memory: 51K bytes.
+   (slice2)    Executor memory: 51K bytes.  Work_mem: 17K bytes max.
+ Memory used:  256000kB
+ Execution Time: 0.071 ms
 (16 rows)
 

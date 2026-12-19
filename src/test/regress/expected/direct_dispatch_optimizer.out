@@ -275,8 +275,8 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-   2 | 100
      | cow
+   2 | 100
    1 | 100
 (3 rows)
 
@@ -291,8 +291,8 @@ INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
      | cow
-   1 | 100
    2 | boo
+   1 | 100
 (3 rows)
 
 ------------------------
@@ -397,24 +397,27 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 EXPLAIN SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
                                                 QUERY PLAN                                                 
 -----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1765376.88 rows=1 width=8)
-   ->  Result  (cost=0.00..1765376.88 rows=1 width=8)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1765376.98 rows=1 width=8)
+   ->  Result  (cost=0.00..1765376.98 rows=1 width=8)
          Filter: (SubPlan 1)
-         ->  Hash Join  (cost=0.00..862.00 rows=1 width=12)
-               Hash Cond: (a.i = b.i)
-               ->  Seq Scan on mpp_22019_a a  (cost=0.00..431.00 rows=1 width=8)
-                     Filter: (i = 1)
-               ->  Hash  (cost=431.00..431.00 rows=1 width=8)
-                     ->  Seq Scan on mpp_22019_b b  (cost=0.00..431.00 rows=1 width=8)
+         ->  Custom Scan (VectorRegion)  (cost=0.00..862.00 rows=1 width=12)
+               ->  Hash Join  (cost=0.00..862.00 rows=1 width=12)
+                     Hash Cond: (a.i = vector_region.i)
+                     ->  Seq Scan on mpp_22019_a a  (cost=0.00..431.00 rows=1 width=8)
                            Filter: (i = 1)
+                     ->  Hash  (cost=431.00..431.00 rows=1 width=8)
+                           ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+                                 ->  Seq Scan on mpp_22019_b b  (cost=0.00..431.00 rows=1 width=8)
+                                       Filter: (i = 1)
          SubPlan 1
            ->  Result  (cost=0.00..431.00 rows=1 width=4)
-                 Filter: (a2.j = b.j)
+                 Filter: (vector_region_2.j = vector_region_1.j_1)
                  ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
-                       ->  Broadcast Motion 3:3  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
-                             ->  Seq Scan on mpp_22019_a a2  (cost=0.00..431.00 rows=1 width=4)
+                       ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                             ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=4)
+                                   ->  Seq Scan on mpp_22019_a a2  (cost=0.00..431.00 rows=1 width=4)
  Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
-(17 rows)
+(20 rows)
 
 SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
@@ -675,18 +678,19 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
 (4 rows)
 
 explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by gp_segment_id;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: gp_segment_id
-         ->  Sort
-               Sort Key: gp_segment_id
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: gp_segment_id
-                     ->  Seq Scan on bar_randdistr
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: bar_randdistr.gp_segment_id
+               ->  Sort
+                     Sort Key: bar_randdistr.gp_segment_id
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: bar_randdistr.gp_segment_id
+                           ->  Seq Scan on bar_randdistr
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 -- Case2: Conjunction scenario with filter condition on gp_segment_id and column
 explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_id=0 and col1 between 1 and 10;
@@ -765,10 +769,11 @@ explain (costs off) select * from bar_randDistr where col1 = 1;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on bar_randdistr
-         Filter: (col1 = 1)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on bar_randdistr
+               Filter: (col1 = 1)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
                 QUERY PLAN                 
@@ -898,42 +903,44 @@ INFO:  (slice 1) Dispatch command to PARTIAL contents: 1 2
 (3 rows)
 
 explain (costs off) select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_via_segid t1, t_test_dd_via_segid t2 where t1.gp_segment_id=t2.id;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (t1.gp_segment_id = t2.id)
-         ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: t1.gp_segment_id
-               ->  Seq Scan on t_test_dd_via_segid t1
-         ->  Hash
-               ->  Seq Scan on t_test_dd_via_segid t2
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (t1.gp_segment_id = t2.id)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: t1.gp_segment_id
+                     ->  Seq Scan on t_test_dd_via_segid t1
+               ->  Hash
+                     ->  Seq Scan on t_test_dd_via_segid t2
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_via_segid t1, t_test_dd_via_segid t2 where t1.gp_segment_id=t2.id;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | gp_segment_id | id | id 
 ---------------+---------------+----+----
-             1 |             1 |  1 |  1
              2 |             0 |  5 |  2
              2 |             0 |  6 |  2
+             1 |             1 |  1 |  1
 (3 rows)
 
 explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
-                    QUERY PLAN                     
----------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  GroupAggregate
-         Group Key: gp_segment_id
-         ->  Sort
-               Sort Key: gp_segment_id
-               ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: gp_segment_id
-                     ->  Seq Scan on t_test_dd_via_segid
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: t_test_dd_via_segid.gp_segment_id
+               ->  Sort
+                     Sort Key: t_test_dd_via_segid.gp_segment_id
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Hash Key: t_test_dd_via_segid.gp_segment_id
+                           ->  Seq Scan on t_test_dd_via_segid
  Optimizer: Pivotal Optimizer (GPORCA)
-(9 rows)
+(10 rows)
 
 select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
@@ -1086,8 +1093,8 @@ select gp_segment_id, * from t_test_dd_via_segid_conj where a in (1,3) and gp_se
 INFO:  (slice 1) Dispatch command to PARTIAL contents: 0 1
  gp_segment_id | a | b 
 ---------------+---+---
-             1 | 1 | 1
              0 | 3 | 3
+             1 | 1 | 1
 (2 rows)
 
 --test direct dispatch if distribution column is of varchar type
@@ -1145,11 +1152,11 @@ select gp_segment_id,  * from t1_varchar where col1_varchar <>'c';
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | col1_varchar | col2_int 
 ---------------+--------------+----------
-             1 | b            |        2
-             1 | e            |        5
              0 | d            |        4
              2 | a            |        1
              2 | 97           |        6
+             1 | b            |        2
+             1 | e            |        5
 (5 rows)
 
 --test direct dispatch if distribution column is of varchar type and disjunction scenario
@@ -1334,13 +1341,14 @@ insert into t3 values ('2015-07-03 00:00:00'::timestamp without time zone);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) select c1 from t3 where c1 = '2015-07-03'::date;
-                QUERY PLAN                 
--------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on t3
-         Filter: (c1 = '07-03-2015'::date)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on t3
+               Filter: (c1 = '07-03-2015'::date)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 select c1 from t3 where c1 = '2015-07-03'::date;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
@@ -1381,13 +1389,14 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 -- different segments. Therefore, the gather motion applies to all 3
 -- segments, and no direct dispatch occurs.
 explain (costs off) select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
-                  QUERY PLAN                  
-----------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Seq Scan on srt_dd
-         Filter: ((name)::text = 'ABA'::text)
+   ->  Custom Scan (VectorRegion)
+         ->  Seq Scan on srt_dd
+               Filter: ((name)::text = 'ABA'::text)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
@@ -1427,8 +1436,8 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INFO:  Distributed transaction command 'Distributed Prepare' to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL contents: 0 1 2
 explain (costs off) insert into t_sql_value_function1 values(1, current_timestamp);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function1
    ->  Result
          ->  Result
@@ -1440,8 +1449,8 @@ insert into t_sql_value_function1 values(1, current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(current_timestamp);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function2
    ->  Result
          ->  Result
@@ -1453,8 +1462,8 @@ insert into t_sql_value_function2 values(current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function1 values(2, now());
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function1
    ->  Result
          ->  Result
@@ -1466,8 +1475,8 @@ insert into t_sql_value_function1 values(2, now());
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(now());
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function2
    ->  Result
          ->  Result
@@ -1518,8 +1527,8 @@ begin;
 -- orca does not handle direct dispatch for DELETE or UPDATE now
 -- also orca does not handle DELETE/UPDATE for partitioned tables now.
 explain (costs off) delete from t_hash_partition where r_regionkey=1;
-                          QUERY PLAN                           
----------------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on t_hash_partition
    ->  Dynamic Seq Scan on t_hash_partition
          Number of partitions to scan: 1 (out of 3)
@@ -1542,8 +1551,8 @@ begin;
 -- orca does not handle direct dispatch for DELETE or UPDATE now
 -- also orca does not handle DELETE/UPDATE for partitioned tables now.
 explain (costs off) update t_hash_partition set r_name = 'CHINA' where r_regionkey=1;
-                          QUERY PLAN                           
----------------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on t_hash_partition
    ->  Dynamic Seq Scan on t_hash_partition
          Number of partitions to scan: 1 (out of 3)
@@ -1647,10 +1656,11 @@ explain select * from t_14887 where a = 'a'::bpchar;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-   ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
-         Filter: ((a)::bpchar = 'a'::bpchar)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
+               Filter: ((a)::bpchar = 'a'::bpchar)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 select * from t_14887 where a = 'a'::bpchar;
   a   
@@ -1674,10 +1684,11 @@ explain select * from t_14887 where a = 'a'::text;
                                   QUERY PLAN                                  
 ------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-   ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
-         Filter: ((a)::text = 'a'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
+         ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
+               Filter: ((a)::text = 'a'::text)
  Optimizer: Pivotal Optimizer (GPORCA)
-(4 rows)
+(5 rows)
 
 select * from t_14887 where a = 'a'::text;
  a 
@@ -1699,15 +1710,16 @@ explain select * from t_14887 where a = 'a'::text;
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..764.38 rows=158 width=32)
-   ->  Append  (cost=0.00..762.26 rows=53 width=32)
-         ->  Seq Scan on t0_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
-         ->  Seq Scan on t1_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
-         ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
-               Filter: ((a)::text = 'a'::text)
+   ->  Custom Scan (VectorRegion)  (cost=0.00..762.26 rows=53 width=32)
+         ->  Append  (cost=0.00..762.26 rows=53 width=32)
+               ->  Seq Scan on t0_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
+               ->  Seq Scan on t1_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
+               ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
+                     Filter: ((a)::text = 'a'::text)
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 begin;
 drop table if exists direct_test;

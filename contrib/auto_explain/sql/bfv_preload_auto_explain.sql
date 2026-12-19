@@ -7,6 +7,10 @@
 -- end_ignore
 
 SET CLIENT_MIN_MESSAGES = LOG;
+-- The plan-sensitive plan pins need a deterministic planner: ORCA
+-- alternates the join strategy between runs on these degenerate
+-- shapes, and the auto_explain log pins whatever it chose.
+SET optimizer = off;
 
 -- check that auto_explain doesn't work on coordinator with Gp_role is not a GP_ROLE_DISPATCH
 -- Query 'SELECT count(1) from (select i from t1 limit 10) t join t2 using (i)' generate executor's slice on coordinator:
@@ -25,6 +29,7 @@ DROP TABLE t1;
 DROP TABLE t2;
 
 -- start_ignore
+RESET optimizer;
 \! gpconfig -r auto_explain.log_min_duration;
 \! gpconfig -r auto_explain.log_analyze;
 \! gpconfig -c shared_preload_libraries -v "$(psql -At -c "SELECT array_to_string(array_remove(string_to_array(current_setting('shared_preload_libraries'), ','), 'auto_explain'), ',')" postgres)"

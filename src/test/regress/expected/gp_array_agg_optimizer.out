@@ -109,23 +109,25 @@ select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r group by a, b
 union all
 select null, null, array_dims(gp_array_agg(x)) from mergeappend_test r
 order by 1,2;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                    QUERY PLAN                                    
+----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: r.a, r.b
+   Merge Key: vector_region.a, vector_region.b
    ->  Sort
-         Sort Key: r.a, r.b
+         Sort Key: vector_region.a, vector_region.b
          ->  Append
-               ->  HashAggregate
-                     Group Key: r.a, r.b
-                     ->  Seq Scan on mergeappend_test r
+               ->  Custom Scan (VectorRegion)
+                     ->  HashAggregate
+                           Group Key: r.a, r.b
+                           ->  Seq Scan on mergeappend_test r
                ->  Result
                      ->  Redistribute Motion 1:3  (slice2)
                            ->  Aggregate
                                  ->  Gather Motion 3:1  (slice3; segments: 3)
-                                       ->  Seq Scan on mergeappend_test r_1
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on mergeappend_test r_1
  Optimizer: Pivotal Optimizer (GPORCA)
-(14 rows)
+(16 rows)
 
 select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r group by a, b
 union all
@@ -148,33 +150,35 @@ explain analyze select a, b, array_dims(gp_array_agg(x)) from mergeappend_test r
 union all
 select null, null, array_dims(gp_array_agg(x)) from mergeappend_test r
 order by 1,2;
-                                                                                 QUERY PLAN                                                                                  
------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.06 rows=22 width=16) (actual time=2.204..2.206 rows=7 loops=1)
-   Merge Key: r.a, r.b
-   ->  Sort  (cost=0.00..862.06 rows=8 width=16) (actual time=1.839..1.855 rows=5 loops=1)
-         Sort Key: r.a, r.b
-         Sort Method:  quicksort  Memory: 150kB
+                                                                           QUERY PLAN                                                                           
+----------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..862.07 rows=22 width=16) (actual time=2.794..2.805 rows=7 loops=1)
+   Merge Key: vector_region.a, vector_region.b
+   ->  Sort  (cost=0.00..862.06 rows=8 width=16) (actual time=2.531..2.551 rows=5 loops=1)
+         Sort Key: vector_region.a, vector_region.b
+         Sort Method:  quicksort  Memory: 75kB
          Executor Memory: 76kB  Segments: 3  Max: 26kB (segment 0)
-         ->  Append  (cost=0.00..862.06 rows=8 width=16) (actual time=0.333..1.826 rows=5 loops=1)
-               ->  HashAggregate  (cost=0.00..431.05 rows=7 width=16) (actual time=0.332..0.341 rows=4 loops=1)
-                     Group Key: r.a, r.b
-                     Peak Memory Usage: 0 kB
-                     ->  Seq Scan on mergeappend_test r  (cost=0.00..431.00 rows=167 width=12) (actual time=0.103..0.144 rows=301 loops=1)
-               ->  Result  (cost=0.00..431.01 rows=1 width=16) (actual time=1.481..1.483 rows=1 loops=1)
-                     ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.01 rows=1 width=8) (actual time=1.477..1.477 rows=1 loops=1)
-                           ->  Aggregate  (cost=0.00..431.01 rows=1 width=8) (actual time=1.579..1.579 rows=1 loops=1)
-                                 ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.01 rows=500 width=4) (actual time=1.284..1.451 rows=500 loops=1)
-                                       ->  Seq Scan on mergeappend_test r_1  (cost=0.00..431.00 rows=167 width=4) (actual time=0.087..0.152 rows=301 loops=1)
- Planning Time: 57.856 ms
-   (slice0)    Executor memory: 56K bytes.
-   (slice1)    Executor memory: 41K bytes avg x 3 workers, 42K bytes max (seg0).  Work_mem: 26K bytes max.
-   (slice2)    Executor memory: 58K bytes (entry db).
-   (slice3)    Executor memory: 37K bytes avg x 3 workers, 37K bytes max (seg0).
- Memory used:  128000kB
+         ->  Append  (cost=0.00..862.06 rows=8 width=16) (actual time=0.138..2.526 rows=5 loops=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..431.05 rows=7 width=16) (actual time=0.135..0.155 rows=4 loops=1)
+                     ->  HashAggregate  (cost=0.00..431.05 rows=7 width=16) (actual time=0.133..0.144 rows=4 loops=1)
+                           Group Key: r.a, r.b
+                           ->  Seq Scan on mergeappend_test r  (cost=0.00..431.00 rows=167 width=12) (never executed)
+               ->  Result  (cost=0.00..431.01 rows=1 width=16) (actual time=2.348..2.354 rows=1 loops=1)
+                     ->  Redistribute Motion 1:3  (slice2)  (cost=0.00..431.01 rows=1 width=8) (actual time=2.343..2.345 rows=1 loops=1)
+                           ->  Aggregate  (cost=0.00..431.01 rows=1 width=8) (actual time=2.466..2.471 rows=1 loops=1)
+                                 ->  Gather Motion 3:1  (slice3; segments: 3)  (cost=0.00..431.01 rows=500 width=4) (actual time=1.328..1.919 rows=500 loops=1)
+                                       ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=167 width=4) (actual time=0.037..0.341 rows=301 loops=1)
+                                             ->  Seq Scan on mergeappend_test r_1  (cost=0.00..431.00 rows=167 width=4) (never executed)
  Optimizer: Pivotal Optimizer (GPORCA)
- Execution Time: 2.943 ms
-(24 rows)
+ Planning Time: 15.833 ms
+   (slice0)    Executor memory: 188K bytes.
+ * (slice1)    Executor memory: 172K bytes avg x 3 workers, 174K bytes max (seg0).  Work_mem: 26K bytes max, 24K bytes wanted.
+   (slice2)    Executor memory: 32K bytes (entry db).
+   (slice3)    Executor memory: 73K bytes avg x 3 workers, 73K bytes max (seg0).
+ Memory used:  128000kB
+ Memory wanted:  896kB
+ Execution Time: 3.408 ms
+(26 rows)
 
 set optimizer_trace_fallback = off;
 select * from
@@ -189,8 +193,8 @@ or stats_name = 'workmem_wanted_lines'
 order by stats_name;
       stats_name      | stats_value 
 ----------------------+-------------
- workmem_wanted_lines |           0
  executor_mem_lines   |           1
+ workmem_wanted_lines |           0
 (2 rows)
 
 set optimizer_trace_fallback = on;
@@ -237,23 +241,25 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 explain (costs off) select * from v_pagg_test order by y;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Multiple Distinct Qualified Aggregates are disabled in the optimizer
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: pagg_test.y
-   ->  GroupAggregate
-         Group Key: pagg_test.y
-         ->  Sort
-               Sort Key: pagg_test.y
-               ->  Result
-                     ->  ProjectSet
-                           ->  HashAggregate
-                                 Group Key: pagg_test.y
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: pagg_test.y
-                                       ->  Seq Scan on pagg_test
+   Merge Key: vector_region_1.y
+   ->  Custom Scan (VectorRegion)
+         ->  GroupAggregate
+               Group Key: vector_region.c1
+               ->  Sort
+                     Sort Key: vector_region.c1
+                     ->  Result
+                           ->  ProjectSet
+                                 ->  HashAggregate
+                                       Group Key: vector_region.c1
+                                       ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                             Hash Key: vector_region.c1
+                                             ->  Custom Scan (VectorRegion)
+                                                   ->  Seq Scan on pagg_test
  Optimizer: Postgres query optimizer
-(14 rows)
+(16 rows)
 
 -- Test array_agg(anyarray)
 create table int_array_table (a int, arr int[]);
@@ -323,16 +329,18 @@ select array_dims(gp_array_agg(distinct arr)) from int_array_table;
 (1 row)
 
 explain (verbose, costs off) select array_dims(gp_array_agg(distinct arr)) from int_array_table;
-                        QUERY PLAN                         
------------------------------------------------------------
+                           QUERY PLAN                            
+-----------------------------------------------------------------
  Aggregate
-   Output: array_dims(gp_array_agg(DISTINCT arr))
+   Output: array_dims(gp_array_agg(DISTINCT vector_region.arr))
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: arr
-         ->  Seq Scan on test_gp_array_agg.int_array_table
-               Output: arr
+         Output: vector_region.arr
+         ->  Custom Scan (VectorRegion)
+               Output: vector_region.arr
+               ->  Seq Scan on test_gp_array_agg.int_array_table
+                     Output: int_array_table.arr
  Optimizer: Pivotal Optimizer (GPORCA)
-(7 rows)
+(9 rows)
 
 CREATE TABLE arrtest (
     a        int2[],
@@ -366,18 +374,20 @@ EXPLAIN (COSTS OFF, VERBOSE)
 :qry ;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-default collation
-                                                                                       QUERY PLAN                                                                                       
-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                                                                                           QUERY PLAN                                                                                                                                           
+------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Finalize Aggregate
-   Output: array_agg(a), array_dims(array_agg(b)), array_dims(array_agg(c)), array_agg(d), array_dims(array_agg(e)), array_agg(f), array_agg(g)
+   Output: array_agg(vector_region.a), array_dims(array_agg(vector_region.b)), array_dims(array_agg(vector_region.c)), array_agg(vector_region.d), array_dims(array_agg(vector_region.e)), array_agg(vector_region.f), array_agg(vector_region.g)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL array_agg(a)), (PARTIAL array_agg(b)), (PARTIAL array_agg(c)), (PARTIAL array_agg(d)), (PARTIAL array_agg(e)), (PARTIAL array_agg(f)), (PARTIAL array_agg(g))
-         ->  Partial Aggregate
-               Output: PARTIAL array_agg(a), PARTIAL array_agg(b), PARTIAL array_agg(c), PARTIAL array_agg(d), PARTIAL array_agg(e), PARTIAL array_agg(f), PARTIAL array_agg(g)
-               ->  Seq Scan on test_gp_array_agg.arrtest
-                     Output: a, b, c, d, e, f, g
+         Output: (PARTIAL array_agg(vector_region.a)), (PARTIAL array_agg(vector_region.b)), (PARTIAL array_agg(vector_region.c)), (PARTIAL array_agg(vector_region.d)), (PARTIAL array_agg(vector_region.e)), (PARTIAL array_agg(vector_region.f)), (PARTIAL array_agg(vector_region.g))
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL array_agg(vector_region.a)), (PARTIAL array_agg(vector_region.b)), (PARTIAL array_agg(vector_region.c)), (PARTIAL array_agg(vector_region.d)), (PARTIAL array_agg(vector_region.e)), (PARTIAL array_agg(vector_region.f)), (PARTIAL array_agg(vector_region.g))
+               ->  Partial Aggregate
+                     Output: PARTIAL array_agg(arrtest.a), PARTIAL array_agg(arrtest.b), PARTIAL array_agg(arrtest.c), PARTIAL array_agg(arrtest.d), PARTIAL array_agg(arrtest.e), PARTIAL array_agg(arrtest.f), PARTIAL array_agg(arrtest.g)
+                     ->  Seq Scan on test_gp_array_agg.arrtest
+                           Output: arrtest.a, arrtest.b, arrtest.c, arrtest.d, arrtest.e, arrtest.f, arrtest.g
  Optimizer: Postgres query optimizer
-(9 rows)
+(11 rows)
 
 :qry ;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
