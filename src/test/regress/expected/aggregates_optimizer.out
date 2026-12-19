@@ -417,6 +417,8 @@ SELECT covar_pop(1::float8,'nan'::float8), covar_samp(3::float8,'nan'::float8);
 
 -- test accum and combine functions directly
 CREATE TABLE regr_test (x float8, y float8);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO regr_test VALUES (10,150),(20,250),(30,350),(80,540),(100,200);
 SELECT count(*), sum(x), regr_sxx(y,x), sum(y),regr_syy(y,x), regr_sxy(y,x)
 FROM regr_test WHERE x IN (10,20,30,80);
@@ -587,9 +589,9 @@ group by ten
 having exists (select 1 from onek b where sum(distinct a.four) = b.four);
  ten | sum 
 -----+-----
+   4 |   2
    2 |   2
    8 |   2
-   4 |   2
    0 |   2
    6 |   2
 (5 rows)
@@ -640,7 +642,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Function Scan on pg_catalog.generate_series s2
                            Output: s2.s2
                            Function Call: generate_series(1, 3)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (17 rows)
 
 select s1, s2, sm
@@ -684,7 +686,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                  ->  Function Scan on pg_catalog.generate_series y
                        Output: y.y
                        Function Call: generate_series(1, 3)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 select array(select sum(x+y) s
@@ -893,7 +895,7 @@ explain (costs off)
          ->  Partial Aggregate
                ->  Index Only Scan using tenk1_unique1 on tenk1
                      Index Cond: (unique1 < 42)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
+ Optimizer: GPORCA
 (6 rows)
 
 select max(unique1) from tenk1 where unique1 < 42;
@@ -911,7 +913,7 @@ explain (costs off)
          ->  Partial Aggregate
                ->  Index Only Scan using tenk1_unique1 on tenk1
                      Index Cond: (unique1 > 42)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
+ Optimizer: GPORCA
 (6 rows)
 
 select max(unique1) from tenk1 where unique1 > 42;
@@ -938,7 +940,7 @@ explain (costs off)
          ->  Partial Aggregate
                ->  Index Only Scan using tenk1_unique1 on tenk1
                      Index Cond: (unique1 > 42000)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
+ Optimizer: GPORCA
 (6 rows)
 
 select max(unique1) from tenk1 where unique1 > 42000;
@@ -958,7 +960,7 @@ explain (costs off)
          ->  Partial Aggregate
                ->  Index Only Scan using tenk1_thous_tenthous on tenk1
                      Index Cond: (thousand = 33)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
+ Optimizer: GPORCA
 (6 rows)
 
 select max(tenthous) from tenk1 where thousand = 33;
@@ -976,7 +978,7 @@ explain (costs off)
          ->  Partial Aggregate
                ->  Index Only Scan using tenk1_thous_tenthous on tenk1
                      Index Cond: (thousand = 33)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
+ Optimizer: GPORCA
 (6 rows)
 
 select min(tenthous) from tenk1 where thousand = 33;
@@ -991,22 +993,21 @@ select min(tenthous) from tenk1 where thousand = 33;
 explain (costs off)
   select f1, (select min(unique1) from tenk1 where unique1 > f1) AS gt
     from int4_tbl;
-                              QUERY PLAN                              
-----------------------------------------------------------------------
+                             QUERY PLAN                             
+--------------------------------------------------------------------
  Result
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on int4_tbl
+         ->  Seq Scan on int4_tbl
    SubPlan 1
      ->  Aggregate
            ->  Result
-                 Filter: (vector_region_1.unique1 > vector_region.f1)
+                 Filter: (vector_region.unique1 > int4_tbl.f1)
                  ->  Materialize
                        ->  Gather Motion 3:1  (slice2; segments: 3)
                              ->  Custom Scan (VectorRegion)
                                    ->  Seq Scan on tenk1
- Optimizer: Pivotal Optimizer (GPORCA) version 2.55.21
-(13 rows)
+ Optimizer: GPORCA
+(12 rows)
 
 select f1, (select min(unique1) from tenk1 where unique1 > f1) AS gt
   from int4_tbl;
@@ -1096,7 +1097,7 @@ explain (costs off)
                      ->  Custom Scan (VectorRegion)
                            ->  Partial Aggregate
                                  ->  Seq Scan on tenk1
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (9 rows)
 
 select max(unique2) from tenk1 order by max(unique2)+1;
@@ -1140,7 +1141,7 @@ explain (costs off)
          ->  Custom Scan (VectorRegion)
                ->  Partial Aggregate
                      ->  Seq Scan on tenk1
- Optimizer: Pivotal Optimizer (GPORCA) version 3.78.0
+ Optimizer: GPORCA
 (6 rows)
 
 select max(100) from tenk1;
@@ -1207,7 +1208,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                        ->  Index Only Scan using minmaxtest2i on minmaxtest2 minmaxtest2_1
                              Index Cond: (f1 IS NOT NULL)
                        ->  Index Only Scan Backward using minmaxtest3i on minmaxtest3 minmaxtest3_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (28 rows)
 
 select min(f1), max(f1) from minmaxtest;
@@ -1224,23 +1225,22 @@ explain (costs off)
   select distinct min(f1), max(f1) from minmaxtest;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Inherited tables
-                             QUERY PLAN                             
---------------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Unique
-   Group Key: (min(vector_region.c1)), (max(vector_region.c1))
+   Group Key: (min(minmaxtest.f1)), (max(minmaxtest.f1))
    ->  Sort
-         Sort Key: (min(vector_region.c1)), (max(vector_region.c1))
+         Sort Key: (min(minmaxtest.f1)), (max(minmaxtest.f1))
          ->  Finalize Aggregate
                ->  Gather Motion 3:1  (slice1; segments: 3)
                      ->  Partial Aggregate
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Append
-                                       ->  Seq Scan on minmaxtest
-                                       ->  Seq Scan on minmaxtest1
-                                       ->  Seq Scan on minmaxtest2
-                                       ->  Seq Scan on minmaxtest3
- Optimizer: Postgres query optimizer
-(14 rows)
+                           ->  Append
+                                 ->  Seq Scan on minmaxtest
+                                 ->  Seq Scan on minmaxtest1
+                                 ->  Seq Scan on minmaxtest2
+                                 ->  Seq Scan on minmaxtest3
+ Optimizer: Postgres-based planner
+(13 rows)
 
 select distinct min(f1), max(f1) from minmaxtest;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -1263,34 +1263,31 @@ set local enable_sort = off;
 explain (costs off)
   select f1, (select distinct min(t1.f1) from int4_tbl t1 where t1.f1 = t0.f1)
   from int4_tbl t0;
-                                          QUERY PLAN                                           
------------------------------------------------------------------------------------------------
+                                    QUERY PLAN                                     
+-----------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on int4_tbl t0
-               SubPlan 1
-                 ->  Custom Scan (VectorRegion)
-                       ->  GroupAggregate
-                             Group Key: min(vector_region_1.f1)
-                             ->  Aggregate
-                                   ->  Result
-                                         Filter: (vector_region_1.f1 = t0.f1)
-                                         ->  Materialize
-                                               ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                     ->  Custom Scan (VectorRegion)
-                                                           ->  Seq Scan on int4_tbl t1
+   ->  Seq Scan on int4_tbl t0
+         SubPlan 1
+           ->  GroupAggregate
+                 Group Key: min(t1.f1)
+                 ->  Aggregate
+                       ->  Result
+                             Filter: (t1.f1 = t0.f1)
+                             ->  Materialize
+                                   ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                         ->  Seq Scan on int4_tbl t1
  Optimizer: GPORCA
-(15 rows)
+(12 rows)
 
 select f1, (select distinct min(t1.f1) from int4_tbl t1 where t1.f1 = t0.f1)
 from int4_tbl t0;
      f1      |     min     
 -------------+-------------
-      123456 |      123456
-     -123456 |     -123456
            0 |           0
   2147483647 |  2147483647
  -2147483647 | -2147483647
+      123456 |      123456
+     -123456 |     -123456
 (5 rows)
 
 rollback;
@@ -1320,73 +1317,67 @@ explain (costs off) select * from t1 group by a,b,c,d;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on t1
- Optimizer: Pivotal Optimizer (GPORCA) version 3.78.0
-(4 rows)
+   ->  Seq Scan on t1
+ Optimizer: GPORCA
+(3 rows)
 
 -- No removal can happen if the complete PK is not present in GROUP BY
 explain (costs off) select a,c from t1 group by a,c,d;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: vector_region.a, vector_region.c, vector_region.d
-               ->  Sort
-                     Sort Key: vector_region.a, vector_region.c, vector_region.d
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.a, vector_region.c, vector_region.d
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Seq Scan on t1
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+   ->  GroupAggregate
+         Group Key: a, c, d
+         ->  Sort
+               Sort Key: a, c, d
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: a, c, d
+                     ->  Seq Scan on t1
+ Optimizer: GPORCA
+(9 rows)
 
 -- Test removal across multiple relations
 explain (costs off) select *
 from t1 inner join t2 on t1.a = t2.x and t1.b = t2.y
 group by t1.a,t1.b,t1.c,t1.d,t2.x,t2.y,t2.z;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on t1
+         ->  Seq Scan on t1
          ->  Index Scan using t2_pkey on t2
-               Index Cond: ((x = vector_region.a) AND (y = vector_region.b))
- Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+               Index Cond: ((x = t1.a) AND (y = t1.b))
+ Optimizer: GPORCA
+(7 rows)
 
 -- Test case where t1 can be optimized but not t2
 explain (costs off) select t1.*,t2.x,t2.z
 from t1 inner join t2 on t1.a = t2.x and t1.b = t2.y
 group by t1.a,t1.b,t1.c,t1.d,t2.x,t2.z;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                      QUERY PLAN                       
+-------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on t1
+         ->  Seq Scan on t1
          ->  Index Scan using t2_pkey on t2
-               Index Cond: ((x = vector_region.a) AND (y = vector_region.b))
- Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+               Index Cond: ((x = t1.a) AND (y = t1.b))
+ Optimizer: GPORCA
+(7 rows)
 
 -- Cannot optimize when PK is deferrable
 explain (costs off) select * from t3 group by a,b,c;
-                   QUERY PLAN                   
-------------------------------------------------
+                QUERY PLAN                
+------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  GroupAggregate
-               Group Key: t3.a, t3.b, t3.c
-               ->  Sort
-                     Sort Key: t3.a, t3.b, t3.c
-                     ->  Seq Scan on t3
- Optimizer: Pivotal Optimizer (GPORCA)
-(8 rows)
+   ->  GroupAggregate
+         Group Key: a, b, c
+         ->  Sort
+               Sort Key: a, b, c
+               ->  Seq Scan on t3
+ Optimizer: GPORCA
+(7 rows)
 
 create temp table t1c () inherits (t1);
 NOTICE:  table has parent, setting distribution columns to match parent table
@@ -1404,7 +1395,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                      ->  Append
                            ->  Seq Scan on t1
                            ->  Seq Scan on t1c
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 -- Okay to remove columns if we're only querying the parent.
@@ -1418,7 +1409,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
          ->  HashAggregate
                Group Key: t1.a, t1.b
                ->  Seq Scan on t1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 create temp table p_t1 (
@@ -1439,7 +1430,7 @@ explain (costs off) select * from p_t1 group by a,b,c,d;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Seq Scan on p_t1
          Number of partitions to scan: 2 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 drop table t1 cascade;
@@ -1511,7 +1502,6 @@ select aggfstr(a,b,c)
   from (values (1,3,'foo'),(0,null,null),(2,2,'bar'),(3,1,'baz')) v(a,b,c);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggf_trans" during startup
                 aggfstr                
 ---------------------------------------
  {"(1,3,foo)","(2,2,bar)","(3,1,baz)"}
@@ -1521,7 +1511,6 @@ select aggfns(a,b,c)
   from (values (1,3,'foo'),(0,null,null),(2,2,'bar'),(3,1,'baz')) v(a,b,c);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                     aggfns                     
 -----------------------------------------------
  {"(1,3,foo)","(0,,)","(2,2,bar)","(3,1,baz)"}
@@ -1532,7 +1521,6 @@ select aggfstr(distinct a,b,c)
        generate_series(1,3) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggf_trans" during startup
                 aggfstr                
 ---------------------------------------
  {"(1,3,foo)","(2,2,bar)","(3,1,baz)"}
@@ -1543,7 +1531,6 @@ select aggfns(distinct a,b,c)
        generate_series(1,3) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                     aggfns                     
 -----------------------------------------------
  {"(0,,)","(1,3,foo)","(2,2,bar)","(3,1,baz)"}
@@ -1554,7 +1541,6 @@ select aggfstr(distinct a,b,c order by b)
        generate_series(1,3) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggf_trans" during startup
                 aggfstr                
 ---------------------------------------
  {"(3,1,baz)","(2,2,bar)","(1,3,foo)"}
@@ -1565,7 +1551,6 @@ select aggfns(distinct a,b,c order by b)
        generate_series(1,3) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                     aggfns                     
 -----------------------------------------------
  {"(3,1,baz)","(2,2,bar)","(1,3,foo)","(0,,)"}
@@ -1577,7 +1562,6 @@ select aggfns(distinct a,a,c order by c using ~<~,a)
        generate_series(1,2) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                      aggfns                     
 ------------------------------------------------
  {"(2,2,bar)","(3,3,baz)","(1,1,foo)","(0,0,)"}
@@ -1588,7 +1572,6 @@ select aggfns(distinct a,a,c order by c using ~<~)
        generate_series(1,2) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                      aggfns                     
 ------------------------------------------------
  {"(2,2,bar)","(3,3,baz)","(1,1,foo)","(0,0,)"}
@@ -1599,7 +1582,6 @@ select aggfns(distinct a,a,c order by a)
        generate_series(1,2) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                      aggfns                     
 ------------------------------------------------
  {"(0,0,)","(1,1,foo)","(2,2,bar)","(3,3,baz)"}
@@ -1610,13 +1592,17 @@ select aggfns(distinct a,b,c order by a,c using ~<~,b)
        generate_series(1,2) i;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
                     aggfns                     
 -----------------------------------------------
  {"(0,,)","(1,3,foo)","(2,2,bar)","(3,1,baz)"}
 (1 row)
 
 -- check node I/O via view creation and usage, also deparsing logic
+-- start_ignore
+-- pg_get_viewdef() runs some internal queries on catalogs, and we don't want
+-- fallback notices about those.
+reset optimizer_trace_fallback;
+-- end_ignore
 create view agg_view1 as
   select aggfns(a,b,c)
     from (values (1,3,'foo'),(0,null,null),(2,2,'bar'),(3,1,'baz')) v(a,b,c);
@@ -1736,6 +1722,9 @@ select pg_get_viewdef('agg_view1'::regclass);
 (1 row)
 
 drop view agg_view1;
+-- start_ignore
+SET optimizer_trace_fallback to on;
+-- end_ignore
 -- incorrect DISTINCT usage errors
 select aggfns(distinct a,b,c order by i)
   from (values (1,1,'foo')) v(a,b,c), generate_series(1,2) i;
@@ -1818,16 +1807,16 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
  ten | sum 
 -----+-----
-   0 |    
-   1 |    
-   6 |    
    9 |    
+   6 |    
    5 |    
    4 |    
    2 |    
    8 |    
    7 |    
    3 |    
+   0 |    
+   1 |    
 (10 rows)
 
 select ten, sum(distinct four) filter (where four > 10) from onek a
@@ -1837,11 +1826,11 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
  ten | sum 
 -----+-----
-   0 |    
    4 |    
    2 |    
    8 |    
    6 |    
+   0 |    
 (5 rows)
 
 select max(foo COLLATE "C") filter (where (bar collate "POSIX") > '0')
@@ -1913,7 +1902,6 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
           aggfns           
 ---------------------------
  {"(2,2,bar)","(3,1,baz)"}
@@ -2151,6 +2139,11 @@ select ten,
        rank(5,'AZZZZ',50) within group (order by hundred, string4 desc, hundred)
   from tenk1
  group by ten order by ten;
+-- start_ignore
+-- pg_get_viewdef() runs some internal queries on catalogs, and we don't want
+-- fallback notices about those.
+reset optimizer_trace_fallback;
+-- end_ignore
 select pg_get_viewdef('aggordview1');
                                                         pg_get_viewdef                                                         
 -------------------------------------------------------------------------------------------------------------------------------
@@ -2163,6 +2156,9 @@ select pg_get_viewdef('aggordview1');
    ORDER BY tenk1.ten;
 (1 row)
 
+-- start_ignore
+SET optimizer_trace_fallback to on;
+-- end_ignore
 select * from aggordview1 order by ten;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
@@ -2183,7 +2179,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 drop view aggordview1;
 -- variadic aggregates
 select least_agg(q1,q2) from int8_tbl;
-CONTEXT:  SQL function "least_accum" during startup
      least_agg     
 -------------------
  -4567890123456789
@@ -2255,16 +2250,16 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
  ten | sum 
 -----+-----
-   0 |    
-   1 |    
-   6 |    
-   9 |    
-   5 |    
    4 |    
    2 |    
    8 |    
    7 |    
    3 |    
+   0 |    
+   1 |    
+   9 |    
+   6 |    
+   5 |    
 (10 rows)
 
 select ten, sum(distinct four) filter (where four > 10) from onek a
@@ -2350,7 +2345,6 @@ INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: ROW EXPRESSION
-CONTEXT:  SQL function "aggfns_trans" during startup
           aggfns           
 ---------------------------
  {"(2,2,bar)","(3,1,baz)"}
@@ -2622,6 +2616,11 @@ select ten,
        rank(5,'AZZZZ',50) within group (order by hundred, string4 desc, hundred)
   from tenk1
  group by ten order by ten;
+-- start_ignore
+-- pg_get_viewdef() runs some internal queries on catalogs, and we don't want
+-- fallback notices about those.
+reset optimizer_trace_fallback;
+-- end_ignore
 select pg_get_viewdef('aggordview1');
                                                         pg_get_viewdef                                                         
 -------------------------------------------------------------------------------------------------------------------------------
@@ -2634,6 +2633,9 @@ select pg_get_viewdef('aggordview1');
    ORDER BY tenk1.ten;
 (1 row)
 
+-- start_ignore
+SET optimizer_trace_fallback to on;
+-- end_ignore
 select * from aggordview1 order by ten;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Aggregate functions with FILTER
@@ -2654,7 +2656,6 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 drop view aggordview1;
 -- variadic aggregates
 select least_agg(q1,q2) from int8_tbl;
-CONTEXT:  SQL function "least_accum" during startup
      least_agg     
 -------------------
  -4567890123456789
@@ -2985,7 +2986,7 @@ EXPLAIN (COSTS OFF) SELECT balk(hundred) FROM tenk1;
          ->  Custom Scan (VectorRegion)
                ->  Partial Aggregate
                      ->  Seq Scan on tenk1
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (6 rows)
 
 SELECT balk(hundred) FROM tenk1;
@@ -3033,7 +3034,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                  Output: tenk1_2.unique1
                            ->  Seq Scan on public.tenk1 tenk1_3
                                  Output: tenk1_3.unique1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_indexonlyscan = 'off', min_parallel_table_scan_size = '0', parallel_setup_cost = '0', parallel_tuple_cost = '0'
 (19 rows)
 
@@ -3078,7 +3079,7 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
                                  Output: tenk1_2.unique1
                            ->  Seq Scan on public.tenk1 tenk1_3
                                  Output: tenk1_3.unique1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_indexonlyscan = 'off', min_parallel_table_scan_size = '0', parallel_setup_cost = '0', parallel_tuple_cost = '0'
 (19 rows)
 
@@ -3146,25 +3147,23 @@ explain (costs off)
    where (hundred, thousand) in (select twothousand, twothousand from onek);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Non-Scalar Subquery
-                                         QUERY PLAN                                          
----------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Result
-         ->  Custom Scan (VectorRegion)
-               ->  HashAggregate
-                     Group Key: vector_region.c1
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Hash Key: vector_region.c1
-                           ->  Custom Scan (VectorRegion)
-                                 ->  Hash Join
-                                       Hash Cond: (onek.twothousand = tenk1.hundred)
-                                       ->  Seq Scan on onek
-                                       ->  Hash
-                                             ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                                   ->  Seq Scan on tenk1
-                                                         Filter: (hundred = thousand)
- Optimizer: Postgres query optimizer
-(16 rows)
+         ->  HashAggregate
+               Group Key: (RowIdExpr)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                     Hash Key: (RowIdExpr)
+                     ->  Hash Join
+                           Hash Cond: (onek.twothousand = tenk1.hundred)
+                           ->  Seq Scan on onek
+                           ->  Hash
+                                 ->  Broadcast Motion 3:3  (slice3; segments: 3)
+                                       ->  Seq Scan on tenk1
+                                             Filter: (hundred = thousand)
+ Optimizer: Postgres-based planner
+(14 rows)
 
 --
 -- Hash Aggregation Spill tests
@@ -3246,7 +3245,7 @@ select g%100000 as c1, sum(g::numeric) as c2, count(*) as c3
  HashAggregate
    Group Key: (generate_series % 100000)
    ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 create table agg_group_1 as
@@ -3292,7 +3291,7 @@ select g%100000 as c1, sum(g::numeric) as c2, count(*) as c3
  HashAggregate
    Group Key: (generate_series % 100000)
    ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 create table agg_hash_1 as
@@ -3369,18 +3368,18 @@ set enable_indexonlyscan=off;
 explain analyze select count(*) from pg_class, (select count(*) > 0 from (select count(*) from pg_class where relnatts > 8) x) y;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: Queries on coordinator-only tables
-                                                      QUERY PLAN                                                       
------------------------------------------------------------------------------------------------------------------------
- Aggregate  (cost=10000000019.57..10000000019.58 rows=1 width=8) (actual time=3.217..3.227 rows=1 loops=1)
-   ->  Nested Loop  (cost=10000000000.02..10000000018.18 rows=557 width=0) (actual time=0.026..2.428 rows=790 loops=1)
-         ->  Aggregate  (cost=0.02..0.03 rows=1 width=1) (actual time=0.008..0.012 rows=1 loops=1)
-               ->  Result  (cost=0.00..0.01 rows=1 width=8) (actual time=0.002..0.004 rows=1 loops=1)
-         ->  Seq Scan on pg_class  (cost=0.00..12.57 rows=557 width=0) (actual time=0.015..0.864 rows=790 loops=1)
- Optimizer: Postgres query optimizer
- Planning Time: 5.667 ms
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Aggregate  (cost=10000000100.04..10000000100.05 rows=1 width=8) (actual time=0.293..0.294 rows=1 loops=1)
+   ->  Nested Loop  (cost=10000000000.02..10000000092.26 rows=3111 width=0) (actual time=0.013..0.250 rows=1012 loops=1)
+         ->  Aggregate  (cost=0.02..0.03 rows=1 width=1) (actual time=0.003..0.004 rows=1 loops=1)
+               ->  Result  (cost=0.00..0.01 rows=1 width=8) (actual time=0.002..0.002 rows=1 loops=1)
+         ->  Seq Scan on pg_class  (cost=0.00..61.11 rows=3111 width=0) (actual time=0.008..0.171 rows=1012 loops=1)
+ Optimizer: Postgres-based planner
+ Planning Time: 2.647 ms
    (slice0)    Executor memory: 50K bytes.
- Memory used:  128000kB
- Execution Time: 3.323 ms
+ Memory used:  256000kB
+ Execution Time: 0.352 ms
 (10 rows)
 
 reset enable_indexonlyscan;

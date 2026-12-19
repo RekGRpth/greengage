@@ -26,19 +26,17 @@ SELECT * FROM mvtest_tv ORDER BY type;
 -- create a materialized view with no data, and confirm correct behavior
 EXPLAIN (costs off)
   CREATE MATERIALIZED VIEW IF NOT EXISTS mvtest_tm AS SELECT type, sum(amt) AS totamt FROM mvtest_t GROUP BY type WITH NO DATA distributed by(type);
-                            QUERY PLAN                            
-------------------------------------------------------------------
- Custom Scan (VectorRegion)
-   ->  GroupAggregate
-         Group Key: vector_region.type
-         ->  Sort
-               Sort Key: vector_region.type
-               ->  Redistribute Motion 3:3  (slice1; segments: 3)
-                     Hash Key: vector_region.type
-                     ->  Custom Scan (VectorRegion)
-                           ->  Seq Scan on mvtest_t
- Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+                         QUERY PLAN                         
+------------------------------------------------------------
+ GroupAggregate
+   Group Key: type
+   ->  Sort
+         Sort Key: type
+         ->  Redistribute Motion 3:3  (slice1; segments: 3)
+               Hash Key: type
+               ->  Seq Scan on mvtest_t
+ Optimizer: GPORCA
+(8 rows)
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS mvtest_tm AS SELECT type, sum(amt) AS totamt FROM mvtest_t GROUP BY type WITH NO DATA distributed by(type);
 SELECT relispopulated FROM pg_class WHERE oid = 'mvtest_tm'::regclass;
@@ -70,25 +68,24 @@ SELECT * FROM mvtest_tm ORDER BY type;
 EXPLAIN (costs off)
   CREATE MATERIALIZED VIEW mvtest_tvm AS SELECT * FROM mvtest_tv ORDER BY type;
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                  QUERY PLAN                                  
+------------------------------------------------------------------------------
  Result
    ->  Sort
-         Sort Key: vector_region_1.type
+         Sort Key: type
          ->  Redistribute Motion 3:3  (slice1; segments: 3)
-               ->  Custom Scan (VectorRegion)
-                     ->  GroupAggregate
-                           Group Key: vector_region.type
-                           ->  Sort
-                                 Sort Key: vector_region.type
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Hash Key: vector_region.type
-                                       ->  Custom Scan (VectorRegion)
-                                             ->  Seq Scan on mvtest_t
- Optimizer: Pivotal Optimizer (GPORCA)
-(14 rows)
+               ->  GroupAggregate
+                     Group Key: type
+                     ->  Sort
+                           Sort Key: type
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Hash Key: type
+                                 ->  Seq Scan on mvtest_t
+ Optimizer: GPORCA
+(12 rows)
 
 CREATE MATERIALIZED VIEW mvtest_tvm AS SELECT * FROM mvtest_tv ORDER BY type;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 SELECT * FROM mvtest_tvm;
  type | totamt 
 ------+--------
@@ -98,6 +95,7 @@ SELECT * FROM mvtest_tvm;
 (3 rows)
 
 CREATE MATERIALIZED VIEW mvtest_tmm AS SELECT sum(totamt) AS grandtot FROM mvtest_tm;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_tvmm AS SELECT sum(totamt) AS grandtot FROM mvtest_tvm distributed by(grandtot);
 CREATE UNIQUE INDEX mvtest_tvmm_expr ON mvtest_tvmm ((grandtot > 0));
 ERROR:  UNIQUE index must contain all columns in the table's distribution key
@@ -106,28 +104,29 @@ CREATE UNIQUE INDEX mvtest_tvmm_pred ON mvtest_tvmm (grandtot) WHERE grandtot < 
 CREATE VIEW mvtest_tvv AS SELECT sum(totamt) AS grandtot FROM mvtest_tv;
 EXPLAIN (costs off)
   CREATE MATERIALIZED VIEW mvtest_tvvm AS SELECT * FROM mvtest_tvv;
-                                           QUERY PLAN                                           
-------------------------------------------------------------------------------------------------
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Result
    ->  Redistribute Motion 1:3  (slice1; segments: 1)
          ->  Finalize Aggregate
                ->  Gather Motion 3:1  (slice2; segments: 3)
                      ->  Partial Aggregate
-                           ->  Custom Scan (VectorRegion)
-                                 ->  GroupAggregate
-                                       Group Key: vector_region.type
-                                       ->  Sort
-                                             Sort Key: vector_region.type
-                                             ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                   Hash Key: vector_region.type
-                                                   ->  Custom Scan (VectorRegion)
-                                                         ->  Seq Scan on mvtest_t
- Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+                           ->  GroupAggregate
+                                 Group Key: type
+                                 ->  Sort
+                                       Sort Key: type
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Hash Key: type
+                                             ->  Seq Scan on mvtest_t
+ Optimizer: GPORCA
+(13 rows)
 
 CREATE MATERIALIZED VIEW mvtest_tvvm AS SELECT * FROM mvtest_tvv;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE VIEW mvtest_tvvmv AS SELECT * FROM mvtest_tvvm;
 CREATE MATERIALIZED VIEW mvtest_bb AS SELECT * FROM mvtest_tvvmv;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE INDEX mvtest_aa ON mvtest_bb (grandtot);
 -- check that plans seem reasonable
 \d+ mvtest_tvm
@@ -252,30 +251,27 @@ EXPLAIN (costs off)
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tmm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tmm
+ Optimizer: GPORCA
+(3 rows)
 
 EXPLAIN (costs off)
   SELECT * FROM mvtest_tvmm;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tvmm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tvmm
+ Optimizer: GPORCA
+(3 rows)
 
 EXPLAIN (costs off)
   SELECT * FROM mvtest_tvvm;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tvvm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tvvm
+ Optimizer: GPORCA
+(3 rows)
 
 SELECT * FROM mvtest_tmm;
  grandtot 
@@ -306,30 +302,27 @@ EXPLAIN (costs off)
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tmm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tmm
+ Optimizer: GPORCA
+(3 rows)
 
 EXPLAIN (costs off)
   SELECT * FROM mvtest_tvmm;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tvmm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tvmm
+ Optimizer: GPORCA
+(3 rows)
 
 EXPLAIN (costs off)
   SELECT * FROM mvtest_tvvm;
                 QUERY PLAN                
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Custom Scan (VectorRegion)
-         ->  Seq Scan on mvtest_tvvm
- Optimizer: Pivotal Optimizer (GPORCA) version 3.77.0
-(4 rows)
+   ->  Seq Scan on mvtest_tvvm
+ Optimizer: GPORCA
+(3 rows)
 
 SELECT * FROM mvtest_tmm;
  grandtot 
@@ -417,6 +410,7 @@ UNION ALL
    FROM mvtest_vt1;
 
 CREATE MATERIALIZED VIEW mv_test2 AS SELECT moo, 2*moo FROM mvtest_vt2 UNION ALL SELECT moo, 3*moo FROM mvtest_vt2;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 \d+ mv_test2
                             Materialized view "public.mv_test2"
   Column  |  Type   | Collation | Nullable | Default | Storage | Stats target | Description 
@@ -434,6 +428,7 @@ UNION ALL
 Distributed randomly
 
 CREATE MATERIALIZED VIEW mv_test3 AS SELECT * FROM mv_test2 WHERE moo = 12345;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 SELECT relispopulated FROM pg_class WHERE oid = 'mv_test3'::regclass;
  relispopulated 
 ----------------
@@ -447,11 +442,12 @@ drop cascades to materialized view mv_test2
 drop cascades to materialized view mv_test3
 -- test that duplicate values on unique index prevent refresh
 CREATE TABLE mvtest_foo(a, b) AS VALUES(1, 10);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv AS SELECT * FROM mvtest_foo distributed by(a);
 CREATE UNIQUE INDEX ON mvtest_mv(a);
 INSERT INTO mvtest_foo SELECT * FROM mvtest_foo;
 REFRESH MATERIALIZED VIEW mvtest_mv;
-ERROR:  could not create unique index "mvtest_mv_a_idx"
+ERROR:  could not create unique index "mvtest_mv_a_idx"  (seg1 172.17.0.2:7003 pid=19914)
 DETAIL:  Key (a)=(1) is duplicated.
 REFRESH MATERIALIZED VIEW CONCURRENTLY mvtest_mv;
 ERROR:  new data for materialized view "mvtest_mv" contains duplicate rows without any null columns
@@ -460,6 +456,7 @@ DROP TABLE mvtest_foo CASCADE;
 NOTICE:  drop cascades to materialized view mvtest_mv
 -- make sure that all columns covered by unique indexes works
 CREATE TABLE mvtest_foo(a, b, c) AS VALUES(1, 2, 3);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv AS SELECT * FROM mvtest_foo distributed by(a);
 CREATE UNIQUE INDEX ON mvtest_mv (a);
 INSERT INTO mvtest_foo VALUES(2, 3, 4);
@@ -470,8 +467,10 @@ DROP TABLE mvtest_foo CASCADE;
 NOTICE:  drop cascades to materialized view mvtest_mv
 -- allow subquery to reference unpopulated matview if WITH NO DATA is specified
 CREATE MATERIALIZED VIEW mvtest_mv1 AS SELECT 1 AS col1 WITH NO DATA;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv2 AS SELECT * FROM mvtest_mv1
   WHERE col1 = (SELECT LEAST(col1) FROM mvtest_mv1) WITH NO DATA;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 DROP MATERIALIZED VIEW mvtest_mv1 CASCADE;
 NOTICE:  drop cascades to materialized view mvtest_mv2
 -- make sure that types with unusual equality tests work
@@ -496,14 +495,21 @@ DROP TABLE mvtest_boxes CASCADE;
 NOTICE:  drop cascades to materialized view mvtest_boxmv
 -- make sure that column names are handled correctly
 CREATE TABLE mvtest_v (i int, j int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE MATERIALIZED VIEW mvtest_mv_v (ii, jj, kk) AS SELECT i, j FROM mvtest_v; -- error
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 ERROR:  too many column names were specified
 CREATE MATERIALIZED VIEW mvtest_mv_v (ii, jj) AS SELECT i, j FROM mvtest_v distributed by(ii); -- ok
 CREATE MATERIALIZED VIEW mvtest_mv_v_2 (ii) AS SELECT i, j FROM mvtest_v; -- ok
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv_v_3 (ii, jj, kk) AS SELECT i, j FROM mvtest_v WITH NO DATA; -- error
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 ERROR:  too many column names were specified
 CREATE MATERIALIZED VIEW mvtest_mv_v_3 (ii, jj) AS SELECT i, j FROM mvtest_v WITH NO DATA; -- ok
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv_v_4 (ii) AS SELECT i, j FROM mvtest_v WITH NO DATA; -- ok
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 ALTER TABLE mvtest_v RENAME COLUMN i TO x;
 INSERT INTO mvtest_v values (1, 2);
 CREATE UNIQUE INDEX mvtest_mv_v_ii ON mvtest_mv_v (ii);
@@ -553,6 +559,7 @@ drop cascades to materialized view mvtest_mv_v_4
 -- so that we don't end up with unknown-type columns.
 CREATE MATERIALIZED VIEW mv_unspecified_types AS
   SELECT 42 as i, 42.5 as num, 'foo' as u, 'foo'::unknown as u2, null as n;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 \d+ mv_unspecified_types
                       Materialized view "public.mv_unspecified_types"
  Column |  Type   | Collation | Nullable | Default | Storage  | Stats target | Description 
@@ -584,23 +591,25 @@ create materialized view mvtest_error as select 1/0 as x with no data;
 ERROR:  division by zero
 -- make sure that matview rows can be referenced as source rows (bug #9398)
 CREATE TABLE mvtest_v AS SELECT generate_series(1,10) AS a;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv_v AS SELECT a FROM mvtest_v WHERE a <= 5;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 DELETE FROM mvtest_v WHERE EXISTS ( SELECT * FROM mvtest_mv_v WHERE mvtest_mv_v.a = mvtest_v.a );
 SELECT * FROM mvtest_v;
  a  
 ----
   6
-  7
-  8
   9
  10
+  7
+  8
 (5 rows)
 
 SELECT * FROM mvtest_mv_v;
  a 
 ---
- 2
  1
+ 2
  3
  4
  5
@@ -621,6 +630,7 @@ CREATE TABLE mvtest_foo_data AS SELECT i,
   md5(random()::text) AS newdata2,
   md5(random()::text) AS diff
   FROM generate_series(1, 10) i;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 CREATE MATERIALIZED VIEW mvtest_mv_foo AS SELECT * FROM mvtest_foo_data distributed by(i);
 CREATE MATERIALIZED VIEW mvtest_mv_foo AS SELECT * FROM mvtest_foo_data distributed by(i);
 ERROR:  relation "mvtest_mv_foo" already exists
@@ -630,6 +640,8 @@ CREATE UNIQUE INDEX ON mvtest_mv_foo (i);
 RESET ROLE;
 REFRESH MATERIALIZED VIEW mvtest_mv_foo;
 REFRESH MATERIALIZED VIEW CONCURRENTLY mvtest_mv_foo;
+NOTICE:  One or more columns in the following table(s) do not have statistics: mvtest_mv_foo
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 DROP OWNED BY regress_user_mvtest CASCADE;
 DROP ROLE regress_user_mvtest;
 -- Concurrent refresh requires a unique index on the materialized
@@ -663,6 +675,8 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 SELECT mvtest_func();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
  mvtest_func 
 -------------
  
@@ -697,8 +711,12 @@ drop materialized view mat_view_github_issue_11956;
 drop table t_github_issue_11956;
 -- test REFRESH MATERIALIZED VIEW with 'WITH NO DATA' option can be executed immediately.
 DROP TABLE IF EXISTS mvtest_twn;
+NOTICE:  table "mvtest_twn" does not exist, skipping
 CREATE TABLE mvtest_twn(a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE MATERIALIZED VIEW mat_view_twn as SELECT a.a as p, b.a as q, c.a as x, d.a as y FROM mvtest_twn a, mvtest_twn b, mvtest_twn c, mvtest_twn d;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 INSERT INTO mvtest_twn SELECT i FROM generate_series(1,10000)i;
 -- t1 contains 10000 tuples, after cross join it four times, the output is much too huge
 -- refresh with 'no data' should not actually execute the sql

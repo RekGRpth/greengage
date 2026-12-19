@@ -39,26 +39,23 @@ from
   t_motion_deadlock_1 x,
   t_motion_deadlock_2 y
 where x.b = y.b;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Aggregate
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Hash Join
-                     Hash Cond: (x.b = vector_region.b)
-                     ->  Seq Scan on public.t_motion_deadlock_1 x
-                           Output: x.b
-                     ->  Hash
-                           Output: vector_region.b
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                 Output: vector_region.b
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.b
-                                       ->  Seq Scan on public.t_motion_deadlock_2 y
-                                             Output: y.b
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+         ->  Hash Join
+               Hash Cond: (x.b = y.b)
+               ->  Seq Scan on public.t_motion_deadlock_1 x
+                     Output: x.b
+               ->  Hash
+                     Output: y.b
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                           Output: y.b
+                           ->  Seq Scan on public.t_motion_deadlock_2 y
+                                 Output: y.b
+ Optimizer: GPORCA
+(14 rows)
 
 select count(1)
 from
@@ -85,22 +82,19 @@ where x.b = y.b;
  Aggregate
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  Nested Loop
-                     Join Filter: (x.b = vector_region.b)
-                     ->  Seq Scan on public.t_motion_deadlock_1 x
-                           Output: x.b
-                     ->  Materialize
-                           Output: vector_region.b
-                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                 Output: vector_region.b
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.b
-                                       ->  Seq Scan on public.t_motion_deadlock_2 y
-                                             Output: y.b
- Optimizer: Pivotal Optimizer (GPORCA)
+         ->  Nested Loop
+               Join Filter: (x.b = y.b)
+               ->  Seq Scan on public.t_motion_deadlock_1 x
+                     Output: x.b
+               ->  Materialize
+                     Output: y.b
+                     ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                           Output: y.b
+                           ->  Seq Scan on public.t_motion_deadlock_2 y
+                                 Output: y.b
+ Optimizer: GPORCA
  Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
-(18 rows)
+(15 rows)
 
 select count(1)
 from
@@ -152,7 +146,7 @@ where x.b = y.b;
                                        Output: vector_region_1.c1
                                        ->  Seq Scan on public.t_motion_deadlock_2 y
                                              Output: y.b
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_hashjoin = 'off', enable_mergejoin = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_nljoin = 'off'
 (30 rows)
 
@@ -194,46 +188,38 @@ from
   t_motion_deadlock_1 x join t_motion_deadlock_2 y
   on x.b = y.a and
      x.b + y.a > (select count(1) from t_motion_deadlock_3 z where z.b < x.a + y.b);
-                                                 QUERY PLAN                                                 
-------------------------------------------------------------------------------------------------------------
+                                      QUERY PLAN                                      
+--------------------------------------------------------------------------------------
  Aggregate
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Result
-               Filter: ((vector_region_2.b + vector_region_2.a_1) > (SubPlan 1))
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region_2.a, vector_region_2.b, vector_region_2.a_1, vector_region_2.b_1
-                     ->  Hash Join
-                           Output: vector_region.a, vector_region.b, vector_region_1.a, vector_region_1.b
-                           Hash Cond: (vector_region.b = vector_region_1.a)
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                 Output: vector_region.a, vector_region.b
-                                 Hash Key: vector_region.b
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region.a, vector_region.b
-                                       ->  Seq Scan on public.t_motion_deadlock_1 x
-                                             Output: x.a, x.b
-                           ->  Hash
-                                 Output: vector_region_1.a, vector_region_1.b
-                                 ->  Custom Scan (VectorRegion)
-                                       Output: vector_region_1.a, vector_region_1.b
-                                       ->  Seq Scan on public.t_motion_deadlock_2 y
-                                             Output: y.a, y.b
+               Filter: ((x.b + y.a) > (SubPlan 1))
+               ->  Hash Join
+                     Output: x.a, x.b, y.a, y.b
+                     Hash Cond: (x.b = y.a)
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                           Output: x.a, x.b
+                           Hash Key: x.b
+                           ->  Seq Scan on public.t_motion_deadlock_1 x
+                                 Output: x.a, x.b
+                     ->  Hash
+                           Output: y.a, y.b
+                           ->  Seq Scan on public.t_motion_deadlock_2 y
+                                 Output: y.a, y.b
                SubPlan 1
                  ->  Aggregate
                        Output: count(1)
                        ->  Result
-                             Filter: (vector_region_3.b < (vector_region_2.a + vector_region_2.b_1))
+                             Filter: (z.b < (x.a + y.b))
                              ->  Materialize
-                                   Output: vector_region_3.b
+                                   Output: z.b
                                    ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                         Output: vector_region_3.b
-                                         ->  Custom Scan (VectorRegion)
-                                               Output: vector_region_3.b
-                                               ->  Seq Scan on public.t_motion_deadlock_3 z
-                                                     Output: z.b
- Optimizer: Pivotal Optimizer (GPORCA)
-(37 rows)
+                                         Output: z.b
+                                         ->  Seq Scan on public.t_motion_deadlock_3 z
+                                               Output: z.b
+ Optimizer: GPORCA
+(29 rows)
 
 select count(1)
 from
@@ -261,39 +247,33 @@ from
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Result
-               Filter: ((vector_region_1.b + vector_region_1.a_1) > (SubPlan 1))
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region_1.a, vector_region_1.b, vector_region_1.a_1, vector_region_1.b_1
-                     ->  Nested Loop
-                           Output: vector_region.a, vector_region.b, y.a, y.b
-                           Join Filter: (vector_region.b = y.a)
-                           ->  Seq Scan on public.t_motion_deadlock_2 y
-                                 Output: y.a, y.b
-                           ->  Materialize
-                                 Output: vector_region.a, vector_region.b
-                                 ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                                       Output: vector_region.a, vector_region.b
-                                       Hash Key: vector_region.b
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region.a, vector_region.b
-                                             ->  Seq Scan on public.t_motion_deadlock_1 x
-                                                   Output: x.a, x.b
+               Filter: ((x.b + y.a) > (SubPlan 1))
+               ->  Nested Loop
+                     Output: x.a, x.b, y.a, y.b
+                     Join Filter: (x.b = y.a)
+                     ->  Seq Scan on public.t_motion_deadlock_2 y
+                           Output: y.a, y.b
+                     ->  Materialize
+                           Output: x.a, x.b
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Output: x.a, x.b
+                                 Hash Key: x.b
+                                 ->  Seq Scan on public.t_motion_deadlock_1 x
+                                       Output: x.a, x.b
                SubPlan 1
                  ->  Aggregate
                        Output: count(1)
                        ->  Result
-                             Filter: (vector_region_2.b < (vector_region_1.a + vector_region_1.b_1))
+                             Filter: (z.b < (x.a + y.b))
                              ->  Materialize
-                                   Output: vector_region_2.b
+                                   Output: z.b
                                    ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                         Output: vector_region_2.b
-                                         ->  Custom Scan (VectorRegion)
-                                               Output: vector_region_2.b
-                                               ->  Seq Scan on public.t_motion_deadlock_3 z
-                                                     Output: z.b
- Optimizer: Pivotal Optimizer (GPORCA)
+                                         Output: z.b
+                                         ->  Seq Scan on public.t_motion_deadlock_3 z
+                                               Output: z.b
+ Optimizer: GPORCA
  Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
-(36 rows)
+(30 rows)
 
 select count(1)
 from
@@ -356,7 +336,7 @@ from
                                                      Output: vector_region_2.c1
                                                      ->  Seq Scan on public.t_motion_deadlock_3 z
                                                            Output: z.b
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_hashjoin = 'off', enable_mergejoin = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_nljoin = 'off'
 (41 rows)
 
@@ -384,47 +364,42 @@ from
   on x.b = y.a
 where
    x.a is null or exists (select random() from t_motion_deadlock_3 z where z.b < x.a + y.b);
-                                                                                                                               QUERY PLAN                                                                                                                                
--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+                                                      QUERY PLAN                                                      
+----------------------------------------------------------------------------------------------------------------------
  Aggregate
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  Custom Scan (VectorRegion)
-               ->  GroupAggregate
-                     Group Key: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1, vector_region."ColRef_0029"
-                     ->  Sort
-                           Output: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1, vector_region."ColRef_0029"
-                           Sort Key: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1, vector_region."ColRef_0029"
-                           ->  Result
-                                 Output: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1, vector_region."ColRef_0029"
-                                 Filter: ((vector_region_1.a IS NULL) OR CASE WHEN (NOT (vector_region."ColRef_0029" IS NULL)) THEN true ELSE false END)
-                                 ->  Nested Loop Left Join
-                                       Output: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1, vector_region."ColRef_0029"
-                                       Join Filter: (vector_region.b < (vector_region_1.a + vector_region_1.b_1))
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region_1.a, vector_region_1.b, vector_region_1.ctid, vector_region_1.gp_segment_id, vector_region_1.a_1, vector_region_1.b_1, vector_region_1.ctid_1, vector_region_1.gp_segment_id_1
-                                             ->  Hash Left Join
-                                                   Output: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id
-                                                   Hash Cond: (x.b = y.a)
-                                                   ->  Redistribute Motion 3:3  (slice3; segments: 3)
-                                                         Output: x.a, x.b, x.ctid, x.gp_segment_id
-                                                         Hash Key: x.b
-                                                         ->  Seq Scan on public.t_motion_deadlock_1 x
-                                                               Output: x.a, x.b, x.ctid, x.gp_segment_id
-                                                   ->  Hash
-                                                         Output: y.a, y.b, y.ctid, y.gp_segment_id
-                                                         ->  Seq Scan on public.t_motion_deadlock_2 y
-                                                               Output: y.a, y.b, y.ctid, y.gp_segment_id
-                                       ->  Materialize
-                                             Output: vector_region.b, vector_region."ColRef_0029"
-                                             ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                                   Output: vector_region.b, vector_region."ColRef_0029"
-                                                   ->  Custom Scan (VectorRegion)
-                                                         Output: vector_region.b, vector_region."ColRef_0029"
-                                                         ->  Seq Scan on public.t_motion_deadlock_3 z
-                                                               Output: z.b, true
- Optimizer: Pivotal Optimizer (GPORCA)
-(38 rows)
+         ->  GroupAggregate
+               Group Key: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id, (true)
+               ->  Sort
+                     Output: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id, (true)
+                     Sort Key: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id, (true)
+                     ->  Result
+                           Output: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id, (true)
+                           Filter: ((x.a IS NULL) OR CASE WHEN (NOT ((true) IS NULL)) THEN true ELSE false END)
+                           ->  Nested Loop Left Join
+                                 Output: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id, (true)
+                                 Join Filter: (z.b < (x.a + y.b))
+                                 ->  Hash Left Join
+                                       Output: x.a, x.b, x.ctid, x.gp_segment_id, y.a, y.b, y.ctid, y.gp_segment_id
+                                       Hash Cond: (x.b = y.a)
+                                       ->  Redistribute Motion 3:3  (slice3; segments: 3)
+                                             Output: x.a, x.b, x.ctid, x.gp_segment_id
+                                             Hash Key: x.b
+                                             ->  Seq Scan on public.t_motion_deadlock_1 x
+                                                   Output: x.a, x.b, x.ctid, x.gp_segment_id
+                                       ->  Hash
+                                             Output: y.a, y.b, y.ctid, y.gp_segment_id
+                                             ->  Seq Scan on public.t_motion_deadlock_2 y
+                                                   Output: y.a, y.b, y.ctid, y.gp_segment_id
+                                 ->  Materialize
+                                       Output: z.b, (true)
+                                       ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                             Output: z.b, (true)
+                                             ->  Seq Scan on public.t_motion_deadlock_3 z
+                                                   Output: z.b, true
+ Optimizer: GPORCA
+(33 rows)
 
 select count(1)
 from
@@ -454,37 +429,31 @@ where
    Output: count(1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
          ->  Result
-               Filter: ((vector_region_1.a IS NULL) OR (SubPlan 1))
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region_1.a, vector_region_1.b
-                     ->  Nested Loop Left Join
-                           Output: x.a, vector_region.b
-                           Join Filter: (x.b = vector_region.a)
-                           ->  Seq Scan on public.t_motion_deadlock_1 x
-                                 Output: x.a, x.b
-                           ->  Materialize
-                                 Output: vector_region.a, vector_region.b
-                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)
-                                       Output: vector_region.a, vector_region.b
-                                       ->  Custom Scan (VectorRegion)
-                                             Output: vector_region.a, vector_region.b
-                                             ->  Seq Scan on public.t_motion_deadlock_2 y
-                                                   Output: y.a, y.b
+               Filter: ((x.a IS NULL) OR (SubPlan 1))
+               ->  Nested Loop Left Join
+                     Output: x.a, y.b
+                     Join Filter: (x.b = y.a)
+                     ->  Seq Scan on public.t_motion_deadlock_1 x
+                           Output: x.a, x.b
+                     ->  Materialize
+                           Output: y.a, y.b
+                           ->  Broadcast Motion 3:3  (slice2; segments: 3)
+                                 Output: y.a, y.b
+                                 ->  Seq Scan on public.t_motion_deadlock_2 y
+                                       Output: y.a, y.b
                SubPlan 1
                  ->  Result
                        Output: true
-                       Filter: (vector_region_2.b < (vector_region_1.a + vector_region_1.b))
+                       Filter: (z.b < (x.a + y.b))
                        ->  Materialize
-                             Output: vector_region_2.a, vector_region_2.b
+                             Output: z.a, z.b
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                   Output: vector_region_2.a, vector_region_2.b
-                                   ->  Custom Scan (VectorRegion)
-                                         Output: vector_region_2.a, vector_region_2.b
-                                         ->  Seq Scan on public.t_motion_deadlock_3 z
-                                               Output: z.a, z.b
- Optimizer: Pivotal Optimizer (GPORCA)
+                                   Output: z.a, z.b
+                                   ->  Seq Scan on public.t_motion_deadlock_3 z
+                                         Output: z.a, z.b
+ Optimizer: GPORCA
  Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
-(34 rows)
+(28 rows)
 
 select count(1)
 from
@@ -547,7 +516,7 @@ where
                                                Output: vector_region_2.c1
                                                ->  Seq Scan on public.t_motion_deadlock_3 z
                                                      Output: z.b
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_hashjoin = 'off', enable_mergejoin = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_nljoin = 'off'
 (39 rows)
 
@@ -589,41 +558,35 @@ explain (costs off, verbose)
 select
   (select count(1) from t_motion_deadlock_3 z where z.a < x.a + y.b ) s
 from t_motion_deadlock_1 x join t_motion_deadlock_2 y on x.b = y.a;
-                                        QUERY PLAN                                         
--------------------------------------------------------------------------------------------
+                                   QUERY PLAN                                   
+--------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: ((SubPlan 1))
    ->  Hash Join
          Output: (SubPlan 1)
-         Hash Cond: (vector_region.b = vector_region_1.a)
+         Hash Cond: (x.b = y.a)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Output: vector_region.a, vector_region.b
-               Hash Key: vector_region.b
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region.a, vector_region.b
-                     ->  Seq Scan on public.t_motion_deadlock_1 x
-                           Output: x.a, x.b
+               Output: x.a, x.b
+               Hash Key: x.b
+               ->  Seq Scan on public.t_motion_deadlock_1 x
+                     Output: x.a, x.b
          ->  Hash
-               Output: vector_region_1.a, vector_region_1.b
-               ->  Custom Scan (VectorRegion)
-                     Output: vector_region_1.a, vector_region_1.b
-                     ->  Seq Scan on public.t_motion_deadlock_2 y
-                           Output: y.a, y.b
+               Output: y.a, y.b
+               ->  Seq Scan on public.t_motion_deadlock_2 y
+                     Output: y.a, y.b
          SubPlan 1
            ->  Aggregate
                  Output: count(1)
                  ->  Result
-                       Filter: (vector_region_2.a < (vector_region.a + vector_region_1.b))
+                       Filter: (z.a < (x.a + y.b))
                        ->  Materialize
-                             Output: vector_region_2.a
+                             Output: z.a
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                   Output: vector_region_2.a
-                                   ->  Custom Scan (VectorRegion)
-                                         Output: vector_region_2.a
-                                         ->  Seq Scan on public.t_motion_deadlock_3 z
-                                               Output: z.a
- Optimizer: Pivotal Optimizer (GPORCA)
-(32 rows)
+                                   Output: z.a
+                                   ->  Seq Scan on public.t_motion_deadlock_3 z
+                                         Output: z.a
+ Optimizer: GPORCA
+(26 rows)
 
 select
   (select count(1) from t_motion_deadlock_3 z where z.a < x.a + y.b ) s
@@ -653,34 +616,30 @@ from t_motion_deadlock_1 x join t_motion_deadlock_2 y on x.b = y.a;
    Output: ((SubPlan 1))
    ->  Nested Loop
          Output: (SubPlan 1)
-         Join Filter: (vector_region.b = y.a)
+         Join Filter: (x.b = y.a)
          ->  Seq Scan on public.t_motion_deadlock_2 y
                Output: y.a, y.b
          ->  Materialize
-               Output: vector_region.a, vector_region.b
+               Output: x.a, x.b
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Output: vector_region.a, vector_region.b
-                     Hash Key: vector_region.b
-                     ->  Custom Scan (VectorRegion)
-                           Output: vector_region.a, vector_region.b
-                           ->  Seq Scan on public.t_motion_deadlock_1 x
-                                 Output: x.a, x.b
+                     Output: x.a, x.b
+                     Hash Key: x.b
+                     ->  Seq Scan on public.t_motion_deadlock_1 x
+                           Output: x.a, x.b
          SubPlan 1
            ->  Aggregate
                  Output: count(1)
                  ->  Result
-                       Filter: (vector_region_1.a < (vector_region.a + y.b))
+                       Filter: (z.a < (x.a + y.b))
                        ->  Materialize
-                             Output: vector_region_1.a
+                             Output: z.a
                              ->  Broadcast Motion 3:3  (slice3; segments: 3)
-                                   Output: vector_region_1.a
-                                   ->  Custom Scan (VectorRegion)
-                                         Output: vector_region_1.a
-                                         ->  Seq Scan on public.t_motion_deadlock_3 z
-                                               Output: z.a
- Optimizer: Pivotal Optimizer (GPORCA)
+                                   Output: z.a
+                                   ->  Seq Scan on public.t_motion_deadlock_3 z
+                                         Output: z.a
+ Optimizer: GPORCA
  Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
-(31 rows)
+(27 rows)
 
 select
   (select count(1) from t_motion_deadlock_3 z where z.a < x.a + y.b ) s
@@ -741,7 +700,7 @@ from t_motion_deadlock_1 x join t_motion_deadlock_2 y on x.b = y.a;
                                          Output: vector_region_2.c1
                                          ->  Seq Scan on public.t_motion_deadlock_3 z
                                                Output: z.a
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: enable_hashjoin = 'off', enable_mergejoin = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_nljoin = 'off'
 (37 rows)
 
@@ -833,7 +792,7 @@ explain (costs off, verbose) update mv_15719 set a = 6;
                        Output: t2_15719_1.a
                        ->  Seq Scan on public.t2_15719 t2_15719_1
                              Output: t2_15719_1.a
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (28 rows)
 
 update mv_15719 set a = 6;

@@ -10,24 +10,22 @@ insert into dml_14027_union_s select generate_series(1,1), generate_series(1,1);
 begin;
 drop table dml_14027_union_s_1_prt_def;
 explain select count(distinct(b)) from dml_14027_union_s;
-                                                        QUERY PLAN                                                         
----------------------------------------------------------------------------------------------------------------------------
+                                                  QUERY PLAN                                                   
+---------------------------------------------------------------------------------------------------------------
  Aggregate  (cost=0.00..431.00 rows=1 width=8)
    ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-         ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-               ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=8)
-                     Group Key: vector_region.b
-                     ->  Sort  (cost=0.00..431.00 rows=1 width=8)
-                           Sort Key: vector_region.b
-                           ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
-                                 Hash Key: vector_region.b
-                                 ->  Custom Scan (VectorRegion)  (cost=0.00..431.00 rows=1 width=8)
-                                       ->  Streaming HashAggregate  (cost=0.00..431.00 rows=1 width=8)
-                                             Group Key: dml_14027_union_s.b
-                                             ->  Dynamic Seq Scan on dml_14027_union_s  (cost=0.00..431.00 rows=1 width=8)
-                                                   Number of partitions to scan: 1 (out of 1)
- Optimizer: Pivotal Optimizer (GPORCA)
-(15 rows)
+         ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=8)
+               Group Key: b
+               ->  Sort  (cost=0.00..431.00 rows=1 width=8)
+                     Sort Key: b
+                     ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+                           Hash Key: b
+                           ->  Streaming HashAggregate  (cost=0.00..431.00 rows=1 width=8)
+                                 Group Key: b
+                                 ->  Dynamic Seq Scan on dml_14027_union_s  (cost=0.00..431.00 rows=1 width=8)
+                                       Number of partitions to scan: 1 (out of 1)
+ Optimizer: GPORCA
+(13 rows)
 
 select count(distinct(b)) from dml_14027_union_s;
  count 
@@ -67,7 +65,7 @@ explain update dml_14027_union_s set a = (select null union select null)::numeri
                                                                                              One-Time Filter: (gp_execution_segment() = 0)
                                                                                              ->  Result  (cost=0.00..0.00 rows=1 width=1)
                                                                                        ->  Result  (cost=0.00..0.00 rows=1 width=1)
-                                                                                             One-Time Filter: (gp_execution_segment() = 2)
+                                                                                             One-Time Filter: (gp_execution_segment() = 0)
                                                                                              ->  Result  (cost=0.00..0.00 rows=1 width=1)
  Optimizer: GPORCA
 (31 rows)
@@ -75,7 +73,7 @@ explain update dml_14027_union_s set a = (select null union select null)::numeri
 -- Should not raise error due to stale catcache in reader gang.
 -- eg: ERROR: expected partdefid 134733, but got 0
 update dml_14027_union_s set a = (select null union select null)::numeric;
-ERROR:  null value in column "a" violates not-null constraint  (seg0 127.0.1.1:7002 pid=27466)
+ERROR:  null value in column "a" violates not-null constraint  (seg0 172.17.0.2:7002 pid=66731)
 DETAIL:  Failing row contains (null, 1).
 drop table dml_14027_union_s;
 reset optimizer_force_multistage_agg;

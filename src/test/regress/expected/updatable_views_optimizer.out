@@ -201,11 +201,11 @@ SELECT * FROM base_tbl;
  a  |   b    
 ----+--------
  -1 | Row -1
+  2 | Row 2
+  3 | ROW 3
  -2 | Row -2
   0 | Row 0
   1 | Row 1
-  2 | Row 2
-  3 | ROW 3
 (6 rows)
 
 DELETE FROM rw_view14 WHERE a=3; -- should be OK
@@ -218,9 +218,9 @@ INSERT INTO rw_view15 (a) VALUES (3) ON CONFLICT DO NOTHING; -- succeeds
 SELECT * FROM rw_view15;
  a  |    upper    
 ----+-------------
- -1 | ROW -1
   2 | ROW 2
   3 | UNSPECIFIED
+ -1 | ROW -1
  -2 | ROW -2
   0 | ROW 0
   1 | ROW 1
@@ -232,10 +232,10 @@ SELECT * FROM rw_view15;
 ----+-------------
   2 | ROW 2
   3 | UNSPECIFIED
+ -1 | ROW -1
  -2 | ROW -2
   0 | ROW 0
   1 | ROW 1
- -1 | ROW -1
 (6 rows)
 
 INSERT INTO rw_view15 (a) VALUES (3) ON CONFLICT (a) DO UPDATE set a = excluded.a; -- fails
@@ -245,10 +245,10 @@ SELECT * FROM rw_view15;
 ----+-------------
   2 | ROW 2
   3 | UNSPECIFIED
+ -1 | ROW -1
  -2 | ROW -2
   0 | ROW 0
   1 | ROW 1
- -1 | ROW -1
 (6 rows)
 
 INSERT INTO rw_view15 (a) VALUES (3) ON CONFLICT (a) DO UPDATE set upper = 'blarg'; -- fails
@@ -257,20 +257,20 @@ DETAIL:  View columns that are not columns of their base relation are not updata
 SELECT * FROM rw_view15;
  a  |    upper    
 ----+-------------
+  2 | ROW 2
+  3 | UNSPECIFIED
  -2 | ROW -2
   0 | ROW 0
   1 | ROW 1
  -1 | ROW -1
-  2 | ROW 2
-  3 | UNSPECIFIED
 (6 rows)
 
 SELECT * FROM rw_view15;
  a  |    upper    
 ----+-------------
- -1 | ROW -1
   2 | ROW 2
   3 | UNSPECIFIED
+ -1 | ROW -1
  -2 | ROW -2
   0 | ROW 0
   1 | ROW 1
@@ -290,12 +290,12 @@ UPDATE rw_view15 SET a=4 WHERE a=3; -- should be OK
 SELECT * FROM base_tbl;
  a  |      b      
 ----+-------------
- -1 | Row -1
+  2 | Row 2
+  4 | Unspecified
  -2 | Row -2
   0 | Row 0
   1 | Row 1
-  2 | Row 2
-  4 | Unspecified
+ -1 | Row -1
 (6 rows)
 
 DELETE FROM rw_view15 WHERE a=4; -- should be OK
@@ -309,12 +309,12 @@ UPDATE rw_view16 SET aa=-3 WHERE a=3; -- should be OK
 SELECT * FROM base_tbl;
  a  |   b    
 ----+--------
- -1 | Row -1
   2 | Row 2
  -2 | Row -2
   0 | Row 0
   1 | Row 1
  -3 | Row 3
+ -1 | Row -1
 (6 rows)
 
 DELETE FROM rw_view16 WHERE a=-3; -- should be OK
@@ -415,12 +415,12 @@ DELETE FROM rw_view1 WHERE b='Row 2';
 SELECT * FROM base_tbl;
  a  |      b      
 ----+-------------
- -1 | Row -1
-  5 | Unspecified
   3 | Row 3
  -2 | Row -2
   0 | Row 0
   1 | Row 1
+ -1 | Row -1
+  5 | Unspecified
 (6 rows)
 
 EXPLAIN (costs off) UPDATE rw_view1 SET a=6 WHERE a=5;
@@ -435,7 +435,7 @@ EXPLAIN (costs off) UPDATE rw_view1 SET a=6 WHERE a=5;
                      ->  Split
                            ->  Index Scan using base_tbl_pkey on base_tbl
                                  Index Cond: ((a = 5) AND (a > 0))
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (10 rows)
 
 EXPLAIN (costs off) DELETE FROM rw_view1 WHERE a=5;
@@ -444,11 +444,13 @@ EXPLAIN (costs off) DELETE FROM rw_view1 WHERE a=5;
  Delete on base_tbl
    ->  Index Scan using base_tbl_pkey on base_tbl
          Index Cond: ((a = 5) AND (a > 0))
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (4 rows)
 
 -- it's still updatable if we add a DO ALSO rule
 CREATE TABLE base_tbl_hist(ts timestamptz default now(), a int, b text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'ts' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE RULE base_tbl_log AS ON INSERT TO rw_view1 DO ALSO
   INSERT INTO base_tbl_hist(a,b) VALUES(new.a, new.b);
 SELECT table_name, is_updatable, is_insertable_into
@@ -536,7 +538,7 @@ EXPLAIN (costs off) UPDATE rw_view2 SET aaa=5 WHERE aaa=4;
                      ->  Split
                            ->  Index Scan using base_tbl_pkey on base_tbl
                                  Index Cond: ((a = 4) AND (a < 10) AND (a > 0))
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (10 rows)
 
 EXPLAIN (costs off) DELETE FROM rw_view2 WHERE aaa=4;
@@ -545,7 +547,7 @@ EXPLAIN (costs off) DELETE FROM rw_view2 WHERE aaa=4;
  Delete on base_tbl
    ->  Index Scan using base_tbl_pkey on base_tbl
          Index Cond: ((a = 4) AND (a < 10) AND (a > 0))
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (4 rows)
 
 DROP TABLE base_tbl CASCADE;
@@ -721,8 +723,8 @@ DELETE FROM rw_view2 WHERE a=3 RETURNING *;
 SELECT * FROM rw_view2;
  a |   b   
 ---+-------
- 2 | Row 2
  1 | Row 1
+ 2 | Row 2
 (2 rows)
 
 EXPLAIN (costs off) UPDATE rw_view2 SET a=3 WHERE a=2;
@@ -738,7 +740,7 @@ EXPLAIN (costs off) UPDATE rw_view2 SET a=3 WHERE a=2;
                      Filter: ((base_tbl_1.a = 2) AND (base_tbl_1.a < 10))
                      ->  Index Scan using base_tbl_pkey on base_tbl base_tbl_1
                            Index Cond: (a > 0)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (11 rows)
 
 EXPLAIN (costs off) DELETE FROM rw_view2 WHERE a=2;
@@ -754,7 +756,7 @@ EXPLAIN (costs off) DELETE FROM rw_view2 WHERE a=2;
                      Filter: ((base_tbl_1.a = 2) AND (base_tbl_1.a < 10))
                      ->  Index Scan using base_tbl_pkey on base_tbl base_tbl_1
                            Index Cond: (a > 0)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (11 rows)
 
 DROP TABLE base_tbl CASCADE;
@@ -985,11 +987,11 @@ UPDATE rw_view1 v SET bb='Updated row 2' WHERE rw_view1_aa(v)=2
 SELECT * FROM base_tbl;
  a  |       b       
 ----+---------------
- -1 | Row -1
+  2 | Updated row 2
  -2 | Row -2
   0 | Row 0
   1 | Row 1
-  2 | Updated row 2
+ -1 | Row -1
 (5 rows)
 
 EXPLAIN (costs off)
@@ -1001,7 +1003,7 @@ UPDATE rw_view1 v SET bb='Updated row 2' WHERE rw_view1_aa(v)=2
    ->  Update on base_tbl
          ->  Seq Scan on base_tbl
                Filter: (a = 2)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (5 rows)
 
 DROP TABLE base_tbl CASCADE;
@@ -1013,6 +1015,8 @@ CREATE USER regress_view_user1;
 CREATE USER regress_view_user2;
 SET SESSION AUTHORIZATION regress_view_user1;
 CREATE TABLE base_tbl(a int, b text, c float);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl VALUES (1, 'Row 1', 1.0);
 CREATE VIEW rw_view1 AS SELECT b AS bb, c AS cc, a AS aa FROM base_tbl;
 INSERT INTO rw_view1 VALUES ('Row 2', 2.0, 2);
@@ -1104,8 +1108,8 @@ ERROR:  permission denied for table base_tbl
 SELECT * FROM base_tbl;
  a |   b   | c 
 ---+-------+---
- 5 | Row 5 | 5
  4 | Row 4 | 4
+ 5 | Row 5 | 5
 (2 rows)
 
 RESET SESSION AUTHORIZATION;
@@ -1115,6 +1119,8 @@ DETAIL:  drop cascades to view rw_view1
 drop cascades to view rw_view2
 -- nested-view permissions
 CREATE TABLE base_tbl(a int, b text, c float);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl VALUES (1, 'Row 1', 1.0);
 SET SESSION AUTHORIZATION regress_view_user1;
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl;
@@ -1280,14 +1286,14 @@ CREATE TRIGGER rw_view1_ins_trig AFTER INSERT ON base_tbl
   FOR EACH ROW EXECUTE PROCEDURE rw_view1_trig_fn();
 CREATE VIEW rw_view1 AS SELECT a AS aa, b AS bb FROM base_tbl;
 INSERT INTO rw_view1 VALUES (3, 'Row 3');
-ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement
+ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement  (seg0 172.17.0.2:7002 pid=16033)
 CONTEXT:  SQL statement "UPDATE base_tbl SET b=NEW.b WHERE a=1"
 PL/pgSQL function rw_view1_trig_fn() line 4 at SQL statement
 select * from base_tbl;
  a |   b   
 ---+-------
- 1 | Row 1
  2 | Row 2
+ 1 | Row 1
 (2 rows)
 
 DROP VIEW rw_view1;
@@ -1296,6 +1302,8 @@ DROP FUNCTION rw_view1_trig_fn();
 DROP TABLE base_tbl;
 -- view with ORDER BY
 CREATE TABLE base_tbl (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl VALUES (1,2), (4,5), (3,-3);
 ANALYZE base_tbl;
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl ORDER BY a+b;
@@ -1326,8 +1334,8 @@ EXPLAIN (verbose, costs off) UPDATE rw_view1 SET b = b + 1 RETURNING *;
          Output: base_tbl.a, base_tbl.b
          ->  Seq Scan on public.base_tbl
                Output: base_tbl.a, (base_tbl.b + 1), base_tbl.ctid, base_tbl.gp_segment_id
- Optimizer: Postgres query optimizer
- Settings: optimizer=off
+ Optimizer: Postgres-based planner
+ Settings: enable_mergejoin = 'on', enable_nestloop = 'on'
 (8 rows)
 
 UPDATE rw_view1 SET b = b + 1 RETURNING *;
@@ -1352,6 +1360,8 @@ DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- multiple array-column updates
 CREATE TABLE base_tbl (a int, arr int[]);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl VALUES (1,ARRAY[2]), (3,ARRAY[4]);
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl;
 UPDATE rw_view1 SET arr[1] = 42, arr[2] = 77 WHERE a = 3;
@@ -1366,6 +1376,8 @@ DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- views with updatable and non-updatable columns
 CREATE TABLE base_tbl(a float);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl SELECT i/10.0 FROM generate_series(1,10) g(i);
 CREATE VIEW rw_view1 AS
   SELECT ctid, sin(a) s, a, cos(a) c
@@ -1527,10 +1539,10 @@ DETAIL:  Column "idplus1" is a generated column.
 SELECT * FROM base_tbl;
  id | idplus1 
 ----+---------
+  1 |       2
   2 |       3
   3 |       4
   4 |       5
-  1 |       2
 (4 rows)
 
 UPDATE base_tbl SET id = 2000 WHERE id = 2;
@@ -1548,7 +1560,10 @@ DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- inheritance tests
 CREATE TABLE base_tbl_parent (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE base_tbl_child (CHECK (a > 0)) INHERITS (base_tbl_parent);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO base_tbl_parent SELECT * FROM generate_series(-8, -1);
 INSERT INTO base_tbl_child SELECT * FROM generate_series(1, 8);
 ANALYZE base_tbl_parent;
@@ -1645,7 +1660,10 @@ SELECT * FROM base_tbl_child ORDER BY a;
 (6 rows)
 
 CREATE TABLE other_tbl_parent (id int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE other_tbl_child () INHERITS (other_tbl_parent);
+NOTICE:  table has parent, setting distribution columns to match parent table
 INSERT INTO other_tbl_parent VALUES (7),(200);
 INSERT INTO other_tbl_child VALUES (8),(100);
 ANALYZE other_tbl_parent;
@@ -1675,7 +1693,7 @@ UPDATE rw_view1 SET a = a + 1000 FROM other_tbl_parent WHERE a = id;
                            ->  Seq Scan on other_tbl_child
                      ->  Hash
                            ->  Seq Scan on base_tbl_child
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (22 rows)
 
 UPDATE rw_view1 SET a = a + 1000 FROM other_tbl_parent WHERE a = id;
@@ -1711,6 +1729,8 @@ DROP TABLE other_tbl_parent CASCADE;
 NOTICE:  drop cascades to table other_tbl_child
 -- simple WITH CHECK OPTION
 CREATE TABLE base_tbl (a int, b int DEFAULT 10);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO base_tbl VALUES (1,2), (2,3), (1,-1);
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl WHERE a < b
   WITH LOCAL CHECK OPTION;
@@ -1738,33 +1758,35 @@ SELECT * FROM information_schema.views WHERE table_name = 'rw_view1';
 
 INSERT INTO rw_view1 VALUES(3,4); -- ok
 INSERT INTO rw_view1 VALUES(4,3); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg0 172.17.0.2:7002 pid=16033)
 DETAIL:  Failing row contains (4, 3).
 INSERT INTO rw_view1 VALUES(5,null); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (5, null).
 UPDATE rw_view1 SET b = 5 WHERE a = 3; -- ok
 UPDATE rw_view1 SET b = -5 WHERE a = 3; -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg0 172.17.0.2:7002 pid=16033)
 DETAIL:  Failing row contains (3, -5).
 INSERT INTO rw_view1(a) VALUES (9); -- ok
 INSERT INTO rw_view1(a) VALUES (10); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (10, 10).
 SELECT * FROM base_tbl;
  a | b  
 ---+----
- 9 | 10
- 2 |  3
- 3 |  5
  1 |  2
  1 | -1
+ 2 |  3
+ 3 |  5
+ 9 | 10
 (5 rows)
 
 DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- WITH LOCAL/CASCADED CHECK OPTION
 CREATE TABLE base_tbl (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl WHERE a > 0;
 CREATE VIEW rw_view2 AS SELECT * FROM rw_view1 WHERE a < 10
   WITH CHECK OPTION; -- implicitly cascaded
@@ -1788,11 +1810,11 @@ SELECT * FROM information_schema.views WHERE table_name = 'rw_view2';
 (1 row)
 
 INSERT INTO rw_view2 VALUES (-5); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-5).
 INSERT INTO rw_view2 VALUES (5); -- ok
 INSERT INTO rw_view2 VALUES (15); -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (15).
 SELECT * FROM base_tbl;
  a 
@@ -1801,10 +1823,10 @@ SELECT * FROM base_tbl;
 (1 row)
 
 UPDATE rw_view2 SET a = a - 10; -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-5).
 UPDATE rw_view2 SET a = a + 10; -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (15).
 CREATE OR REPLACE VIEW rw_view2 AS SELECT * FROM rw_view1 WHERE a < 10
   WITH LOCAL CHECK OPTION;
@@ -1829,7 +1851,7 @@ SELECT * FROM information_schema.views WHERE table_name = 'rw_view2';
 
 INSERT INTO rw_view2 VALUES (-10); -- ok, but not in view
 INSERT INTO rw_view2 VALUES (20); -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (20).
 SELECT * FROM base_tbl;
   a  
@@ -1843,10 +1865,10 @@ ERROR:  invalid value for "check_option" option
 DETAIL:  Valid values are "local" and "cascaded".
 ALTER VIEW rw_view1 SET (check_option=local);
 INSERT INTO rw_view2 VALUES (-20); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-20).
 INSERT INTO rw_view2 VALUES (30); -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (30).
 ALTER VIEW rw_view2 RESET (check_option);
 \d+ rw_view2
@@ -1871,9 +1893,9 @@ INSERT INTO rw_view2 VALUES (30); -- ok, but not in view
 SELECT * FROM base_tbl;
   a  
 -----
- -10
-  30
    5
+  30
+ -10
 (3 rows)
 
 DROP TABLE base_tbl CASCADE;
@@ -1882,6 +1904,8 @@ DETAIL:  drop cascades to view rw_view1
 drop cascades to view rw_view2
 -- WITH CHECK OPTION with no local view qual
 CREATE TABLE base_tbl (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl WITH CHECK OPTION;
 CREATE VIEW rw_view2 AS SELECT * FROM rw_view1 WHERE a > 0;
 CREATE VIEW rw_view3 AS SELECT * FROM rw_view2 WITH CHECK OPTION;
@@ -1902,7 +1926,7 @@ INSERT INTO rw_view1 VALUES (1); -- ok
 INSERT INTO rw_view2 VALUES (-2); -- ok, but not in view
 INSERT INTO rw_view2 VALUES (2); -- ok
 INSERT INTO rw_view3 VALUES (-3); -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-3).
 INSERT INTO rw_view3 VALUES (3); -- ok
 DROP TABLE base_tbl CASCADE;
@@ -1912,26 +1936,30 @@ drop cascades to view rw_view2
 drop cascades to view rw_view3
 -- WITH CHECK OPTION with scalar array ops
 CREATE TABLE base_tbl (a int, b int[]);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl WHERE a = ANY (b)
   WITH CHECK OPTION;
 INSERT INTO rw_view1 VALUES (1, ARRAY[1,2,3]); -- ok
 INSERT INTO rw_view1 VALUES (10, ARRAY[4,5]); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (10, {4,5}).
 UPDATE rw_view1 SET b[2] = -b[2] WHERE a = 1; -- ok
 UPDATE rw_view1 SET b[1] = -b[1] WHERE a = 1; -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (1, {-1,-2,3}).
 PREPARE ins(int, int[]) AS INSERT INTO rw_view1 VALUES($1, $2);
 EXECUTE ins(2, ARRAY[1,2,3]); -- ok
 EXECUTE ins(10, ARRAY[4,5]); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (10, {4,5}).
 DEALLOCATE PREPARE ins;
 DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- WITH CHECK OPTION with subquery
 CREATE TABLE base_tbl (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE ref_tbl (a int PRIMARY KEY);
 INSERT INTO ref_tbl SELECT * FROM generate_series(1,10);
 ANALYZE ref_tbl;
@@ -1941,11 +1969,11 @@ CREATE VIEW rw_view1 AS
   WITH CHECK OPTION;
 INSERT INTO rw_view1 VALUES (5); -- ok
 INSERT INTO rw_view1 VALUES (15); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (15).
 UPDATE rw_view1 SET a = a + 5; -- ok
 UPDATE rw_view1 SET a = a + 5; -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (15).
 EXPLAIN (costs off) INSERT INTO rw_view1 VALUES (5);
                            QUERY PLAN                            
@@ -1958,7 +1986,7 @@ EXPLAIN (costs off) INSERT INTO rw_view1 VALUES (5);
            ->  Materialize
                  ->  Broadcast Motion 3:1  (slice1; segments: 3)
                        ->  Seq Scan on ref_tbl r
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 ANALYZE base_tbl;
@@ -1978,13 +2006,15 @@ EXPLAIN (costs off) UPDATE rw_view1 SET a = a + 5;
            ->  Materialize
                  ->  Broadcast Motion 3:3  (slice2; segments: 3)
                        ->  Seq Scan on ref_tbl r_1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (14 rows)
 
 DROP TABLE base_tbl, ref_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- WITH CHECK OPTION with BEFORE trigger on base table
 CREATE TABLE base_tbl (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE FUNCTION base_tbl_trig_fn()
 RETURNS trigger AS
 $$
@@ -1999,7 +2029,7 @@ CREATE TRIGGER base_tbl_trig BEFORE INSERT OR UPDATE ON base_tbl
 CREATE VIEW rw_view1 AS SELECT * FROM base_tbl WHERE a < b WITH CHECK OPTION;
 INSERT INTO rw_view1 VALUES (5,0); -- ok
 INSERT INTO rw_view1 VALUES (15, 20); -- should fail
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (15, 10).
 UPDATE rw_view1 SET a = 20, b = 30; -- should fail
 ERROR:  UPDATE that may move tuples across segments is not allowed on a relation with update triggers
@@ -2008,6 +2038,8 @@ NOTICE:  drop cascades to view rw_view1
 DROP FUNCTION base_tbl_trig_fn();
 -- WITH LOCAL CHECK OPTION with INSTEAD OF trigger on base view
 CREATE TABLE base_tbl (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW rw_view1 AS SELECT a FROM base_tbl WHERE a < b;
 CREATE FUNCTION rw_view1_trig_fn()
 RETURNS trigger AS
@@ -2033,7 +2065,7 @@ ERROR:  INSTEAD OF triggers are not supported in Greengage
 CREATE VIEW rw_view2 AS
   SELECT * FROM rw_view1 WHERE a > 0 WITH LOCAL CHECK OPTION;
 INSERT INTO rw_view2 VALUES (-5); -- should fail
-ERROR:  new row violates check option for view "rw_view2"
+ERROR:  new row violates check option for view "rw_view2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-5, null).
 INSERT INTO rw_view2 VALUES (5); -- ok
 INSERT INTO rw_view2 VALUES (50); -- ok, but not in view
@@ -2043,21 +2075,21 @@ UPDATE rw_view2 SET a = a - 10; -- should fail
 SELECT * FROM base_tbl;
  a  | b 
 ----+---
-  5 |  
  50 |  
+  5 |  
 (2 rows)
 
 -- Check option won't cascade down to base view with INSTEAD OF triggers
 ALTER VIEW rw_view2 SET (check_option=cascaded);
 INSERT INTO rw_view2 VALUES (100); -- ok, but not in view (doesn't fail rw_view1's check)
-ERROR:  new row violates check option for view "rw_view1"
+ERROR:  new row violates check option for view "rw_view1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (100, null).
 UPDATE rw_view2 SET a = 200 WHERE a = 5; -- ok, but not in view (doesn't fail rw_view1's check)
 SELECT * FROM base_tbl;
  a  | b 
 ----+---
-  5 |  
  50 |  
+  5 |  
 (2 rows)
 
 -- Neither local nor cascaded check options work with INSTEAD rules
@@ -2096,6 +2128,8 @@ DETAIL:  drop cascades to view rw_view1
 drop cascades to view rw_view2
 DROP FUNCTION rw_view1_trig_fn();
 CREATE TABLE base_tbl (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW rw_view1 AS SELECT a,10 AS b FROM base_tbl;
 CREATE RULE rw_view1_ins_rule AS ON INSERT TO rw_view1
   DO INSTEAD INSERT INTO base_tbl VALUES (NEW.a);
@@ -2108,6 +2142,8 @@ DETAIL:  drop cascades to view rw_view1
 drop cascades to view rw_view2
 -- security barrier view
 CREATE TABLE base_tbl (person text, visibility text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'person' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- GPDB: The tests below which throw NOTICEs, throw them in indeterminate
 -- order, if the rows are hashed to different segments. Force all the rows
 -- to the same segment, by adding a dummy column and using it as the
@@ -2137,8 +2173,8 @@ END;
 $$
 LANGUAGE plpgsql STRICT IMMUTABLE LEAKPROOF;
 SELECT * FROM rw_view1 WHERE snoop(person);
-NOTICE:  snooped value: Tom  (seg0 slice1 127.0.0.1:7002 pid=76060)
-NOTICE:  snooped value: Harry  (seg0 slice1 127.0.0.1:7002 pid=76060)
+NOTICE:  snooped value: Tom  (seg0 slice1 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 slice1 172.17.0.2:7002 pid=16033)
  person 
 --------
  Tom
@@ -2146,13 +2182,13 @@ NOTICE:  snooped value: Harry  (seg0 slice1 127.0.0.1:7002 pid=76060)
 (2 rows)
 
 UPDATE rw_view1 SET person=person WHERE snoop(person);
-NOTICE:  snooped value: Tom
-NOTICE:  snooped value: Dick
-NOTICE:  snooped value: Harry
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Dick  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 DELETE FROM rw_view1 WHERE NOT snoop(person);
-NOTICE:  snooped value: Dick
-NOTICE:  snooped value: Tom
-NOTICE:  snooped value: Harry
+NOTICE:  snooped value: Dick  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 ALTER VIEW rw_view1 SET (security_barrier = true);
 SELECT table_name, is_insertable_into
   FROM information_schema.tables
@@ -2180,8 +2216,8 @@ SELECT table_name, column_name, is_updatable
 (1 row)
 
 SELECT * FROM rw_view1 WHERE snoop(person);
-NOTICE:  snooped value: Tom
-NOTICE:  snooped value: Harry
+NOTICE:  snooped value: Tom  (seg0 slice1 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 slice1 172.17.0.2:7002 pid=16033)
  person 
 --------
  Tom
@@ -2189,22 +2225,21 @@ NOTICE:  snooped value: Harry
 (2 rows)
 
 UPDATE rw_view1 SET person=person WHERE snoop(person);
-NOTICE:  snooped value: Tom
-NOTICE:  snooped value: Harry
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 DELETE FROM rw_view1 WHERE NOT snoop(person);
-NOTICE:  snooped value: Tom
-NOTICE:  snooped value: Harry
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 EXPLAIN (costs off) SELECT * FROM rw_view1 WHERE snoop(person);
-                        QUERY PLAN                         
------------------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Subquery Scan on rw_view1
          Filter: snoop(rw_view1.person)
-         ->  Custom Scan (VectorRegion)
-               ->  Seq Scan on base_tbl
-                     Filter: (visibility = 'public'::text)
- Optimizer: Postgres query optimizer
-(7 rows)
+         ->  Seq Scan on base_tbl
+               Filter: (visibility = 'public'::text)
+ Optimizer: Postgres-based planner
+(6 rows)
 
 EXPLAIN (costs off) UPDATE rw_view1 SET person=person WHERE snoop(person);
                             QUERY PLAN                             
@@ -2212,7 +2247,7 @@ EXPLAIN (costs off) UPDATE rw_view1 SET person=person WHERE snoop(person);
  Update on base_tbl
    ->  Seq Scan on base_tbl
          Filter: ((visibility = 'public'::text) AND snoop(person))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 EXPLAIN (costs off) DELETE FROM rw_view1 WHERE NOT snoop(person);
@@ -2221,7 +2256,7 @@ EXPLAIN (costs off) DELETE FROM rw_view1 WHERE NOT snoop(person);
  Delete on base_tbl
    ->  Seq Scan on base_tbl
          Filter: ((visibility = 'public'::text) AND (NOT snoop(person)))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- security barrier view on top of security barrier view
@@ -2253,10 +2288,10 @@ SELECT table_name, column_name, is_updatable
 (1 row)
 
 SELECT * FROM rw_view2 WHERE snoop(person);
-NOTICE:  snooped value: Tom  (seg0 slice1 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Tom  (seg0 slice1 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 slice1 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 slice1 127.0.0.1:40000 pid=26896)
+NOTICE:  snooped value: Tom  (seg0 slice1 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Tom  (seg0 slice1 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 slice1 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 slice1 172.17.0.2:7002 pid=16033)
  person 
 --------
  Tom
@@ -2264,28 +2299,27 @@ NOTICE:  snooped value: Harry  (seg0 slice1 127.0.0.1:40000 pid=26896)
 (2 rows)
 
 UPDATE rw_view2 SET person=person WHERE snoop(person);
-NOTICE:  snooped value: Tom  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Tom  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 127.0.0.1:40000 pid=26896)
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 DELETE FROM rw_view2 WHERE NOT snoop(person);
-NOTICE:  snooped value: Tom  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Tom  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 127.0.0.1:40000 pid=26896)
-NOTICE:  snooped value: Harry  (seg0 127.0.0.1:40000 pid=26896)
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Tom  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped value: Harry  (seg0 172.17.0.2:7002 pid=16033)
 EXPLAIN (costs off) SELECT * FROM rw_view2 WHERE snoop(person);
-                           QUERY PLAN                            
------------------------------------------------------------------
+                        QUERY PLAN                         
+-----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Subquery Scan on rw_view2
          Filter: snoop(rw_view2.person)
          ->  Subquery Scan on rw_view1
                Filter: snoop(rw_view1.person)
-               ->  Custom Scan (VectorRegion)
-                     ->  Seq Scan on base_tbl
-                           Filter: (visibility = 'public'::text)
- Optimizer: Postgres query optimizer
-(9 rows)
+               ->  Seq Scan on base_tbl
+                     Filter: (visibility = 'public'::text)
+ Optimizer: Postgres-based planner
+(8 rows)
 
 EXPLAIN (costs off) UPDATE rw_view2 SET person=person WHERE snoop(person);
                                      QUERY PLAN                                      
@@ -2293,7 +2327,7 @@ EXPLAIN (costs off) UPDATE rw_view2 SET person=person WHERE snoop(person);
  Update on base_tbl
    ->  Seq Scan on base_tbl
          Filter: ((visibility = 'public'::text) AND snoop(person) AND snoop(person))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 EXPLAIN (costs off) DELETE FROM rw_view2 WHERE NOT snoop(person);
@@ -2302,7 +2336,7 @@ EXPLAIN (costs off) DELETE FROM rw_view2 WHERE NOT snoop(person);
  Delete on base_tbl
    ->  Seq Scan on base_tbl
          Filter: ((visibility = 'public'::text) AND snoop(person) AND (NOT snoop(person)))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 DROP TABLE base_tbl CASCADE;
@@ -2339,11 +2373,11 @@ EXPLAIN (costs off) DELETE FROM rw_view1 WHERE id = 1 AND snoop(data);
          ->  Index Scan using base_tbl_pkey on base_tbl
                Index Cond: (id = 1)
                Filter: ((NOT deleted) AND snoop(data))
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: Postgres-based planner
 (8 rows)
 
 DELETE FROM rw_view1 WHERE id = 1 AND snoop(data);
-NOTICE:  snooped value: Row 1
+NOTICE:  snooped value: Row 1  (seg1 172.17.0.2:7003 pid=16041)
 reset enable_seqscan;
 EXPLAIN (costs off) INSERT INTO rw_view1 VALUES (2, 'New row 2');
                                                    QUERY PLAN                                                    
@@ -2365,7 +2399,7 @@ EXPLAIN (costs off) INSERT INTO rw_view1 VALUES (2, 'New row 2');
                                              ->  Gather Motion 3:1  (slice2; segments: 3)
                                                    ->  Index Scan using base_tbl_pkey on base_tbl t
                                                          Index Cond: (id = 2)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
  
  Update on base_tbl
    ->  Nested Loop Semi Join
@@ -2379,7 +2413,7 @@ EXPLAIN (costs off) INSERT INTO rw_view1 VALUES (2, 'New row 2');
                                  ->  Gather Motion 3:1  (slice2; segments: 3)
                                        ->  Index Scan using base_tbl_pkey on base_tbl t
                                              Index Cond: (id = 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (32 rows)
 
 INSERT INTO rw_view1 VALUES (2, 'New row 2');
@@ -2394,21 +2428,26 @@ DROP TABLE base_tbl CASCADE;
 NOTICE:  drop cascades to view rw_view1
 -- security barrier view based on inheritance set
 CREATE TABLE t1 (a int, b float, c text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX t1_a_idx ON t1(a);
 INSERT INTO t1
 SELECT i,i,'t1' FROM generate_series(1,10) g(i);
 ANALYZE t1;
 CREATE TABLE t11 (d text) INHERITS (t1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE INDEX t11_a_idx ON t11(a);
 INSERT INTO t11
 SELECT i,i,'t11','t11d' FROM generate_series(1,10) g(i);
 ANALYZE t11;
 CREATE TABLE t12 (e int[]) INHERITS (t1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 CREATE INDEX t12_a_idx ON t12(a);
 INSERT INTO t12
 SELECT i,i,'t12','{1,2}'::int[] FROM generate_series(1,10) g(i);
 ANALYZE t12;
 CREATE TABLE t111 () INHERITS (t11, t12);
+NOTICE:  table has parent, setting distribution columns to match parent table
 NOTICE:  merging multiple inherited definitions of column "a"
 NOTICE:  merging multiple inherited definitions of column "b"
 NOTICE:  merging multiple inherited definitions of column "c"
@@ -2519,8 +2558,8 @@ UPDATE v1 SET a=100 WHERE snoop(a) AND leakproof(a) AND a < 7 AND a != 6;
                                                      Output: t12_4.a
                                                ->  Seq Scan on public.t111 t111_4
                                                      Output: t111_4.a
- Optimizer: Postgres query optimizer
- Settings: enable_mergejoin=on, enable_nestloop=on, optimizer=off
+ Optimizer: Postgres-based planner
+ Settings: enable_mergejoin = 'on', enable_nestloop = 'on'
 (83 rows)
 
 UPDATE v1 SET a=100 WHERE snoop(a) AND leakproof(a) AND a < 7 AND a != 6;
@@ -2619,15 +2658,15 @@ UPDATE v1 SET a=a+1 WHERE snoop(a) AND leakproof(a) AND a = 8;
                                                      Output: t12_4.a
                                                ->  Seq Scan on public.t111 t111_4
                                                      Output: t111_4.a
- Optimizer: Postgres query optimizer
- Settings: enable_mergejoin=on, enable_nestloop=on, optimizer=off
+ Optimizer: Postgres-based planner
+ Settings: enable_mergejoin = 'on', enable_nestloop = 'on'
 (83 rows)
 
 UPDATE v1 SET a=a+1 WHERE snoop(a) AND leakproof(a) AND a = 8;
-NOTICE:  snooped value: 8  (seg0 slice4 127.0.0.1:40000 pid=26920)
-NOTICE:  snooped value: 8  (seg0 slice8 127.0.0.1:40000 pid=26956)
-NOTICE:  snooped value: 8  (seg0 slice6 127.0.0.1:40000 pid=26944)
-NOTICE:  snooped value: 8  (seg0 slice2 127.0.0.1:40000 pid=26932)
+NOTICE:  snooped value: 8  (seg0 slice1 172.17.0.2:7002 pid=16692)
+NOTICE:  snooped value: 8  (seg0 slice7 172.17.0.2:7002 pid=16731)
+NOTICE:  snooped value: 8  (seg0 slice3 172.17.0.2:7002 pid=16707)
+NOTICE:  snooped value: 8  (seg0 slice5 172.17.0.2:7002 pid=16723)
 SELECT * FROM v1 WHERE b=8;
  a | b |  c   |  d   
 ---+---+------+------
@@ -2658,26 +2697,26 @@ END;
 $$
 LANGUAGE plpgsql COST 0.000001;
 DELETE FROM v1 WHERE snoop_five(a) AND leakproof(a); -- should not delete everything, just where a>5
-NOTICE:  snooped a value that's above 5  (seg0 slice4 127.0.0.1:40000 pid=17181)
-NOTICE:  snooped a value that's above 5  (seg0 slice2 127.0.0.1:40000 pid=17193)
-NOTICE:  snooped a value that's above 5  (seg1 slice2 127.0.0.1:40001 pid=17194)
-NOTICE:  snooped a value that's above 5  (seg1 slice6 127.0.0.1:40001 pid=17206)
-NOTICE:  snooped a value that's above 5  (seg1 slice6 127.0.0.1:40001 pid=17206)
-NOTICE:  snooped a value that's above 5  (seg1 slice6 127.0.0.1:40001 pid=17206)
-NOTICE:  snooped a value that's above 5  (seg1 slice6 127.0.0.1:40001 pid=17206)
-NOTICE:  snooped a value that's above 5  (seg0 slice6 127.0.0.1:40000 pid=17205)
-NOTICE:  snooped a value that's above 5  (seg1 slice4 127.0.0.1:40001 pid=17182)
-NOTICE:  snooped a value that's above 5  (seg1 slice8 127.0.0.1:40001 pid=17218)
-NOTICE:  snooped a value that's above 5  (seg1 slice4 127.0.0.1:40001 pid=17182)
-NOTICE:  snooped a value that's above 5  (seg1 slice8 127.0.0.1:40001 pid=17218)
-NOTICE:  snooped a value that's above 5  (seg1 slice2 127.0.0.1:40001 pid=17194)
-NOTICE:  snooped a value that's above 5  (seg1 slice8 127.0.0.1:40001 pid=17218)
-NOTICE:  snooped a value that's above 5  (seg1 slice4 127.0.0.1:40001 pid=17182)
-NOTICE:  snooped a value that's above 5  (seg1 slice8 127.0.0.1:40001 pid=17218)
-NOTICE:  snooped a value that's above 5  (seg1 slice2 127.0.0.1:40001 pid=17194)
-NOTICE:  snooped a value that's above 5  (seg1 slice4 127.0.0.1:40001 pid=17182)
-NOTICE:  snooped a value that's above 5  (seg1 slice2 127.0.0.1:40001 pid=17194)
-NOTICE:  snooped a value that's above 5  (seg0 slice8 127.0.0.1:40000 pid=17217)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg2 172.17.0.2:7004 pid=16038)
+NOTICE:  snooped a value that's above 5  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped a value that's above 5  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped a value that's above 5  (seg0 172.17.0.2:7002 pid=16033)
+NOTICE:  snooped a value that's above 5  (seg0 172.17.0.2:7002 pid=16033)
 TABLE t1; -- verify all a<=5 are intact
  a | b |  c   
 ---+---+------
@@ -2693,14 +2732,14 @@ TABLE t1; -- verify all a<=5 are intact
  2 | 2 | t111
  3 | 3 | t111
  4 | 4 | t111
- 1 | 1 | t1
- 1 | 1 | t11
- 1 | 1 | t12
- 1 | 1 | t111
  5 | 5 | t1
  5 | 5 | t11
  5 | 5 | t12
  5 | 5 | t111
+ 1 | 1 | t1
+ 1 | 1 | t11
+ 1 | 1 | t12
+ 1 | 1 | t111
 (20 rows)
 
 DROP TABLE t1, t11, t12, t111 CASCADE;
@@ -2708,8 +2747,14 @@ NOTICE:  drop cascades to view v1
 DROP FUNCTION snoop(anyelement);
 DROP FUNCTION leakproof(anyelement);
 CREATE TABLE tx1 (a integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx2 (b integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx3 (c integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW vx1 AS SELECT a FROM tx1 WHERE EXISTS(SELECT 1 FROM tx2 JOIN tx3 ON b=c);
 INSERT INTO vx1 values (1);
 SELECT * FROM tx1;
@@ -2728,8 +2773,14 @@ DROP TABLE tx1;
 DROP TABLE tx2;
 DROP TABLE tx3;
 CREATE TABLE tx1 (a integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx2 (b integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx3 (c integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW vx1 AS SELECT a FROM tx1 WHERE EXISTS(SELECT 1 FROM tx2 JOIN tx3 ON b=c);
 INSERT INTO vx1 VALUES (1);
 INSERT INTO vx1 VALUES (1);
@@ -2750,8 +2801,14 @@ DROP TABLE tx1;
 DROP TABLE tx2;
 DROP TABLE tx3;
 CREATE TABLE tx1 (a integer, b integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx2 (b integer, c integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE tx3 (c integer, d integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE tx1 DROP COLUMN b;
 ALTER TABLE tx2 DROP COLUMN c;
 ALTER TABLE tx3 DROP COLUMN d;
@@ -2779,8 +2836,12 @@ DROP TABLE tx3;
 -- security barrier views, per bug #13988
 --
 CREATE TABLE t1 (a int, b text, c int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO t1 VALUES (1, 'one', 10);
 CREATE TABLE t2 (cc int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'cc' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO t2 VALUES (10), (20);
 CREATE VIEW v1 WITH (security_barrier = true) AS
   SELECT * FROM t1 WHERE (a > 0)
@@ -2790,17 +2851,17 @@ CREATE VIEW v2 WITH (security_barrier = true) AS
   WITH CHECK OPTION;
 INSERT INTO v2 VALUES (2, 'two', 20); -- ok
 INSERT INTO v2 VALUES (-2, 'minus two', 20); -- not allowed
-ERROR:  new row violates check option for view "v1"
+ERROR:  new row violates check option for view "v1"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (-2, minus two, 20).
 INSERT INTO v2 VALUES (3, 'three', 30); -- not allowed
-ERROR:  new row violates check option for view "v2"
+ERROR:  new row violates check option for view "v2"  (seg0 172.17.0.2:7002 pid=16033)
 DETAIL:  Failing row contains (3, three, 30).
 UPDATE v2 SET b = 'ONE' WHERE a = 1; -- ok
 UPDATE v2 SET a = -1 WHERE a = 1; -- not allowed
-ERROR:  new row violates check option for view "v1"
+ERROR:  new row violates check option for view "v1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (-1, ONE, 10).
 UPDATE v2 SET c = 30 WHERE a = 1; -- not allowed
-ERROR:  new row violates check option for view "v2"
+ERROR:  new row violates check option for view "v2"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (1, ONE, 30).
 DELETE FROM v2 WHERE a = 2; -- ok
 SELECT * FROM v2;
@@ -2817,6 +2878,8 @@ DROP TABLE t1;
 -- Test sub-select in nested security barrier views, per bug #17972
 --
 CREATE TABLE t1 (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW v1 WITH (security_barrier = true) AS
   SELECT * FROM t1;
 CREATE RULE v1_upd_rule AS ON UPDATE TO v1 DO INSTEAD
@@ -2853,19 +2916,26 @@ DROP TABLE t1;
 -- auto-updatable view and adding check options in a single step
 --
 CREATE TABLE t1 (a int, b text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE VIEW v1 AS SELECT null::int AS a;
 CREATE OR REPLACE VIEW v1 AS SELECT * FROM t1 WHERE a > 0 WITH CHECK OPTION;
 INSERT INTO v1 VALUES (1, 'ok'); -- ok
 INSERT INTO v1 VALUES (-1, 'invalid'); -- should fail
-ERROR:  new row violates check option for view "v1"
+ERROR:  new row violates check option for view "v1"  (seg2 172.17.0.2:7004 pid=16038)
 DETAIL:  Failing row contains (-1, invalid).
 DROP VIEW v1;
 DROP TABLE t1;
 -- check that an auto-updatable view on a partitioned table works correctly
 create table uv_pt (a int, b int, v varchar) partition by range (a, b);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 alter table uv_pt set distributed by (b);
 create table uv_pt1 (b int not null, v varchar, a int not null) partition by range (b);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table uv_pt11 (like uv_pt1);
+NOTICE:  table doesn't have 'DISTRIBUTED BY' clause, defaulting to distribution columns from LIKE table
 alter table uv_pt11 drop a;
 alter table uv_pt11 add a int;
 alter table uv_pt11 drop a;
@@ -2919,25 +2989,32 @@ select tableoid::regclass, * from uv_pt;
 
 create view uv_ptv_wco as select * from uv_pt where a = 0 with check option;
 insert into uv_ptv_wco values (1, 2);
-ERROR:  new row violates check option for view "uv_ptv_wco"
+ERROR:  new row violates check option for view "uv_ptv_wco"  (seg0 172.17.0.2:7002 pid=16033)
 DETAIL:  Failing row contains (1, 2, null).
 drop view uv_ptv, uv_ptv_wco;
 drop table uv_pt, uv_pt1, uv_pt11;
 -- check that wholerow vars appearing in WITH CHECK OPTION constraint expressions
 -- work fine with partitioned tables
 create table wcowrtest (a int) partition by list (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table wcowrtest1 partition of wcowrtest for values in (1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create view wcowrtest_v as select * from wcowrtest where wcowrtest = '(2)'::wcowrtest with check option;
 insert into wcowrtest_v values (1);
-ERROR:  new row violates check option for view "wcowrtest_v"
+ERROR:  new row violates check option for view "wcowrtest_v"  (seg1 172.17.0.2:7003 pid=16041)
 DETAIL:  Failing row contains (1).
 alter table wcowrtest add b text;
 create table wcowrtest2 (b text, c int, a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'b' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 alter table wcowrtest2 drop c;
 -- GPDB: distribution policy must match the parent table.
 alter table wcowrtest2 set distributed by (a);
 alter table wcowrtest attach partition wcowrtest2 for values in (2);
 create table sometable (a int, b text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into sometable values (1, 'a'), (2, 'b');
 create view wcowrtest_v2 as
     select *
@@ -2947,7 +3024,7 @@ with check option;
 -- WITH CHECK qual will be processed with wcowrtest2's
 -- rowtype after tuple-routing
 insert into wcowrtest_v2 values (2, 'no such row in sometable');
-ERROR:  new row violates check option for view "wcowrtest_v2"
+ERROR:  new row violates check option for view "wcowrtest_v2"  (seg0 172.17.0.2:7002 pid=16033)
 DETAIL:  Failing row contains (2, no such row in sometable).
 drop view wcowrtest_v, wcowrtest_v2;
 drop table wcowrtest, sometable;
@@ -2993,6 +3070,7 @@ insert into uv_iocu_view (a, b) values ('xyxyxy', 3)
    Conflict Arbiter Indexes: uv_iocu_tab_a_key
    Conflict Filter: ((excluded.b + '1'::double precision) > '0'::double precision)
    ->  Result
+ Optimizer: Postgres-based planner
 (6 rows)
 
 insert into uv_iocu_view (a, b) values ('xyxyxy', 3)
@@ -3023,6 +3101,7 @@ insert into uv_iocu_view (aa,bb) values (1,'y')
    Conflict Arbiter Indexes: uv_iocu_tab_a_key
    Conflict Filter: ((excluded.a > 0) AND (excluded.b <> ''::text) AND ((excluded.*)::text IS NOT NULL))
    ->  Result
+ Optimizer: Postgres-based planner
 (6 rows)
 
 insert into uv_iocu_view (aa,bb) values (1,'y')
@@ -3149,6 +3228,8 @@ drop user regress_view_user2;
 -- Table defaults should be used, unless overridden by view defaults.
 create table base_tab_def (a int, b text default 'Table default',
                            c text default 'Table default', d text, e text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create view base_tab_def_view as select * from base_tab_def;
 alter view base_tab_def_view alter b set default 'View default';
 alter view base_tab_def_view alter d set default 'View default';
@@ -3335,6 +3416,8 @@ drop view base_tab_def_view;
 drop table base_tab_def;
 -- Test defaults with array assignments
 create table base_tab (a serial, b int[], c text, d text default 'Table default');
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create view base_tab_view as select c, a, b from base_tab;
 alter view base_tab_view alter column c set default 'View default';
 insert into base_tab_view (b[1], b[2], c, b[5], b[4], a, b[3])

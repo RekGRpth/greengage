@@ -33,8 +33,8 @@ explain select * from nhtest a join nhtest b using (i);
 select * from nhtest a join nhtest b using (i);
      i     
 -----------
- 100000.22
  300000.19
+ 100000.22
 (2 rows)
 
 create temp table l(a int);
@@ -212,11 +212,11 @@ select count(*) from hjn_test, (select 3 as bar) foo where hjn_test.i = least (f
 select * from int4_tbl a join int4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
      f1      |     f1      
 -------------+-------------
+      123456 |      123456
+     -123456 |     -123456
  -2147483647 | -2147483647
            0 |           0
   2147483647 |  2147483647
-      123456 |      123456
-     -123456 |     -123456
 (5 rows)
 
 -- Same as the last query, but with a partitioned table (which requires a
@@ -232,9 +232,9 @@ insert into part4_tbl values
 select * from part4_tbl a join part4_tbl b on (a.f1 = (select f1 from int4_tbl c where c.f1=b.f1));
    f1    |   f1    
 ---------+---------
-       0 |       0
  -123456 | -123456
   123456 |  123456
+       0 |       0
 (3 rows)
 
 --
@@ -255,18 +255,18 @@ from tjoin1
 left outer join (tjoin2 left outer join tjoin3 on tjoin2.id=tjoin3.id) on tjoin1.id=tjoin3.id;
  id |  t  |  t  
 ----+-----+-----
-  1 | 1-1 | 1-1
-  1 | 1-1 | 1-1
-  1 | 1-1 | 2-1
-  1 | 1-1 | 2-1
   1 | 2-1 | 1-1
   1 | 2-1 | 1-1
   1 | 2-1 | 2-1
   1 | 2-1 | 2-1
-  2 |     | 
-  2 |     | 
+  1 | 1-1 | 1-1
+  1 | 1-1 | 1-1
+  1 | 1-1 | 2-1
+  1 | 1-1 | 2-1
   3 |     | 
   3 |     | 
+  2 |     | 
+  2 |     | 
 (12 rows)
 
 set enable_hashjoin to off;
@@ -342,11 +342,11 @@ NOTICE:  One or more columns in the following table(s) do not have statistics: f
 HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  a  | b 
 ----+---
+  7 |  
   6 |  
   8 |  
   9 |  
  10 |  
-  7 |  
 (5 rows)
 
 set enable_nestloop to off;
@@ -478,8 +478,8 @@ insert into test_float2 values(3, 10), (4, 20);
 select t1.id, t1.data, t2.id, t2.data from test_float1 t1, test_float2 t2 where t1.data = t2.data;
  id | data | id | data 
 ----+------+----+------
-  2 |   20 |  4 |   20
   1 |   10 |  3 |   10
+  2 |   20 |  4 |   20
 (2 rows)
 
 -- test int type
@@ -490,8 +490,8 @@ insert into test_int2 values(3, 10), (4, 20);
 select t1.id, t1.data, t2.id, t2.data from test_int1 t1, test_int2 t2 where t1.data = t2.data;
  id | data | id | data 
 ----+------+----+------
-  2 |   20 |  4 |   20
   1 |   10 |  3 |   10
+  2 |   20 |  4 |   20
 (2 rows)
 
 -- Test to ensure that for full outer join on varchar columns, planner is successful in finding a sort operator in the catalog
@@ -596,9 +596,11 @@ select a.f1, b.f1, t.thousand, t.tenthous from
      (select sum(f1)+1 as f1 from int4_tbl i4a) a ON a.f1 = b.f1
       left outer join
         tenk1 t ON b.f1 = t.thousand and (a.f1+b.f1+999) = t.tenthous;
-ERROR:  relation "int4_tbl" does not exist
-LINE 2:   (select sum(f1) as f1 from int4_tbl i4b) b
-                                     ^
+ f1 | f1 | thousand | tenthous 
+----+----+----------+----------
+    |  0 |          |         
+(1 row)
+
 -- tests to ensure that join reordering of LOJs and inner joins produces the
 -- correct join predicates & residual filters
 drop table if exists t1, t2, t3;
@@ -754,10 +756,10 @@ select * from (select t1.a t1a, t1.b t1b, t2.a t2a, t2.b t2b from t1 left join t
   join t3 t3_1 on tt1.t1b = t3_1.b and (tt1.t2a is NULL OR tt1.t1b = t3.b);
  t1a | t1b | t2a | t2b | a | b | c | t1a | t1b | t2a | t2b | a | b | c 
 -----+-----+-----+-----+---+---+---+-----+-----+-----+-----+---+---+---
-   2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 |   | 2 | 2
-   2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 |   | 2 | 2
    2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 | 1 | 2 | 3
    2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 | 1 | 2 | 3
+   2 |   2 |   2 |   2 | 1 | 2 | 3 |   2 |   2 |   2 |   2 |   | 2 | 2
+   2 |   2 |   2 |   2 |   | 2 | 2 |   2 |   2 |   2 |   2 |   | 2 | 2
 (4 rows)
 
 -- test different join order enumeration methods
@@ -765,24 +767,24 @@ set optimizer_join_order = query;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 set optimizer_join_order = greedy;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 set optimizer_join_order = exhaustive;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
  2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
+ 2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
 (2 rows)
 
 set optimizer_join_order = exhaustive2;
@@ -797,8 +799,8 @@ reset optimizer_join_order;
 select * from t1 join t2 on t1.a = t2.a join t3 on t1.b = t3.b;
  a | b | c | a | b | c | a | b | c 
 ---+---+---+---+---+---+---+---+---
- 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
  2 | 2 | 2 | 2 | 2 | 2 |   | 2 | 2
+ 2 | 2 | 2 | 2 | 2 | 2 | 1 | 2 | 3
 (2 rows)
 
 drop table t1, t2, t3;
@@ -818,13 +820,27 @@ set enable_material = 0;
 set enable_seqscan = 0;
 set enable_bitmapscan = 0;
 explain select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
-ERROR:  relation "tenk1" does not exist
-LINE 1: explain select tenk1.unique2 >= 0 from tenk1 left join tenk2...
-                                               ^
+                                                       QUERY PLAN                                                        
+-------------------------------------------------------------------------------------------------------------------------
+ Limit  (cost=0.00..1885509.85 rows=1 width=1)
+   ->  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1885509.85 rows=1 width=1)
+         ->  Limit  (cost=0.00..1885509.85 rows=1 width=1)
+               ->  Custom Scan (VectorRegion)  (cost=0.00..1885476.51 rows=33336667 width=4)
+                     ->  Nested Loop Left Join  (cost=0.00..1885476.51 rows=33336667 width=4)
+                           Join Filter: true
+                           ->  Seq Scan on tenk1  (cost=0.00..431.50 rows=3334 width=4)
+                           ->  Materialize  (cost=0.00..431.70 rows=10000 width=1)
+                                 ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.69 rows=10000 width=1)
+                                       ->  Seq Scan on tenk2  (cost=0.00..431.50 rows=3334 width=1)
+ Optimizer: GPORCA
+(11 rows)
+
 select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true limit 1;
-ERROR:  relation "tenk1" does not exist
-LINE 1: select tenk1.unique2 >= 0 from tenk1 left join tenk2 on true...
-                                       ^
+ ?column? 
+----------
+ t
+(1 row)
+
 reset enable_nestloop;
 reset enable_material;
 reset enable_seqscan;
@@ -909,11 +925,11 @@ explain select * from generate_series(1, 5) g left join thash_join_gp on g = tha
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 5 |    |   
- 1 |  1 |  1
  2 |  2 |  2
- 4 |    |   
  3 |    |   
+ 4 |    |   
+ 1 |  1 |  1
+ 5 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
@@ -935,10 +951,10 @@ explain select * from generate_series(1, 5) g left join thash_join_gp on g = tha
 select * from generate_series(1, 5) g left join thash_join_gp on g = thash_join_gp.c2;
  g | c1 | c2 
 ---+----+----
- 2 |  2 |  2
- 4 |    |   
- 3 |    |   
  1 |  1 |  1
+ 2 |  2 |  2
+ 3 |    |   
+ 4 |    |   
  5 |    |   
 (5 rows)
 
@@ -961,11 +977,11 @@ explain select * from generate_series(1, 5) g left join trand_join_gp on g = tra
 select * from generate_series(1, 5) g left join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 1 |    |   
  5 |    |   
+ 3 |    |   
  4 |    |   
  2 |    |   
- 3 |    |   
+ 1 |    |   
 (5 rows)
 
 explain select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_gp.c1;
@@ -987,11 +1003,11 @@ explain select * from generate_series(1, 5) g full join trand_join_gp on g = tra
 select * from generate_series(1, 5) g full join trand_join_gp on g = trand_join_gp.c1;
  g | c1 | c2 
 ---+----+----
- 1 |    |   
- 5 |    |   
+ 3 |    |   
  4 |    |   
  2 |    |   
- 3 |    |   
+ 1 |    |   
+ 5 |    |   
 (5 rows)
 
 -- The following 3 tests are to check that segmentGeneral left join partition
@@ -1015,8 +1031,8 @@ explain select * from trep_join_gp left join thash_join_gp using (c1);
 select * from trep_join_gp left join thash_join_gp using (c1);
  c1 | c2 | c2 
 ----+----+----
-  2 |  2 |  2
   1 |  1 |  1
+  2 |  2 |  2
 (2 rows)
 
 explain select * from trep_join_gp left join trand_join_gp using (c1);
@@ -1339,21 +1355,22 @@ select p from
           (box(point(0.8,0.8), point(1.0,1.0)))) as v(bb)
 cross join lateral
   (select p from gist_tbl_github9733 where p <@ bb order by p <-> bb[0] limit 2) ss;
-                                     QUERY PLAN                                      
--------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Nested Loop
    ->  Values Scan on "*VALUES*"
    ->  Materialize
          ->  Limit
                ->  Sort
-                     Sort Key: ((gist_tbl_github9733.p <-> ("*VALUES*".column1)[0]))
+                     Sort Key: ((vector_region.c1 <-> ("*VALUES*".column1)[0]))
                      ->  Result
-                           Filter: (gist_tbl_github9733.p <@ "*VALUES*".column1)
+                           Filter: (vector_region.c1 <@ "*VALUES*".column1)
                            ->  Materialize
                                  ->  Gather Motion 3:1  (slice1; segments: 3)
-                                       ->  Seq Scan on gist_tbl_github9733
+                                       ->  Custom Scan (VectorRegion)
+                                             ->  Seq Scan on gist_tbl_github9733
  Optimizer: Postgres-based planner
-(12 rows)
+(13 rows)
 
 select p from
   (values (box(point(0,0), point(0.5,0.5))),
@@ -1401,11 +1418,11 @@ select * from foo where exists (select 1 from bar where foo.a = bar.b);
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
+  1
   5
   6
   9
  10
-  1
   2
   3
   4
@@ -1431,16 +1448,16 @@ select * from foo where exists (select 1 from bar where foo.a = bar.b);
 select * from foo where exists (select 1 from bar where foo.a = bar.b);
  a  
 ----
-  5
-  6
-  9
- 10
-  1
   2
   3
   4
   7
   8
+  1
+  5
+  6
+  9
+ 10
 (10 rows)
 
 reset enable_hashagg;
@@ -1530,6 +1547,7 @@ full join ( select r.id1, r.id2 from t_issue_10315 r group by r.id1, r.id2 ) tq_
 on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
  id1 | id2 | id1 | id2 | id1 | id2 
 -----+-----+-----+-----+-----+-----
+     |     |   1 |     |     |    
    2 |   2 |   2 |   2 |   2 |   2
    2 |     |     |     |     |    
      |   1 |     |     |     |    
@@ -1537,10 +1555,9 @@ on (coalesce(t.id1) = tq_all.id1  and t.id2 = tq_all.id2) ;
      |     |   2 |     |     |    
      |     |     |   1 |     |    
      |     |     |   2 |     |    
-     |     |   1 |     |     |    
+     |     |     |     |     |   2
      |     |     |     |     |   1
      |     |     |     |   2 |    
-     |     |     |     |     |   2
    1 |   1 |   1 |   1 |   1 |   1
    1 |     |     |     |     |    
      |     |     |     |   1 |    
@@ -2067,17 +2084,17 @@ select bar.b,bar.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
  1 | 10
+ 1 | 10
+ 2 | 30
+   |   
+ 1 | 10
+ 1 | 10
  2 | 20
  2 | 30
    |  3
  2 | 20
    |   
  3 |   
- 1 | 10
- 1 | 10
- 2 | 30
-   |   
- 1 | 10
 (12 rows)
 
 --------------------------------------------------------------------------------
@@ -2269,6 +2286,7 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a union
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 2 | 10
  2 | 30
  3 | 30
    |  3
@@ -2277,7 +2295,6 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  1 | 30
  2 | 20
    | 20
- 2 | 10
 (9 rows)
 
 --------------------------------------------------------------------------------
@@ -2308,9 +2325,6 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
 ---+----
  1 | 10
  1 | 10
- 2 | 30
-   |   
- 1 | 30
  1 | 10
  2 | 20
  2 | 30
@@ -2318,6 +2332,9 @@ select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  2 | 10
    | 20
  3 | 30
+ 2 | 30
+   |   
+ 1 | 30
 (12 rows)
 
 --------------------------------------------------------------------------------
@@ -2442,10 +2459,10 @@ select foo.b,foo.c from foo left join bar on foo.a=bar.a except
 select bar.b,foo.c from bar left join foo on foo.a=bar.a;
  b | c  
 ---+----
+ 2 | 20
  2 | 30
    |  3
    |   
- 2 | 20
 (4 rows)
 
 --------------------------------------------------------------------------------
@@ -2564,10 +2581,10 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     5 |  5 | 5 | 5
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
+     5 |  5 | 5 | 5
      1 |  1 | 1 | 1
 (5 rows)
 
@@ -2616,11 +2633,11 @@ explain (costs off) select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =b
 select * from bar_PT1 right join bar_PT3 on bar_PT1.a1_PC =bar_PT3.a3_PC;
  a1_pc | b1 | a3_pc | b3 
 -------+----+-------+----
-     5 |  5 |     5 |  5
      2 |  2 |     2 |  2
      3 |  3 |     3 |  3
      4 |  4 |     4 |  4
      1 |  1 |     1 |  1
+     5 |  5 |     5 |  5
 (5 rows)
 
 -- Outer table: Not a Partitioned table, Join Condition on Partition key: Yes, Result: DPE - No
@@ -2674,9 +2691,9 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a where foo.a>2;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     5 |  5 | 5 | 5
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
+     5 |  5 | 5 | 5
 (3 rows)
 
 --Conjunction in join condition, Result: DPE - Yes
@@ -2697,11 +2714,11 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and bar_PT1.b1 =foo.b;
  a1_pc | b1 | a | b 
 -------+----+---+---
-     1 |  1 | 1 | 1
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
      5 |  5 | 5 | 5
+     1 |  1 | 1 | 1
 (5 rows)
 
 explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
@@ -2722,8 +2739,8 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a and foo.b>2;
  a1_pc | b1 | a | b 
 -------+----+---+---
-       |    | 1 | 1
      5 |  5 | 5 | 5
+       |    | 1 | 1
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
        |    | 2 | 2
@@ -2756,7 +2773,6 @@ explain (costs off) select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a
 select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a right join bar_PT2 on bar_PT1.a1_PC =bar_PT2.b2_PC;
  a1_pc | b1 | a | b | a2 | b2_pc 
 -------+----+---+---+----+-------
-     1 |  1 | 1 | 1 |  1 |     1
      5 |  5 | 5 | 5 |  5 |     5
        |    |   |   |  6 |     6
        |    |   |   |  9 |     9
@@ -2767,6 +2783,7 @@ select * from bar_PT1 right join foo on bar_PT1.a1_PC =foo.a right join bar_PT2 
      4 |  4 | 4 | 4 |  4 |     4
        |    |   |   |  7 |     7
        |    |   |   |  8 |     8
+     1 |  1 | 1 | 1 |  1 |     1
 (11 rows)
 
 -- FOR LIST PARTITIONED TABLE
@@ -2789,10 +2806,10 @@ select * from bar_List_PT1 right join foo on bar_List_PT1.a1_PC =foo.a;
  a1_pc | b1 | a | b 
 -------+----+---+---
      1 |  1 | 1 | 1
+     5 |  5 | 5 | 5
      2 |  2 | 2 | 2
      3 |  3 | 3 | 3
      4 |  4 | 4 | 4
-     5 |  5 | 5 | 5
 (5 rows)
 
 -- Outer,Inner table: Partitioned table, Join Condition on Partition key: Yes, Result: DPE - Yes
@@ -2816,16 +2833,16 @@ select * from bar_List_PT1 right join bar_List_PT2 on bar_List_PT1.a1_PC =bar_Li
 -------+----+-------+----
      1 |  1 |     1 |  1
     12 | 12 |    12 | 12
-     2 |  2 |     2 |  2
-     3 |  3 |     3 |  3
-     4 |  4 |     4 |  4
-     7 |  7 |     7 |  7
-     8 |  8 |     8 |  8
      5 |  5 |     5 |  5
      6 |  6 |     6 |  6
      9 |  9 |     9 |  9
     10 | 10 |    10 | 10
     11 | 11 |    11 | 11
+     2 |  2 |     2 |  2
+     3 |  3 |     3 |  3
+     4 |  4 |     4 |  4
+     7 |  7 |     7 |  7
+     8 |  8 |     8 |  8
 (12 rows)
 
 -- Case-2 : Distribution colm <> Partition Key.
@@ -2848,10 +2865,10 @@ explain (costs off) select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a
 select * from bar_PT2 right join foo on bar_PT2.b2_PC =foo.a;
  a2 | b2_pc | a | b 
 ----+-------+---+---
+  1 |     1 | 1 | 1
   2 |     2 | 2 | 2
   3 |     3 | 3 | 3
   4 |     4 | 4 | 4
-  1 |     1 | 1 | 1
   5 |     5 | 5 | 5
 (5 rows)
 
@@ -2882,12 +2899,12 @@ select * from bar_PT2 right join bar_PT1 on bar_PT2.b2_PC =bar_PT1.b1;
   4 |     4 |     4 |  4
   7 |     7 |     7 |  7
   8 |     8 |     8 |  8
-  1 |     1 |     1 |  1
   5 |     5 |     5 |  5
   6 |     6 |     6 |  6
   9 |     9 |     9 |  9
  10 |    10 |    10 | 10
  11 |    11 |    11 | 11
+  1 |     1 |     1 |  1
 (11 rows)
 
 drop table if exists foo;
@@ -2926,9 +2943,9 @@ explain select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p
 select * from foo_varchar left join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
 ------+-------
+ 2    | 2    
  1    | 1    
  3    | 3    
- 2    | 2    
 (3 rows)
 
 -- There is a plan change (from redistribution to broadcast) because a NULL
@@ -2995,8 +3012,8 @@ select * from foo_varchar inner join bar_char on foo_varchar.a=bar_char.p;
   a   |   p   
 ------+-------
  1    | 1    
- 3    | 3    
  2    | 2    
+ 3    | 3    
 (3 rows)
 
 -- There is a plan change (from redistribution to broadcast) because a NULL
@@ -3037,9 +3054,9 @@ explain select * from bar_char inner join random_dis_varchar on bar_char.p=rando
 select * from bar_char inner join random_dis_varchar on bar_char.p=random_dis_varchar.x;
    p   |  x   
 -------+------
- 1     | 1 
  2     | 2  
  3     | 3   
+ 1     | 1 
 (3 rows)
 
 drop table foo_varchar;
@@ -3156,10 +3173,10 @@ explain (costs off) select * from dist_t1 where exists ( select 1 from repli_t1 
 select * from dist_t1 where exists ( select 1 from repli_t1  where repli_t1.a >= dist_t1.b);
  a | b 
 ---+---
- 1 | 1
  2 | 1
  3 | 1
  4 | 1
+ 1 | 1
  5 | 1
 (5 rows)
 
@@ -3224,11 +3241,11 @@ explain (costs off) select * from dist_t1 where exists ( select 1 from generate_
 select * from dist_t1 where exists ( select 1 from generate_series(1, 5) univ_t where univ_t >= dist_t1.b);
  a | b 
 ---+---
- 5 | 1
  2 | 1
  3 | 1
  4 | 1
  1 | 1
+ 5 | 1
 (5 rows)
 
 -- Outer - replicated, Inner - universal table
