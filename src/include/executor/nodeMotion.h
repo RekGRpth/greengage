@@ -16,9 +16,14 @@
 #define NODEMOTION_H
 
 #include "nodes/execnodes.h"
+#include "cdb/cdbhash.h"
 
 extern MotionState *ExecInitMotion(Motion *node, EState *estate, int eflags);
 extern void ExecEndMotion(MotionState *node);
+
+/* Vector batch sender (motionVector.c) shared with nodeMotion.c. */
+extern bool execMotionSenderBatch(MotionState *node);
+extern uint32 evalHashKey(ExprContext *econtext, List *hashkeys, CdbHash *h);
 
 /* Batch interconnect: receive the next columnar batch from an unsorted
  * motion, or NULL (*tuples_only marks a tuple stream the caller must
