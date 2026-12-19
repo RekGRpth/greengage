@@ -141,8 +141,8 @@ int			gp_max_local_distributed_cache = 1024;
 bool		gp_appendonly_verify_block_checksums = true;
 bool		gp_appendonly_verify_write_block = false;
 bool		gp_appendonly_compaction = true;
-bool		gp_partition_copy_desc_budget = false;
-int			gp_partition_insert_desc_memory_percent = 0;
+bool		gp_partition_copy_desc_budget = true;
+int			gp_partition_insert_desc_memory_percent = 50;
 int			gp_appendonly_compaction_threshold = 0;
 bool		gp_heap_require_relhasoids_match = true;
 bool		gp_local_distributed_cache_stats = false;
@@ -1117,7 +1117,7 @@ struct config_bool ConfigureNamesBool_gp[] =
 						 "See gp_partition_insert_desc_memory_percent for INSERT.")
 		},
 		&gp_partition_copy_desc_budget,
-		false,
+		true,
 		NULL, NULL, NULL
 	},
 
@@ -3709,7 +3709,7 @@ struct config_int ConfigureNamesInt_gp[] =
 						 "for COPY.")
 		},
 		&gp_partition_insert_desc_memory_percent,
-		0, 0, 100,
+		50, 0, 100,
 		NULL, NULL, NULL
 	},
 

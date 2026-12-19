@@ -19,8 +19,8 @@ set client_min_messages to error;
 create schema pdlru;
 set search_path = pdlru, public;
 
--- GUC surface: USERSET; INSERT: percent of query_mem, [0, 100], default 0
--- (unbounded / historical); COPY: boolean, default off
+-- GUC surface: USERSET; INSERT: percent of query_mem, [0, 100], default 50;
+-- COPY: boolean, default on
 show gp_partition_insert_desc_memory_percent;
 set gp_partition_insert_desc_memory_percent = -1;
 set gp_partition_insert_desc_memory_percent = 101;
@@ -94,8 +94,10 @@ select pdlru.max_modcount('pdlru.ao_ref') as ref_modcount,
 
 -- COPY path (what gprestore of a non-leaf-partition backup runs)
 copy (select g, g % 8, 'v' || g from generate_series(1, 8000) g) to '/tmp/pdlru_ao.csv' csv;
--- the INSERT setting does not apply to COPY
+-- the INSERT setting does not apply to COPY; the COPY budget is explicitly
+-- off to keep covering the unbounded load, which remains available (USERSET)
 truncate pdlru.ao_rr;
+set gp_partition_copy_desc_budget = off;
 set statement_mem = '1MB';
 copy pdlru.ao_rr from '/tmp/pdlru_ao.csv' csv;
 reset statement_mem;
