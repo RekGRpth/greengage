@@ -30,8 +30,10 @@ extern void ExecSortInitializeDSM(SortState *node, ParallelContext *pcxt);
 extern void ExecSortInitializeWorker(SortState *node, ParallelWorkerContext *pwcxt);
 extern void ExecSortRetrieveInstrumentation(SortState *node);
 
-/* Batch input support for vector regions. */
+/* Batch input support for vector regions (the machinery lives in
+ * vectorSort.c). */
 struct VectorBatch;
+extern void ExecEagerFreeSort(SortState *node);
 extern bool VectorSortPlanIsSupported(Sort *sort);
 extern void VectorSortPutTuple(SortState *node, TupleTableSlot *slot);
 extern void VectorSortPutBatch(SortState *node, const struct VectorBatch *batch,
