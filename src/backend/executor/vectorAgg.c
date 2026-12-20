@@ -1664,7 +1664,7 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 	bool		isnew = false;
 	uint32		hash = 0;
 	int			col;
-	MemoryContext oldcontext;
+	MemoryContext oldcontext = NULL;
 
 	/*
 	 * Grouping keys come in long runs, so a row equal to the previous one
@@ -1804,7 +1804,7 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	TupleHashEntry entry;
 	bool		isnew = false;
 	uint32		hash = 0;
-	MemoryContext oldcontext;
+	MemoryContext oldcontext = NULL;
 	int			col;
 
 	ExecClearTuple(hashslot);
