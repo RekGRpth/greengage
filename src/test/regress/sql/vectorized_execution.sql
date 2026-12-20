@@ -2955,3 +2955,19 @@ SELECT count(*) FROM
 WHERE r1.i1 = r2.i1 AND r1.s > 3;
 RESET gp_vectorized_execution;
 DROP TABLE vector_sshare;
+
+-- Fast-table group states survive batch-context resets: 12000 groups
+-- over 12000 rows spans several 2048-row batches, and avg(int4) keeps a
+-- by-reference transition array per group.  A batch-context reset must
+-- not free that array while the group state still points to it.
+SET enable_sort = off;
+SET gp_vectorized_execution = force;
+CREATE TABLE vector_batch_groups (k int, v int) DISTRIBUTED BY (v);
+INSERT INTO vector_batch_groups
+SELECT i, i % 97 FROM generate_series(1, 12000) i;
+ANALYZE vector_batch_groups;
+SELECT count(*), min(avg_v), max(avg_v) FROM
+  (SELECT avg(v) AS avg_v FROM vector_batch_groups GROUP BY k) s;
+RESET gp_vectorized_execution;
+RESET enable_sort;
+DROP TABLE vector_batch_groups;

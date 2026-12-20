@@ -1492,6 +1492,7 @@ fast_lookup_group(VectorAggState *state, VectorAggFastGroups *t,
 	AggState   *agg = state->agg;
 	uint64		key[VFAST_WORDS];
 	uint32		h = fast_key_pack(t, batch, row, key);
+	MemoryContext oldcontext;
 
 	t->rows_seen++;
 	uint32		idx = h & (t->nbuckets - 1);
@@ -1560,7 +1561,17 @@ fast_lookup_group(VectorAggState *state, VectorAggFastGroups *t,
 	memcpy(&t->keys[(Size) e * VFAST_WORDS], key,
 		   sizeof(uint64) * (t->nkeys + 1));
 	t->buckets[idx] = e + 1;
+	/*
+	 * initialize_aggregate copies by-reference init values into the
+	 * current memory context.  The caller runs in a per-batch context, so
+	 * the copy would be freed by the batch reset while the per-group
+	 * state keeps transValueIsNull = false - the next advance of the
+	 * group then dereferences a freed chunk.  Initialize in the fast
+	 * table's own context, which lives as long as the group does.
+	 */
+	oldcontext = MemoryContextSwitchTo(t->memctx);
 	VectorAggInitPergroup(state->agg, &t->states[(Size) e * t->ntrans]);
+	MemoryContextSwitchTo(oldcontext);
 	return &t->states[(Size) e * t->ntrans];
 }
 
@@ -1653,6 +1664,7 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 	bool		isnew = false;
 	uint32		hash = 0;
 	int			col;
+	MemoryContext oldcontext;
 
 	/*
 	 * Grouping keys come in long runs, so a row equal to the previous one
@@ -1729,10 +1741,18 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 	}
 	ExecStoreVirtualTuple(hashslot);
 
+	/*
+	 * In spill mode the lookup creates new groups too, and
+	 * VectorAggInitializeEntry copies by-reference init values into the
+	 * current memory context.  Run both under the driver's own long-lived
+	 * context: the copies must live as long as the group, not until the
+	 * next batch reset.
+	 */
 	if (agg->hash_spill_mode)
-		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, NULL, &hash);
-	else
-		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+		oldcontext = MemoryContextSwitchTo(state->context);
+	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+	if (agg->hash_spill_mode)
+		MemoryContextSwitchTo(oldcontext);
 	if (entry != NULL)
 	{
 		if (isnew)
@@ -1784,6 +1804,7 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	TupleHashEntry entry;
 	bool		isnew = false;
 	uint32		hash = 0;
+	MemoryContext oldcontext;
 	int			col;
 
 	ExecClearTuple(hashslot);
@@ -1797,10 +1818,18 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	}
 	ExecStoreVirtualTuple(hashslot);
 
+	/*
+	 * In spill mode the lookup creates new groups too, and
+	 * VectorAggInitializeEntry copies by-reference init values into the
+	 * current memory context.  Run both under the driver's own long-lived
+	 * context: the copies must live as long as the group, not until the
+	 * next batch reset.
+	 */
 	if (agg->hash_spill_mode)
-		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, NULL, &hash);
-	else
-		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+		oldcontext = MemoryContextSwitchTo(state->context);
+	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+	if (agg->hash_spill_mode)
+		MemoryContextSwitchTo(oldcontext);
 	if (entry != NULL)
 	{
 		if (isnew)
