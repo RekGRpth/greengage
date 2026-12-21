@@ -8475,7 +8475,6 @@ SELECT count(*), min(avg_v), max(avg_v) FROM
 RESET gp_vectorized_execution;
 RESET enable_sort;
 DROP TABLE vector_batch_groups;
-
 -- Hash agg conversion + spill with by-reference transition states:
 -- 100K groups at statement_mem = 1600kB force repeated fast-table
 -- conversion and spill cycles, and the two-level sum reads every
@@ -8488,53 +8487,9 @@ CREATE TABLE vector_zoo (x bigint, y int, v int) DISTRIBUTED BY (v);
 INSERT INTO vector_zoo SELECT i, 1, i % 97 FROM generate_series(1, 100000) i;
 ANALYZE vector_zoo;
 SELECT sum(y) FROM (SELECT sum(y) AS y, avg(v) AS a FROM vector_zoo GROUP BY x) s;
-        sum         
---------------------
- 198497060894556736
-(1 row)
-
-RESET gp_vectorized_execution;
-RESET enable_sort;
-RESET statement_mem;
-DROP TABLE vector_zoo;
-
--- Hash agg conversion + spill with by-reference transition states:
--- 100K groups at statement_mem = 1600kB force repeated fast-table
--- conversion and spill cycles, and the two-level sum reads every
--- group's total after the fact.  The group init copies must survive
--- the batch-context resets.
-SET statement_mem = '1600';
-SET enable_sort = off;
-SET gp_vectorized_execution = force;
-CREATE TABLE vector_zoo (x bigint, y int, v int) DISTRIBUTED BY (v);
-INSERT INTO vector_zoo SELECT i, 1, i % 97 FROM generate_series(1, 100000) i;
-ANALYZE vector_zoo;
-SELECT sum(y) FROM (SELECT sum(y) AS y, avg(v) AS a FROM vector_zoo GROUP BY x) s;
-        sum         
---------------------
- 195765582253518075
-(1 row)
-
-RESET gp_vectorized_execution;
-RESET enable_sort;
-RESET statement_mem;
-DROP TABLE vector_zoo;
-
--- Hash agg conversion + spill with by-reference transition states:
--- 100K groups at statement_mem = 1600kB force repeated fast-table
--- conversion and spill cycles, and the two-level sum reads every
--- group's total after the fact.  The group init copies must survive
--- the batch-context resets.
-SET statement_mem = '1600';
-SET enable_sort = off;
-SET gp_vectorized_execution = force;
-CREATE TABLE vector_zoo (x bigint, y int, v int) DISTRIBUTED BY (v);
-INSERT INTO vector_zoo SELECT i, 1, i % 97 FROM generate_series(1, 100000) i;
-ANALYZE vector_zoo;
-SELECT sum(y) FROM (SELECT sum(y) AS y, avg(v) AS a FROM vector_zoo GROUP BY x) s;
-        sum         
---------------------
- 198877296574345420
+  sum   
+--------
+ 100000
 (1 row)
 
 RESET gp_vectorized_execution;
