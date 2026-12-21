@@ -1751,14 +1751,21 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 	ExecStoreVirtualTuple(hashslot);
 
 	/*
-	 * In spill mode the lookup creates new groups too, and
-	 * VectorAggInitializeEntry copies by-reference init values into the
-	 * current memory context.  Run both under the driver's own long-lived
-	 * context: the copies must live as long as the group, not until the
-	 * next batch reset.
+	 * In spill mode the lookup must not create groups: a group that no
+	 * longer fits spills as an input tuple and re-runs on refill.  Pass
+	 * isnew = NULL there for a lookup-only probe; the spill branch below
+	 * then receives the key's hash.
+	 *
+	 * A created group initializes through VectorAggInitializeEntry, which
+	 * copies by-reference init values into the current memory context.
+	 * Run that under the driver's own long-lived context: the copies must
+	 * live as long as the group, not until the next batch reset.
 	 */
 	oldcontext = MemoryContextSwitchTo(state->context);
-	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+	if (agg->hash_spill_mode)
+		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, NULL, &hash);
+	else
+		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
 	if (entry != NULL && isnew)
 		VectorAggInitializeEntry(agg, entry);
 	MemoryContextSwitchTo(oldcontext);
@@ -1826,14 +1833,20 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	ExecStoreVirtualTuple(hashslot);
 
 	/*
-	 * In spill mode the lookup creates new groups too, and
-	 * VectorAggInitializeEntry copies by-reference init values into the
-	 * current memory context.  Run both under the driver's own long-lived
-	 * context: the copies must live as long as the group, not until the
-	 * next batch reset.
+	 * In spill mode the lookup must not create groups: the set's group
+	 * spills as an input tuple and re-runs on refill.  Pass isnew = NULL
+	 * there for a lookup-only probe.
+	 *
+	 * A created group initializes through VectorAggInitializeEntry, which
+	 * copies by-reference init values into the current memory context.
+	 * Run that under the driver's own long-lived context: the copies must
+	 * live as long as the group, not until the next batch reset.
 	 */
 	oldcontext = MemoryContextSwitchTo(state->context);
-	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
+	if (agg->hash_spill_mode)
+		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, NULL, &hash);
+	else
+		entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
 	if (entry != NULL && isnew)
 		VectorAggInitializeEntry(agg, entry);
 	MemoryContextSwitchTo(oldcontext);
