@@ -1455,16 +1455,25 @@ fast_convert(VectorAggState *state)
 			 * with a nonzero additionalsize: a transition-less grouped
 			 * aggregate (an ORCA multistage partial stage) builds the
 			 * table with additionalsize 0, and TupleHashEntryGetAdditional
-			 * returns NULL for it.  The old per-entry pointer field always
-			 * existed, so the unconditional store was safe there; with the
-			 * new layout the states pointer is only stored when the space
-			 * exists, and the advance loop runs zero transitions for it.
+			 * returns NULL for it.  The advance loop then runs zero
+			 * transitions for it.
+			 *
+			 * The space is the group's pertrans state array itself (see
+			 * TupleHashEntryGetAdditional and initialize_hash_entry): the
+			 * row executor reads it as an AggStatePerGroupData array.  Copy
+			 * the fast phase's states over instead of storing a pointer to
+			 * them - an aliased pointer would be read as the group's first
+			 * transValue (the garbage sums and the spill-path SIGSEGV).
+			 * By-reference transition values inside the copied states stay
+			 * valid: init copies live in the fast table's context, and the
+			 * table is not freed until the aggregate ends.
 			 */
-			AggStatePerGroup *pgroup = (AggStatePerGroup *)
+			AggStatePerGroup pgroup = (AggStatePerGroup)
 				TupleHashEntryGetAdditional(perhash->hashtable, entry);
 
 			if (pgroup != NULL)
-				*pgroup = &t->states[(Size) i * t->ntrans];
+				memcpy(pgroup, &t->states[(Size) i * t->ntrans],
+					   sizeof(AggStatePerGroupData) * t->ntrans);
 		}
 	}
 	/*
