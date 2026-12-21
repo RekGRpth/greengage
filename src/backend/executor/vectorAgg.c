@@ -1748,15 +1748,13 @@ lookup_group(VectorAggState *state, VectorBatch *batch, int row)
 	 * context: the copies must live as long as the group, not until the
 	 * next batch reset.
 	 */
-	if (agg->hash_spill_mode)
-		oldcontext = MemoryContextSwitchTo(state->context);
+	oldcontext = MemoryContextSwitchTo(state->context);
 	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
-	if (agg->hash_spill_mode)
-		MemoryContextSwitchTo(oldcontext);
+	if (entry != NULL && isnew)
+		VectorAggInitializeEntry(agg, entry);
+	MemoryContextSwitchTo(oldcontext);
 	if (entry != NULL)
 	{
-		if (isnew)
-			VectorAggInitializeEntry(agg, entry);
 
 		/* remember this row's group for its successor */
 		if (state->group_keys == NULL)
@@ -1825,15 +1823,13 @@ lookup_group_mixed(VectorAggState *state, VectorBatch *batch, int row,
 	 * context: the copies must live as long as the group, not until the
 	 * next batch reset.
 	 */
-	if (agg->hash_spill_mode)
-		oldcontext = MemoryContextSwitchTo(state->context);
+	oldcontext = MemoryContextSwitchTo(state->context);
 	entry = LookupTupleHashEntry(perhash->hashtable, hashslot, &isnew, &hash);
-	if (agg->hash_spill_mode)
-		MemoryContextSwitchTo(oldcontext);
+	if (entry != NULL && isnew)
+		VectorAggInitializeEntry(agg, entry);
+	MemoryContextSwitchTo(oldcontext);
 	if (entry != NULL)
 	{
-		if (isnew)
-			VectorAggInitializeEntry(agg, entry);
 		return (AggStatePerGroup)
 			TupleHashEntryGetAdditional(perhash->hashtable, entry);
 	}
