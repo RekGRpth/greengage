@@ -20,9 +20,12 @@
 #include "cdb/cdbconn.h"
 #include "cdb/cdbhash.h"
 #include "cdb/ml_ipc.h"
+#include "common/hashfn.h"
 #include "executor/executor.h"
 #include "executor/nodeMotion.h"
 #include "executor/nodeVectorRegion.h"
+#include "utils/fmgroids.h"
+#include "utils/float.h"
 #include "utils/relcache.h"
 
 
@@ -445,6 +448,177 @@ VendPendingBatchTuple(MotionNodeEntry *pMNEntry)
 }
 
 /*
+ * Vectorized distribution-key hashing.
+ *
+ * The row path evaluates every key expression per row through the generic
+ * expression machinery and calls the type's hash function through fmgr
+ * (evalHashKey in nodeMotion.c).  When every key expression is a plain
+ * variable over the batch's columns, the route comes straight out of the
+ * column data: the accumulator chain - rotate left one bit, xor the key's
+ * hash, a null key only rotates - runs inline, and the hash functions of
+ * the common fixed-width types and of text run as direct replicas of the
+ * fmgr wrappers' bodies.  A key whose hash function is not in the small
+ * table below falls back to the same fmgr call for that key, and a motion
+ * with a legacy hash or a non-plain key expression keeps the row path.
+ */
+
+#define MVH_KERNEL_FALLBACK 0
+#define MVH_KERNEL_INT2		1
+#define MVH_KERNEL_INT4		2
+#define MVH_KERNEL_INT8		3
+#define MVH_KERNEL_CHAR		4
+#define MVH_KERNEL_OID		5
+#define MVH_KERNEL_ENUM		6
+#define MVH_KERNEL_FLOAT4	7
+#define MVH_KERNEL_FLOAT8	8
+#define MVH_KERNEL_TEXT		9
+#define MVH_KERNEL_BPCHAR	10
+
+#define MVH_MAX_KEYS		16
+
+static int
+motion_vector_hash_kernel(Oid fnoid)
+{
+	switch (fnoid)
+	{
+		case F_HASHINT2:
+			return MVH_KERNEL_INT2;
+		case F_HASHINT4:
+			return MVH_KERNEL_INT4;
+		case F_HASHINT8:
+			return MVH_KERNEL_INT8;
+		case F_HASHCHAR:
+			return MVH_KERNEL_CHAR;
+		case F_HASHOID:
+			return MVH_KERNEL_OID;
+		case F_HASHENUM:
+			return MVH_KERNEL_ENUM;
+		case F_HASHFLOAT4:
+			return MVH_KERNEL_FLOAT4;
+		case F_HASHFLOAT8:
+			return MVH_KERNEL_FLOAT8;
+		case F_HASHTEXT:
+			return MVH_KERNEL_TEXT;
+		case F_HASHBPCHAR:
+			return MVH_KERNEL_BPCHAR;
+	}
+	return MVH_KERNEL_FALLBACK;
+}
+
+/*
+ * One key's hash over a batch column value.  Each body is the fmgr
+ * wrapper's computation copied exactly: the collation is always
+ * DEFAULT_COLLATION_OID here (cdbhash pins it), which takes the
+ * deterministic hash_any branch of hashtext and hashbpchar.
+ */
+static uint32
+motion_vector_hash_value(int kern, Datum datum)
+{
+	switch (kern)
+	{
+		case MVH_KERNEL_INT2:
+			return hash_uint32((int32) DatumGetInt16(datum));
+		case MVH_KERNEL_INT4:
+			return hash_uint32((uint32) DatumGetInt32(datum));
+		case MVH_KERNEL_INT8:
+			{
+				int64		val = DatumGetInt64(datum);
+				uint32		lohalf = (uint32) val;
+				uint32		hihalf = (uint32) (val >> 32);
+
+				lohalf ^= (val >= 0) ? hihalf : ~hihalf;
+				return hash_uint32(lohalf);
+			}
+		case MVH_KERNEL_CHAR:
+			return hash_uint32((int32) DatumGetChar(datum));
+		case MVH_KERNEL_OID:
+		case MVH_KERNEL_ENUM:
+			return hash_uint32((uint32) DatumGetObjectId(datum));
+		case MVH_KERNEL_FLOAT4:
+			{
+				float4		key = DatumGetFloat4(datum);
+				float8		key8;
+
+				if (key == (float4) 0)
+					key8 = 0.0;
+				else
+				{
+					key8 = key;
+					if (isnan(key8))
+						key8 = get_float8_nan();
+				}
+				return hash_any((unsigned char *) &key8, sizeof(key8));
+			}
+		case MVH_KERNEL_FLOAT8:
+			{
+				float8		key = DatumGetFloat8(datum);
+
+				if (key == (float8) 0)
+					key = 0.0;
+				if (isnan(key))
+					key = get_float8_nan();
+				return hash_any((unsigned char *) &key, sizeof(key));
+			}
+		case MVH_KERNEL_TEXT:
+		case MVH_KERNEL_BPCHAR:
+			{
+				struct varlena *key = (struct varlena *)
+					PG_DETOAST_DATUM_PACKED(datum);
+				char	   *keydata = VARDATA_ANY(key);
+				int			keylen = VARSIZE_ANY_EXHDR(key);
+
+				if (kern == MVH_KERNEL_BPCHAR)
+					while (keylen > 0 && keydata[keylen - 1] == ' ')
+						keylen--;
+				return hash_any((unsigned char *) keydata, keylen);
+			}
+	}
+
+	/* unreachable for kernel ids from motion_vector_hash_kernel */
+	return MVH_KERNEL_FALLBACK;
+}
+
+/*
+ * Resolve the motion's hash keys against the batch.  Returns true and
+ * fills cols[] and kernels[] when every key expression is a plain (optionally
+ * relabeled) variable over the batch's columns and the modern hash is in
+ * force; the caller routes rows from the batch columns directly.
+ */
+static bool
+motion_vector_hash_plan(MotionState *node, VectorBatch *batch,
+						int *cols, int *kernels, int maxkeys, int *nkeys)
+{
+	Motion	   *motion = (Motion *) node->ps.plan;
+	ListCell   *lc;
+	int			i = 0;
+
+	if (node->cdbhash == NULL || node->cdbhash->is_legacy_hash ||
+		list_length(motion->hashExprs) == 0 ||
+		list_length(motion->hashExprs) > maxkeys)
+		return false;
+
+	foreach(lc, motion->hashExprs)
+	{
+		Node	   *expr = (Node *) lfirst(lc);
+
+		while (expr != NULL && IsA(expr, RelabelType))
+			expr = (Node *) ((RelabelType *) expr)->arg;
+		if (!IsA(expr, Var))
+			return false;
+		if (((Var *) expr)->varattno <= 0 ||
+			((Var *) expr)->varattno > batch->ncols)
+			return false;
+
+		cols[i] = ((Var *) expr)->varattno - 1;
+		kernels[i] = motion_vector_hash_kernel(node->cdbhash->hashfuncs[i].fn_oid);
+		i++;
+	}
+
+	*nkeys = i;
+	return true;
+}
+
+/*
  * Try to drive this motion's sender from the child's output batches
  * (vectorized executor regions).  Returns true when the whole input
  * was consumed this way; false when the child is not a batch-producing
@@ -536,6 +710,10 @@ execMotionSenderBatch(MotionState *node)
 			int		  **lists;
 			int			row;
 			int			i;
+			int			vcols[MVH_MAX_KEYS];
+			int			vkerns[MVH_MAX_KEYS];
+			int			vnkeys = 0;
+			bool		vhash;
 
 			/*
 			 * The record typmod cache is delivered per connection; each
@@ -547,23 +725,49 @@ execMotionSenderBatch(MotionState *node)
 			for (i = 0; i < nroutes; i++)
 				lists[i] = (int *) palloc(sizeof(int) * Max(nrows, 1));
 
+			vhash = motion_vector_hash_plan(node, batch, vcols, vkerns,
+											MVH_MAX_KEYS, &vnkeys);
+
 			for (row = 0; row < nrows; row++)
 			{
 				int			r = VectorBatchSelectedRow(batch, row);
 				uint32		hval;
-				int			col;
 
-				ExecClearTuple(scratch);
-				for (col = 0; col < outncols; col++)
+				if (vhash)
 				{
-					scratch->tts_values[col] = VectorBatchGetDatum(batch, col, r);
-					scratch->tts_isnull[col] = VectorBatchIsNull(batch, col, r);
-				}
-				scratch->tts_nvalid = outncols;
-				ExecStoreVirtualTuple(scratch);
+					/* the accumulator chain of cdbhashinit/cdbhash, inline */
+					uint32		hashkey = 0;
+					int			k;
 
-				econtext->ecxt_outertuple = scratch;
-				hval = evalHashKey(econtext, node->hashExprs, node->cdbhash);
+					for (k = 0; k < vnkeys; k++)
+					{
+						int			col = vcols[k];
+
+						hashkey = (hashkey << 1) | ((hashkey & 0x80000000u) ? 1 : 0);
+						if (!VectorBatchIsNull(batch, col, r))
+							hashkey ^= motion_vector_hash_value(vkerns[k],
+																VectorBatchGetDatum(batch, col, r));
+					}
+					node->cdbhash->hash = hashkey;
+					hval = cdbhashreduce(node->cdbhash);
+				}
+				else
+				{
+					int			col;
+
+					ExecClearTuple(scratch);
+					for (col = 0; col < outncols; col++)
+					{
+						scratch->tts_values[col] = VectorBatchGetDatum(batch, col, r);
+						scratch->tts_isnull[col] = VectorBatchIsNull(batch, col, r);
+					}
+					scratch->tts_nvalid = outncols;
+					ExecStoreVirtualTuple(scratch);
+
+					econtext->ecxt_outertuple = scratch;
+					hval = evalHashKey(econtext, node->hashExprs, node->cdbhash);
+				}
+
 				Assert(hval < (uint32) nroutes);
 				lists[hval][counts[hval]++] = r;
 			}
