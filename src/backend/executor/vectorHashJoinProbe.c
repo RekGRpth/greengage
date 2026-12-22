@@ -249,3 +249,14 @@ VectorHashJoinNeedsNewOuter(HashJoinState *node)
 {
 	return node->hj_JoinState == HJ_NEED_NEW_OUTER;
 }
+
+/*
+ * Drive the hash table to the next spill batch: closes the previous
+ * batch's files, reloads the inner side, and skips batches empty on both
+ * sides.  The vector spill probe calls this between partition reads.
+ */
+bool
+VectorHashJoinNewBatch(HashJoinState *node)
+{
+	return ExecHashJoinNewBatch(node);
+}

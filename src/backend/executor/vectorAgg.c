@@ -91,6 +91,7 @@ struct VectorAggState
 	VectorExprState ***args;
 	VectorExprState **filters;
 	bool	   *deferred;		/* transno: arg yields decoded numerics */
+	bool	   *deferred_col;	/* transno: arg is a bare numeric column */
 	Datum	  **filter_values;	/* per transno: root arrays of the filter */
 	uint64	 **filter_nulls;
 	Datum	 ***arg_values;		/* per transno/argno: root value arrays */
@@ -766,6 +767,7 @@ VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 		Assert(argno == pertrans->numInputs);
 	}
 	state->deferred = palloc0(sizeof(bool) * agg->numtrans);
+	state->deferred_col = palloc0(sizeof(bool) * agg->numtrans);
 	for (transno = 0; transno < agg->numtrans; transno++)
 	{
 		AggStatePerTrans pertrans = &agg->pertrans[transno];
@@ -773,13 +775,19 @@ VectorAggCreate(MemoryContext parent, AggState *agg, VectorBatch *batch)
 		/*
 		 * sum()/avg(numeric) over a numeric arithmetic expression consumes
 		 * the decoded fast-path result directly, without the Numeric
-		 * materialization and re-parse per row.
+		 * materialization and re-parse per row.  A bare numeric column
+		 * defers the same way: the fill per batch decodes the column once
+		 * instead of the per-row datum decode inside the transition.
 		 */
 		if (pertrans->numSortCols == 0 && pertrans->numTransInputs == 1 &&
 			(pertrans->aggref->aggfnoid == VEC_AGG_SUM_NUMERIC ||
 			 pertrans->aggref->aggfnoid == VEC_AGG_AVG_NUMERIC))
+		{
 			state->deferred[transno] =
 				VectorExprDeferNumericResult(state->args[transno][0]);
+			state->deferred_col[transno] = state->deferred[transno] &&
+				VectorExprDeferIsColumn(state->args[transno][0]);
+		}
 	}
 	state->multi_phase = agg->aggstrategy == AGG_SORTED && agg->numphases > 2;
 	state->is_combine = agg->aggsplit == AGGSPLIT_FINAL_DESERIAL;
@@ -894,6 +902,15 @@ eval_arguments(VectorAggState *state, VectorBatch *batch)
 				VectorExprRootInt4(state->args[transno][argno]);
 			state->arg_i16[transno][argno] =
 				VectorExprRootInt2(state->args[transno][argno]);
+
+			/*
+			 * A bare numeric column decodes into the deferred arrays once
+			 * per batch, before the transition loop reads it per row.
+			 */
+			if (argno == 0 && state->deferred_col != NULL &&
+				state->deferred_col[transno])
+				VectorExprDeferNumericColumnFill(state->args[transno][0],
+												 batch);
 		}
 	}
 }

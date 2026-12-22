@@ -4975,10 +4975,72 @@ defer_arith_children(VectorExprStep *step, int capacity, MemoryContext context)
 bool
 VectorExprDeferNumericResult(VectorExprState *state)
 {
+	/*
+	 * A bare numeric column defers too: the aggregate consumer fills the
+	 * arrays from the batch column once per batch
+	 * (VectorExprDeferNumericColumnFill) instead of decoding a datum per
+	 * row inside the transition.
+	 */
+	if (state->root->kind == VEC_VAR &&
+		state->root->value.typid == NUMERICOID)
+	{
+		defer_step_alloc(state->root, state->capacity, state->context);
+		return true;
+	}
+
 	if (!step_is_numeric_arith(state->root))
 		return false;
 	defer_step_alloc(state->root, state->capacity, state->context);
 	return true;
+}
+
+/*
+ * Whether a deferred numeric state's root is a bare column, so its arrays
+ * need the per-batch column fill.
+ */
+bool
+VectorExprDeferIsColumn(VectorExprState *state)
+{
+	return state->root->kind == VEC_VAR;
+}
+
+/*
+ * Decode a bare numeric column into the deferred arrays, one decode per
+ * batch instead of one per row inside the aggregate transition.  A row
+ * whose datum does not decode inline (external, compressed, over-wide) or
+ * whose stored scale differs from its display scale keeps the bit clear,
+ * and the consumer reads that row as a datum.  Deferred arithmetic roots
+ * fill their own arrays during evaluation; only a column root needs this.
+ */
+void
+VectorExprDeferNumericColumnFill(VectorExprState *state, VectorBatch *batch)
+{
+	VectorExprStep *root = state->root;
+	VectorColumn *column = root->column_cache;
+	int			nwords = (state->capacity + 63) / 64;
+	int			pos;
+
+	if (root->kind != VEC_VAR || root->defer_mant == NULL || column == NULL)
+		return;
+
+	memset(root->defer_valid, 0, sizeof(uint64) * nwords);
+	for (pos = 0; pos < batch->nselected; pos++)
+	{
+		int			row = VectorBatchSelectedRow(batch, pos);
+		int64		mant;
+		int			scale;
+		int			dscale;
+
+		if ((column->nulls[row / 64] >> (row % 64)) & 1)
+			continue;
+		if (!numeric_decode_fast_datum(column->values[row], &mant,
+									   &scale, &dscale) ||
+			scale != dscale)
+			continue;
+		root->defer_mant[row] = mant;
+		root->defer_dscale[row] = (int16) dscale;
+		root->defer_valid[row / 64] |= (uint64) 1 << (row % 64);
+	}
 }
 
 /*

@@ -23,6 +23,8 @@
 #include "utils/lsyscache.h"
 #include "utils/fmgroids.h"
 #include "utils/pg_locale.h"
+#include "utils/workfile_mgr.h"
+#include "storage/buffile.h"
 #include "catalog/pg_collation_d.h"
 
 /* same state-machine constants as nodeHashjoin.c */
@@ -40,6 +42,17 @@ static TupleTableSlot *VectorHashJoinNextRowBody(VectorHashJoinState *state,
 												 VectorBatch *batch, int position);
 static TupleTableSlot *VectorHashJoinContinueBody(VectorHashJoinState *state);
 static TupleTableSlot *VectorHashJoinFinishBody(VectorHashJoinState *state);
+static void vhj_spill_free_parts(VectorHashJoinState *state);
+static void vhj_spill_init(VectorHashJoinState *state,
+						   HashJoinTable hashtable);
+static void vhj_spill_flush(VectorHashJoinState *state, int batchno);
+static void vhj_spill_append(VectorHashJoinState *state, VectorBatch *batch,
+							 int row, int batchno);
+static bool vhj_spill_read_next(VectorHashJoinState *state,
+								VectorBatch **batch);
+static bool vhj_spill_next_partition(VectorHashJoinState *state);
+static bool vhj_next_outer(VectorHashJoinState *state, VectorBatch **batch);
+extern bool VectorHashJoinNewBatch(HashJoinState *node);
 
 typedef enum VectorHashJoinHashKind
 {
@@ -131,6 +144,26 @@ struct VectorHashJoinState
 	int			finish_bucket;	/* next regular bucket */
 	int			finish_skew;	/* next skew bucket index */
 	HashJoinTuple finish_tuple; /* last unmatched tuple returned */
+	/*
+	 * Vector spill: probe rows whose keys hash to future batches land in
+	 * per-batch columnar partitions stored as encoded batch chunks in the
+	 * hash table's own outer batch files, and the reload replays them
+	 * through the same fast probe instead of the row machine.  INNER,
+	 * LEFT, SEMI, ANTI and NOTIN engage; the fill_inner finish phase of
+	 * RIGHT/FULL stays with the row machine.
+	 */
+	bool		spill_probe;	/* gate passed for this build */
+	bool		spill_reading;	/* the fast probe is consuming a partition */
+	int			spill_alloc;	/* partition array size */
+	int			spill_batch;	/* next NewBatch call proceeds from here */
+	int			spill_current;	/* partition being read back */
+	int64	   *spill_nchunks;	/* per batch: chunks written */
+	int64	   *spill_read_chunk;	/* per batch: chunks read back */
+	VectorBatch **spill_parts;	/* per batch: open accumulation shell */
+	MemoryContext *spill_ctxs;	/* per batch: copies of by-ref values */
+	VectorBatch *spill_read;	/* decode shell for reload chunks */
+	TupleDesc	spill_tupdesc;	/* outer row shape, set on first defer */
+	int32	   *spill_rows;		/* identity row list for encoding */
 };
 
 /*
@@ -670,8 +703,26 @@ VectorHashProbeBatchFast(VectorHashJoinState *state, int start_row)
 				}
 			}
 			ExecHashGetBucketAndBatch(hashtable, hashvalue, &bucketno, &batchno);
-			if (batchno != 0)
+			if (batchno != hashtable->curbatch)
 			{
+				if (batchno < hashtable->curbatch)
+				{
+					/*
+					 * A batch the reload already passed: with a fixed
+					 * nbatch a deferred row can only re-hash forward,
+					 * so this is defensive.  It cannot match anything;
+					 * LEFT/ANTI still emit the row.
+					 */
+					if (state->fill_outer)
+						goto emit_unmatched;
+					continue;
+				}
+				if (state->spill_probe)
+				{
+					/* deferred to its own batch's reload */
+					vhj_spill_append(state, batch, row, batchno);
+					continue;
+				}
 				/* spilled to another batch: fall back to the row path */
 				state->fast_probe = false;
 				break;
@@ -999,6 +1050,259 @@ vh_detach_output(VectorHashJoinState *state)
 	MemoryContextSwitchTo(oldcontext);
 }
 
+/*
+ * Feed the fast probe from the region scan during batch 0 and from the
+ * spill partition reader on reload.
+ */
+static bool
+vhj_next_outer(VectorHashJoinState *state, VectorBatch **batch)
+{
+	if (state->spill_reading)
+		return vhj_spill_read_next(state, batch);
+	return state->next_outer(state->outer_arg, batch);
+}
+
+/* Free the partition shells and their by-ref contexts; the batch files
+ * themselves belong to the hash table's work set. */
+static void
+vhj_spill_free_parts(VectorHashJoinState *state)
+{
+	int			i;
+
+	if (state->spill_parts == NULL)
+		return;
+	for (i = 0; i < state->spill_alloc; i++)
+	{
+		if (state->spill_parts[i] != NULL)
+			VectorBatchDestroy(state->spill_parts[i]);
+		if (state->spill_ctxs[i] != NULL)
+			MemoryContextDelete(state->spill_ctxs[i]);
+	}
+	pfree(state->spill_parts);
+	pfree(state->spill_ctxs);
+	pfree(state->spill_nchunks);
+	pfree(state->spill_read_chunk);
+	pfree(state->spill_rows);
+	state->spill_parts = NULL;
+	state->spill_ctxs = NULL;
+	state->spill_nchunks = NULL;
+	state->spill_read_chunk = NULL;
+	state->spill_rows = NULL;
+	state->spill_read = NULL;
+	state->spill_alloc = 0;
+	state->spill_probe = false;
+}
+
+/* Size the per-partition arrays for the build's final batch count. */
+static void
+vhj_spill_init(VectorHashJoinState *state, HashJoinTable hashtable)
+{
+	int			i;
+
+	state->spill_alloc = hashtable->nbatch;
+	state->spill_parts = MemoryContextAllocZero(state->context,
+						   sizeof(VectorBatch *) * hashtable->nbatch);
+	state->spill_ctxs = MemoryContextAllocZero(state->context,
+						   sizeof(MemoryContext) * hashtable->nbatch);
+	state->spill_nchunks = MemoryContextAllocZero(state->context,
+						   sizeof(int64) * hashtable->nbatch);
+	state->spill_read_chunk = MemoryContextAllocZero(state->context,
+						   sizeof(int64) * hashtable->nbatch);
+	state->spill_rows = MemoryContextAlloc(state->context,
+						   sizeof(int32) * VECTOR_BATCH_DEFAULT_CAPACITY);
+	for (i = 0; i < VECTOR_BATCH_DEFAULT_CAPACITY; i++)
+		state->spill_rows[i] = i;
+	state->spill_batch = 1;
+	state->spill_current = -1;
+}
+
+/* Encode the shell as one batch chunk into the partition's batch file,
+ * creating the file in the hash table's work set on first use. */
+static void
+vhj_spill_flush(VectorHashJoinState *state, int batchno)
+{
+	HashJoinTable hashtable = state->hj->hj_HashTable;
+	VectorBatch *shell = state->spill_parts[batchno];
+	BufFile    *file = hashtable->outerBatchFile[batchno];
+	StringInfoData buf;
+	uint32		header;
+	size_t		written;
+
+	if (hashtable->work_set == NULL)
+	{
+		MemoryContext oldcxt = MemoryContextSwitchTo(hashtable->bfCxt);
+
+		hashtable->work_set = workfile_mgr_create_set("VectorHashJoin", NULL,
+													  true /* hold pin */);
+		MemoryContextSwitchTo(oldcxt);
+		if (state->hj->js.ps.instrument != NULL)
+			state->hj->js.ps.instrument->workfileCreated = true;
+	}
+	if (file == NULL)
+	{
+		MemoryContext oldcxt = MemoryContextSwitchTo(hashtable->bfCxt);
+
+		file = BufFileCreateTempInSet("VectorHashJoin", false,
+									  hashtable->work_set);
+		/*
+		 * No BufFilePledgeSequential: the partition file is written
+		 * during batch 0 and rewound for the reload, and the pledged
+		 * sequential mode carries GPDB's compressed/sparse semantics
+		 * this pattern does not satisfy.
+		 */
+		hashtable->outerBatchFile[batchno] = file;
+		MemoryContextSwitchTo(oldcxt);
+	}
+
+	initStringInfo(&buf);
+	VectorBatchEncodeRows(&buf, shell, shell->ncols, state->spill_rows,
+						  shell->nrows);
+	header = (uint32) buf.len;
+	written = BufFileWrite(file, &header, sizeof(header));
+	if (written != sizeof(header))
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not write to temporary file: %m")));
+	written = BufFileWrite(file, buf.data, buf.len);
+	if (written != (size_t) buf.len)
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not write to temporary file: %m")));
+	pfree(buf.data);
+
+	state->spill_nchunks[batchno]++;
+	VectorBatchReset(shell);
+	VectorBatchSetRowCount(shell, 0);
+	MemoryContextReset(state->spill_ctxs[batchno]);
+}
+
+/* Copy one probe row into a partition shell; full shells flush to disk. */
+static void
+vhj_spill_append(VectorHashJoinState *state, VectorBatch *batch, int row,
+				 int batchno)
+{
+	VectorBatch *shell = state->spill_parts[batchno];
+	MemoryContext oldcontext;
+	int			col;
+
+	if (shell == NULL)
+	{
+		oldcontext = MemoryContextSwitchTo(state->context);
+		shell = VectorBatchCreate(state->context, batch->tupdesc,
+								  VECTOR_BATCH_DEFAULT_CAPACITY, false);
+		state->spill_parts[batchno] = shell;
+		state->spill_ctxs[batchno] = AllocSetContextCreate(state->context,
+									 "Vector spill partition values",
+									 ALLOCSET_DEFAULT_MINSIZE,
+									 ALLOCSET_DEFAULT_INITSIZE,
+									 ALLOCSET_DEFAULT_MAXSIZE);
+		if (state->spill_tupdesc == NULL)
+			state->spill_tupdesc = batch->tupdesc;
+		MemoryContextSwitchTo(oldcontext);
+	}
+
+	oldcontext = MemoryContextSwitchTo(state->spill_ctxs[batchno]);
+	for (col = 0; col < batch->ncols; col++)
+	{
+		Datum		value = VectorBatchGetDatum(batch, col, row);
+		bool		isnull = VectorBatchIsNull(batch, col, row);
+
+		if (!isnull && !batch->columns[col].typbyval)
+			value = datumCopy(value, false, batch->columns[col].typlen);
+		VectorBatchSetValue(shell, col, shell->nrows, value, isnull);
+	}
+	MemoryContextSwitchTo(oldcontext);
+	shell->nrows++;
+	shell->nselected = shell->nrows;
+	if (shell->nrows >= shell->capacity)
+		vhj_spill_flush(state, batchno);
+}
+
+/* Decode the next chunk of the current partition, or report its end. */
+static bool
+vhj_spill_read_next(VectorHashJoinState *state, VectorBatch **batch)
+{
+	HashJoinTable hashtable = state->hj->hj_HashTable;
+	int			batchno = state->spill_current;
+	BufFile    *file = hashtable->outerBatchFile[batchno];
+	uint32		header = 0;
+	size_t		readn;
+	char	   *payload;
+
+	if (state->spill_read_chunk[batchno] >= state->spill_nchunks[batchno])
+		return false;
+	readn = BufFileRead(file, &header, sizeof(header));
+	if (readn != sizeof(header))
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not read from temporary file: %m")));
+	payload = palloc(header);
+	readn = BufFileRead(file, payload, header);
+	if (readn != (size_t) header)
+		ereport(ERROR,
+				(errcode_for_file_access(),
+				 errmsg("could not read from temporary file: %m")));
+	state->spill_read_chunk[batchno]++;
+	if (state->spill_read == NULL)
+		state->spill_read = VectorBatchCreate(state->context,
+											  state->spill_tupdesc,
+											  VECTOR_BATCH_DEFAULT_CAPACITY,
+											  false);
+	/* DecodeRowsInto steals the payload: drop the previous chunk's copy */
+	if (state->spill_read->wire_data != NULL)
+		pfree(state->spill_read->wire_data);
+	VectorBatchDecodeRowsInto(state->spill_read, payload, header);
+	*batch = state->spill_read;
+	return true;
+}
+
+/*
+ * Advance the hash table to the next batch and hand the reader the
+ * partition stored for it.  NewBatch skips batches empty on both sides,
+ * and its skip rules see our partition files through the hashtable's own
+ * outerBatchFile slots: a LEFT/ANTI partition forces the batch to be
+ * processed even with no inner rows, and an INNER batch with no inner
+ * rows is correctly dropped.
+ */
+static bool
+vhj_spill_next_partition(VectorHashJoinState *state)
+{
+	HashJoinTable hashtable = state->hj->hj_HashTable;
+	int			i;
+
+	/*
+	 * Batch 0's probe is done: the partitions are closed for writing.
+	 * Shells hold their rows until full, so flush every non-empty tail
+	 * before the reload reads the files back.
+	 */
+	for (i = 0; i < state->spill_alloc; i++)
+		if (state->spill_parts[i] != NULL && state->spill_parts[i]->nrows > 0)
+			vhj_spill_flush(state, i);
+
+	for (;;)
+	{
+		int			k;
+
+		if (hashtable->curbatch >= hashtable->nbatch)
+			return false;
+		if (!VectorHashJoinNewBatch(state->hj))
+			return false;
+		k = hashtable->curbatch;
+		if (k >= 0 && k < state->spill_alloc &&
+			state->spill_nchunks[k] > 0)
+		{
+			if (BufFileSeek(hashtable->outerBatchFile[k], 0, 0, SEEK_SET) != 0)
+				ereport(ERROR,
+						(errcode_for_file_access(),
+						 errmsg("could not rewind hash-join temporary file")));
+			state->spill_read_chunk[k] = 0;
+			state->spill_current = k;
+			state->spill_reading = true;
+			return true;
+		}
+	}
+}
+
 bool
 VectorHashJoinNextBatch(VectorHashJoinState *state)
 {
@@ -1066,7 +1370,7 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 			}
 
 			if (state->fast_probe && !state->outer_in_progress &&
-				!state->outer_eof && !state->done)
+				(!state->outer_eof || state->spill_reading) && !state->done)
 			{
 				HashJoinTable hashtable = state->hj->hj_HashTable;
 
@@ -1104,8 +1408,8 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 						state->done = true;
 						break;
 					}
-					if (hashtable->nbatch != 1 ||
-						hashtable->parallel_state != NULL)
+					if (hashtable->parallel_state != NULL ||
+						(hashtable->nbatch != 1 && !state->spill_probe))
 						state->fast_probe = false;
 				}
 				if (state->fast_probe)
@@ -1116,8 +1420,7 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 					{
 						state->outer_batch = NULL;
 						state->outer_position = 0;
-						if (!state->next_outer(state->outer_arg,
-											   &state->outer_batch))
+						if (!vhj_next_outer(state, &state->outer_batch))
 						{
 							/*
 							 * A source hands back its reusable batch object
@@ -1128,6 +1431,9 @@ VectorHashJoinNextBatch(VectorHashJoinState *state)
 							 */
 							state->outer_batch = NULL;
 							state->outer_position = 0;
+							if (state->spill_probe &&
+								vhj_spill_next_partition(state))
+								continue;
 							state->outer_eof = true;
 							/* RIGHT hands unmatched stored tuples to the
 							 * finish phase; INNER/LEFT have nothing left */
@@ -1258,6 +1564,7 @@ VectorHashJoinDestroy(VectorHashJoinState *state)
 		VectorBatchDestroy(state->output);
 	if (state->hash_slot != NULL)
 		ExecDropSingleTupleTableSlot(state->hash_slot);
+	vhj_spill_free_parts(state);
 	MemoryContextDelete(state->context);
 	pfree(state);
 }
@@ -1457,6 +1764,23 @@ VectorHashJoinBuild(VectorHashJoinState *state)
 	if (node->hj_InnerEmpty &&
 		(node->js.jointype == JOIN_INNER || node->js.jointype == JOIN_SEMI))
 		state->done = true;
+
+	/*
+	 * Vector spill gate: a multi-batch build of a fast-probe join type
+	 * keeps its probe side batch-true across reloads.  RIGHT/FULL stay
+	 * with the row machine: their finish phase is per batch and remains
+	 * unconverted.
+	 */
+	state->spill_probe = false;
+	if (gp_vectorized_spill_join &&
+		hashtable->nbatch > 1 &&
+		hashtable->parallel_state == NULL &&
+		!state->fill_inner)
+	{
+		vhj_spill_free_parts(state);
+		vhj_spill_init(state, hashtable);
+		state->spill_probe = true;
+	}
 }
 
 /*
@@ -1721,6 +2045,21 @@ VectorHashFinishBatch(VectorHashJoinState *state, int start_row)
 void
 VectorHashJoinReset(VectorHashJoinState *state)
 {
+	/*
+	 * A spilled join replays its partitions during the pass, and the row
+	 * machine's reuse path cannot refill them, so a rescan drops the hash
+	 * table and rebuilds from scratch.
+	 */
+	if (state->spill_probe && state->hj->hj_HashTable != NULL &&
+		!state->hj->hj_HashTable->eagerlyReleased)
+	{
+		HashState  *hashNode = castNode(HashState, innerPlanState(state->hj));
+
+		ExecHashTableDestroy(hashNode, state->hj->hj_HashTable);
+		state->hj->hj_HashTable = NULL;
+		hashNode->hashtable = NULL;
+		state->spill_probe = false;
+	}
 	ExecReScanHashJoin(state->hj);
 	VectorHashJoinBatchReset(state);
 	MemoryContextReset(state->outer_values);

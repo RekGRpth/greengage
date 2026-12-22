@@ -264,6 +264,7 @@
 		"gp_vectorized_join_bar_scale",
 		"gp_vectorized_force_join_floor",
 		"gp_vectorized_force_join_selectivity",
+		"gp_vectorized_spill_join",
 		"gp_workfile_limit_per_segment",
 		"gp_workfile_max_entries",
 		"hba_file",

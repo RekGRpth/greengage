@@ -93,6 +93,9 @@ extern void VectorExprRootValue(VectorExprState *state, Datum **values,
 extern int32 *VectorExprRootInt4(VectorExprState *state);
 extern int16 *VectorExprRootInt2(VectorExprState *state);
 extern bool VectorExprDeferNumericResult(VectorExprState *state);
+extern bool VectorExprDeferIsColumn(VectorExprState *state);
+extern void VectorExprDeferNumericColumnFill(VectorExprState *state,
+											 VectorBatch *batch);
 extern bool VectorExprGetDeferredNumeric(VectorExprState *state, int row,
 										 int64 *mant, int *dscale);
 extern void VectorExprFilter(VectorBatch *batch, VectorExprState *state);
