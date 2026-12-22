@@ -36,6 +36,7 @@ extern bool VectorHashJoinInProgress(VectorHashJoinState *state);
 extern TupleTableSlot *VectorHashJoinContinue(VectorHashJoinState *state);
 extern TupleTableSlot *VectorHashJoinFinish(VectorHashJoinState *state);
 extern void VectorHashJoinReset(VectorHashJoinState *state);
+extern bool VectorHashJoinNewBatch(HashJoinState *node);
 
 /* nodeHashjoin.c entry points into its existing build and probe machinery. */
 extern void VectorHashJoinBuild(VectorHashJoinState *state);

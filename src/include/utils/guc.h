@@ -424,6 +424,7 @@ extern int	gp_vectorized_join_bar_scale;
 extern int	gp_vectorized_force_join_floor;
 extern double gp_vectorized_force_join_selectivity;
 extern bool gp_vectorized_explain_decisions;
+extern bool gp_vectorized_spill_join;
 
 /* Optimizer related gucs */
 extern bool	optimizer;
