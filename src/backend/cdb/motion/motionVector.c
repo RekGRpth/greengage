@@ -17,6 +17,7 @@
 
 #include "postgres.h"
 #include "access/htup_details.h"
+#include "catalog/pg_collation.h"
 #include "cdb/cdbconn.h"
 #include "cdb/cdbhash.h"
 #include "cdb/ml_ipc.h"
@@ -26,6 +27,7 @@
 #include "executor/nodeVectorRegion.h"
 #include "utils/fmgroids.h"
 #include "utils/float.h"
+#include "utils/rel.h"
 #include "utils/relcache.h"
 
 
@@ -506,6 +508,33 @@ motion_vector_hash_kernel(Oid fnoid)
 }
 
 /*
+ * One key's hash over a batch column value when the key's hash function has
+ * no inline kernel: the same fmgr call cdbhash() makes, on the batch
+ * column's datum.
+ */
+static uint32
+motion_vector_hash_fallback(CdbHash *cdbhash, int keyno, Datum datum)
+{
+	LOCAL_FCINFO(fcinfo, 1);
+	uint32		hkey;
+
+	InitFunctionCallInfoData(*fcinfo, &cdbhash->hashfuncs[keyno], 1,
+							 DEFAULT_COLLATION_OID, /* have to specify collation for attribute of text or bpchar */
+							 NULL, NULL);
+
+	fcinfo->args[0].value = datum;
+	fcinfo->args[0].isnull = false;
+
+	hkey = DatumGetUInt32(FunctionCallInvoke(fcinfo));
+
+	/* Check for null result, since caller is clearly not expecting one */
+	if (fcinfo->isnull)
+		elog(ERROR, "function %u returned NULL", fcinfo->flinfo->fn_oid);
+
+	return hkey;
+}
+
+/*
  * One key's hash over a batch column value.  Each body is the fmgr
  * wrapper's computation copied exactly: the collation is always
  * DEFAULT_COLLATION_OID here (cdbhash pins it), which takes the
@@ -539,22 +568,24 @@ motion_vector_hash_value(int kern, Datum datum)
 				float4		key = DatumGetFloat4(datum);
 				float8		key8;
 
+				/* this fork's hashfloat4 pins zero to a hash of 0 */
 				if (key == (float4) 0)
-					key8 = 0.0;
-				else
-				{
-					key8 = key;
-					if (isnan(key8))
-						key8 = get_float8_nan();
-				}
+					return 0;
+
+				/* widen to float8, like hashfloat4, for cross-type hash */
+				key8 = key;
+				if (isnan(key8))
+					key8 = get_float8_nan();
 				return hash_any((unsigned char *) &key8, sizeof(key8));
 			}
 		case MVH_KERNEL_FLOAT8:
 			{
 				float8		key = DatumGetFloat8(datum);
 
+				/* this fork's hashfloat8 pins zero to a hash of 0 */
 				if (key == (float8) 0)
-					key = 0.0;
+					return 0;
+
 				if (isnan(key))
 					key = get_float8_nan();
 				return hash_any((unsigned char *) &key, sizeof(key));
@@ -574,7 +605,10 @@ motion_vector_hash_value(int kern, Datum datum)
 			}
 	}
 
-	/* unreachable for kernel ids from motion_vector_hash_kernel */
+	/*
+	 * MVH_KERNEL_FALLBACK never reaches here: the caller routes it through
+	 * motion_vector_hash_fallback() before the switch.
+	 */
 	return MVH_KERNEL_FALLBACK;
 }
 
@@ -745,8 +779,15 @@ execMotionSenderBatch(MotionState *node)
 
 						hashkey = (hashkey << 1) | ((hashkey & 0x80000000u) ? 1 : 0);
 						if (!VectorBatchIsNull(batch, col, r))
-							hashkey ^= motion_vector_hash_value(vkerns[k],
-																VectorBatchGetDatum(batch, col, r));
+						{
+							Datum		datum = VectorBatchGetDatum(batch, col, r);
+
+							if (vkerns[k] == MVH_KERNEL_FALLBACK)
+								hashkey ^= motion_vector_hash_fallback(node->cdbhash, k,
+																	   datum);
+							else
+								hashkey ^= motion_vector_hash_value(vkerns[k], datum);
+						}
 					}
 					node->cdbhash->hash = hashkey;
 					hval = cdbhashreduce(node->cdbhash);
