@@ -60,6 +60,7 @@ LINE 1: ...d (like tenk_heap_for_aocs) with (appendonly=true orientatio...
 -- appendonly=false with orientation=column should not work
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (appendonly=false, orientation=column, compresslevel=6, checksum=true) distributed by(unique1);
 ERROR:  invalid option "orientation" for base relation
+HINT:  Table orientation only valid for Append Optimized relations, create an AO relation to use table orientation.
 -- block size must be between 8KB and 2MB w/ 8KB multiple
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (appendonly=true, orientation=column, blocksize=100) distributed by(unique1);
 ERROR:  value 100 out of bounds for option "blocksize"
@@ -70,6 +71,7 @@ ERROR:  compresstype "zlib" can't be used with compresslevel 0
 -- orientation=column must be combined with appendonly=true
 CREATE TABLE tenk_aocs_bad (like tenk_heap_for_aocs) with (orientation=column) distributed by(unique1);
 ERROR:  invalid option "orientation" for base relation
+HINT:  Table orientation only valid for Append Optimized relations, create an AO relation to use table orientation.
 --------------------
 -- catalog checks
 --------------------
@@ -200,12 +202,16 @@ SELECT count(*) FROM tenk_aocs4;
 --
 COPY tenk_aocs1 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
+CONTEXT:  COPY tenk_aocs1, line 2, column unique1: "bad data row"
 COPY tenk_aocs2 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
+CONTEXT:  COPY tenk_aocs2, line 2, column unique1: "bad data row"
 COPY tenk_aocs3 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
+CONTEXT:  COPY tenk_aocs3, line 2, column unique1: "bad data row"
 COPY tenk_aocs4 FROM STDIN;
 ERROR:  invalid input syntax for type integer: "bad data row"
+CONTEXT:  COPY tenk_aocs4, line 2, column unique1: "bad data row"
 SELECT count(*) FROM tenk_aocs1;
  count 
 -------
@@ -544,23 +550,25 @@ EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aocs1;
                      Output: PARTIAL max(tenk_aocs1.unique1)
                      ->  Seq Scan on public.tenk_aocs1
                            Output: tenk_aocs1.unique1
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
 (12 rows)
 
 CREATE TABLE tenk_aorow WITH(appendonly=true, orientation=row) AS SELECT * FROM tenk_heap_for_aocs;
 EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aorow;
-                         QUERY PLAN                          
--------------------------------------------------------------
+                   QUERY PLAN                    
+-------------------------------------------------
  Finalize Aggregate
-   Output: max(vector_region.unique1)
+   Output: max(unique1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL max(vector_region.unique1))
-         ->  Custom Scan (VectorRegion)
-               Output: (PARTIAL max(vector_region.unique1))
-               ->  Partial Aggregate
-                     Output: PARTIAL max(tenk_aorow.unique1)
-                     ->  Seq Scan on public.tenk_aorow
-                           Output: tenk_aorow.unique1
-(12 rows)
+         Output: (PARTIAL max(unique1))
+         ->  Partial Aggregate
+               Output: PARTIAL max(unique1)
+               ->  Seq Scan on public.tenk_aorow
+                     Output: unique1
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(10 rows)
 
 reset optimizer;
 -- LIKE
@@ -594,9 +602,9 @@ INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (1, 'Long enough, but n
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (2, 'This is purrfect.');
 -- The following should fail
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (3, 'Not long enough.');
-ERROR:  value for domain aocs_domain_constraint violates check constraint "aocs_domain_constraint_check"
+ERROR:  value for domain aocs_domain_constraint violates check constraint "aocs_domain_constraint_check"  (seg0 172.17.0.2:7002 pid=57421)
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (4, NULL);
-ERROR:  domain aocs_domain_constraint does not allow null values
+ERROR:  domain aocs_domain_constraint does not allow null values  (seg0 172.17.0.2:7002 pid=57421)
 -- JOIN
 SELECT count(*) FROM tenk_aocs1 t1, tenk_aocs2 t2 where t1.unique1 = t2.unique2;
  count 
@@ -728,8 +736,8 @@ insert into co values (9,1,'b'), (10,2,'bb'), (11,3,'bbb'), (12,4,'bbbb'),
 select * from co where j = 2;
  i  | j | k  
 ----+---+----
- 10 | 2 | bb
   2 | 2 | aa
+ 10 | 2 | bb
 (2 rows)
 
 insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
@@ -741,8 +749,8 @@ select * from co where j = 2;
   9 | 2 | b
  10 | 2 | bb
  11 | 2 | bbb
- 12 | 2 | bbbb
   2 | 2 | aa
+ 12 | 2 | bbbb
 (6 rows)
 
 create index co_ij on co (i, j) with (fillfactor=10);
@@ -828,11 +836,11 @@ select * from co where j = 2;
  i  | j |  k   
 ----+---+------
  12 | 2 | bbbb
+  2 | 2 | aa
  10 | 2 | bb
   9 | 2 | b
  10 | 2 | bb
  11 | 2 | bbb
-  2 | 2 | aa
 (6 rows)
 
 -- Select specific columns.  This covers the case when block directory
@@ -841,20 +849,20 @@ select * from co where j = 2;
 select i from co where j = 2;
  i  
 ----
+ 12
+  2
  10
   9
  10
  11
- 12
-  2
 (6 rows)
 
 select j,i from co where k = 'aaa' or k = 'bbb';
  j | i  
 ---+----
+ 3 |  3
  3 | 11
  2 | 11
- 3 |  3
 (3 rows)
 
 -- small test on a performance bug in bitmap indexes due to large tid gaps
@@ -897,7 +905,7 @@ select count(*) from temp_tenk_aocs5;
 vacuum analyze temp_tenk_aocs5;
 truncate table temp_tenk_aocs5;
 \d temp_tenk_aocs5
-          Table "pg_temp_666.temp_tenk_aocs5"
+          Table "pg_temp_681.temp_tenk_aocs5"
    Column    |  Type   | Collation | Nullable | Default 
 -------------+---------+-----------+----------+---------
  unique1     | integer |           |          | 
@@ -918,6 +926,7 @@ truncate table temp_tenk_aocs5;
  string4     | name    |           |          | 
 Indexes:
     "temp_even_index" btree (even)
+Distributed by: (unique1)
 
 insert into temp_tenk_aocs5(unique1, unique2) values (99998888, 99998888);
 select unique1 from temp_tenk_aocs5;
@@ -1139,13 +1148,13 @@ select * from aocs_truncate_multiple_times;
  5 | 5
  6 | 6
  9 | 9
+ 0 | 0
+ 1 | 1
  2 | 2
  3 | 3
  4 | 4
  7 | 7
  8 | 8
- 0 | 0
- 1 | 1
 (10 rows)
 
 truncate table aocs_truncate_multiple_times;
@@ -1158,13 +1167,13 @@ insert into aocs_truncate_multiple_times select i from generate_series(10, 19)i;
 select * from aocs_truncate_multiple_times;
  a  | b 
 ----+---
- 12 |  
- 15 |  
  10 |  
  11 |  
  13 |  
  14 |  
  17 |  
+ 12 |  
+ 15 |  
  16 |  
  18 |  
  19 |  
@@ -1183,24 +1192,24 @@ select * from aocs_truncate_multiple_times;
  20 | 20
  23 | 23
  26 | 26
- 21 | 21
- 25 | 25
- 28 | 28
  22 | 22
  24 | 24
  27 | 27
  29 | 29
+ 21 | 21
+ 25 | 25
+ 28 | 28
 (10 rows)
 
 abort;
 select * from aocs_truncate_multiple_times;
  a | b 
 ---+---
+ 0 | 0
+ 1 | 1
  5 | 5
  6 | 6
  9 | 9
- 0 | 0
- 1 | 1
  2 | 2
  3 | 3
  4 | 4

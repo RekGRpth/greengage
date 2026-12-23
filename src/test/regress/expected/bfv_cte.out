@@ -7,10 +7,7 @@
 --
 set optimizer_trace_fallback=on;
 DROP TABLE IF EXISTS test_group_window;
-NOTICE:  table "test_group_window" does not exist, skipping
 CREATE TABLE test_group_window(c1 int, c2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 WITH tt AS (SELECT * FROM test_group_window)
 SELECT tt.c1, COUNT() over () as fraction
 FROM tt
@@ -25,11 +22,7 @@ DROP TABLE test_group_window;
 -- Set up
 --
 CREATE TABLE bfv_cte_foo AS SELECT i as a, i+1 as b from generate_series(1,10)i;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE bfv_cte_bar AS SELECT i as c, i+1 as d from generate_series(1,10)i;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'c' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 --
 -- Test with CTE inlining disabled
 --
@@ -66,7 +59,15 @@ WITH t(a,b,d) AS
   SELECT bfv_cte_foo.a,bfv_cte_foo.b,bfv_cte_bar.d FROM bfv_cte_foo,bfv_cte_bar WHERE bfv_cte_foo.a = bfv_cte_bar.d
 )
 SELECT t.b,avg(t.a), rank() OVER (PARTITION BY t.a ORDER BY t.a) FROM bfv_cte_foo,t GROUP BY bfv_cte_foo.a,bfv_cte_foo.b,t.b,t.a ORDER BY 1,2,3 LIMIT 5;
-ERROR:  expected 2-element int8 array (numeric.c:6105)  (seg0 slice1 172.17.0.2:7002 pid=70574) (numeric.c:6105)
+ b |        avg         | rank 
+---+--------------------+------
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+(5 rows)
+
 --
 -- With clause select test 3
 --
@@ -192,7 +193,15 @@ WITH t(a,b,d) AS
   SELECT bfv_cte_foo.a,bfv_cte_foo.b,bfv_cte_bar.d FROM bfv_cte_foo,bfv_cte_bar WHERE bfv_cte_foo.a = bfv_cte_bar.d
 )
 SELECT t.b,avg(t.a), rank() OVER (PARTITION BY t.a ORDER BY t.a) FROM bfv_cte_foo,t GROUP BY bfv_cte_foo.a,bfv_cte_foo.b,t.b,t.a ORDER BY 1,2,3 LIMIT 5;
-ERROR:  expected 2-element int8 array (numeric.c:6105)  (seg2 slice1 172.17.0.2:7004 pid=70576) (numeric.c:6105)
+ b |        avg         | rank 
+---+--------------------+------
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+ 3 | 2.0000000000000000 |    1
+(5 rows)
+
 --
 -- With clause select test 3
 --
@@ -332,8 +341,6 @@ select const_a, const_b, sum(n)
 -- test cte can not be the param for gp_dist_random
 -- so in set_cte_pathlist we do not neet to check forceDistRandom
 create table ttt(tc1 int,tc2 int) ;
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'tc1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into ttt values(1,1);
 insert into ttt  values(2,2);
 WITH cte AS (
@@ -417,7 +424,6 @@ WHERE y.b = z.b - 1;
                                  ->  Redistribute Motion 3:3  (slice5; segments: 3)
                                        Hash Key: sisc_t2_1.d
                                        ->  Seq Scan on sisc_t2 sisc_t2_1
- Optimizer: Postgres-based planner
 (24 rows)
 
 -- On seg2, introduce a delay in SISC WRITER (slice1) so that the xslice shared state
@@ -487,11 +493,11 @@ select wait_until_query_output_to_file('/tmp/bfv_cte.out');
 -- end_matchsubs
 -- Filter out irrelevant LOG messages from segments other than seg2.
 \! cat /tmp/bfv_cte.out | grep -P '^(?!LOG)|^(LOG.*seg2)' | grep -vP 'LOG.*fault|decreased xslice state refcount'
-LOG:  SISC (file=SIRW_972_5_0, slice=2): initialized shared state  (seg2 slice2 172.17.0.2:7004 pid=70665)
-LOG:  SISC WRITER (shareid=0, slice=4): initializing because squelched  (seg2 slice4 172.17.0.2:7004 pid=70678)
-LOG:  SISC WRITER (shareid=0, slice=4): No tuplestore yet, creating tuplestore  (seg2 slice4 172.17.0.2:7004 pid=70678)
-LOG:  SISC WRITER (file=SIRW_972_5_0, slice=4): wrote notify_ready  (seg2 slice4 172.17.0.2:7004 pid=70678)
-LOG:  SISC (file=SIRW_972_5_0, slice=4): file deleted  (seg2 slice4 172.17.0.2:7004 pid=70678)
+LOG:  SISC (file=SIRW_972_5_0, slice=2): initialized shared state
+LOG:  SISC WRITER (shareid=0, slice=4): initializing because squelched
+LOG:  SISC WRITER (shareid=0, slice=4): No tuplestore yet, creating tuplestore
+LOG:  SISC WRITER (file=SIRW_972_5_0, slice=4): wrote notify_ready
+LOG:  SISC (file=SIRW_972_5_0, slice=4): file deleted
  a | a 
 ---+---
  1 | 2
@@ -557,7 +563,6 @@ select * from ( select 'col1' tblnm from cte1) a left join cte2 c on a.tblnm=c.t
                                        ->  Sort
                                              Sort Key: rep_1.i
                                              ->  Seq Scan on rep rep_1
- Optimizer: Postgres-based planner
 (21 rows)
 
 with cte1 as ( select *,row_number() over ( partition by i) as rank_desc from rep),
@@ -575,8 +580,6 @@ drop table rep;
 -- Despite having a gather motion from 3 segments, CTE is executed only once on 1 segment
 -- because of the one-time-filter.
 drop table if exists rep1, rep2;
-NOTICE:  table "rep1" does not exist, skipping
-NOTICE:  table "rep2" does not exist, skipping
 create table rep1 (id bigserial not null, isc varchar(15) not null,iscd varchar(15) null) distributed replicated;
 create table rep2 (id numeric null, rc varchar(255) null,ri numeric null) distributed replicated;
 insert into rep1 (isc,iscd) values ('cmn_bin_yes', 'cmn_bin_yes');
@@ -602,7 +605,6 @@ select p.*from t1 p join t2 r on p.isc = r.rc join t2 r1 on p.iscd = r1.rc;
                ->  Subquery Scan on r1
                      ->  Seq Scan on rep2 rep2_1
                            Filter: (ri = '101991'::numeric)
- Optimizer: Postgres-based planner
 (15 rows)
 
 with
@@ -622,15 +624,8 @@ drop table rep1, rep2;
 -- though only one segment has the tuples from the join due to the one-time filter. 
 -- There's 1 producer matching 1 consumer for each consumer.
 drop table if exists t1, t2, rep;
-NOTICE:  table "t1" does not exist, skipping
-NOTICE:  table "t2" does not exist, skipping
-NOTICE:  table "rep" does not exist, skipping
 create table t1 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table t2 (a int, b int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table rep (a int, b int) distributed replicated;
 insert into t1 select 1, generate_series(1,10);
 insert into t2 select 1, generate_series(1,20);
@@ -666,7 +661,6 @@ from t1_cte join t2 on t1_cte.b = t2.b;
                            Hash Key: vector_region_1.c1
                            ->  Custom Scan (VectorRegion)
                                  ->  Seq Scan on t2
- Optimizer: Postgres-based planner
 (22 rows)
 
 with t1_cte as (select b from t1),
@@ -678,12 +672,12 @@ end as rep_cte_a
 from t1_cte join t2 on t1_cte.b = t2.b;
  rep_cte_a 
 -----------
+          
+          
+          
+          
          1
          1
-          
-          
-          
-          
           
           
           
@@ -700,8 +694,6 @@ drop table t1, t2, rep;
 -- SIGSEGV during DXL to PlStmt translation.
 --
 create table a_table(a smallint);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create view cte_view as
   with t1 as (select a from a_table)
   select t1.a from t1
@@ -735,7 +727,6 @@ explain select * from a_table join cte_view on a_table.a = (select a from cte_vi
                                    ->  Seq Scan on a_table a_table_4  (cost=0.00..1.04 rows=4 width=2)
                            ->  Seq Scan on a_table a_table_1  (cost=0.00..1.05 rows=1 width=2)
                                  Filter: (a = 2024)
- Optimizer: Postgres-based planner
 (22 rows)
 
 --
@@ -745,14 +736,8 @@ explain select * from a_table join cte_view on a_table.a = (select a from cte_vi
 -- orders of magnitude lower than that of the same query with the CTE inlined.
 --
 create table bfv_cte_left(id1 int, val1 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table bfv_cte_right(id2 int, val2 int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id2' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table bfv_cte_t1(a int);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into bfv_cte_left select i, 10000 + i from generate_series(1, 10000) i;
 insert into bfv_cte_right select i, 100000 + i from generate_series(1, 10000) i;
 insert into bfv_cte_t1 select generate_series(1, 10000);
@@ -773,30 +758,29 @@ $$ language plpgsql;
 explain analyze with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)) select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null;
                                                                  QUERY PLAN                                                                 
 --------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=135.46..190.63 rows=13 width=12) (actual time=4.398..7.714 rows=5000 loops=1)
-   ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=3.870..5.766 rows=1686 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=135.46..190.63 rows=13 width=12) (actual time=4.329..7.956 rows=5000 loops=1)
+   ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=3.805..5.733 rows=1686 loops=1)
          Hash Cond: (bfv_cte_t1.a = bfv_cte_left.id1)
          Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1697 of 524288 buckets.
-         ->  Seq Scan on bfv_cte_t1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.029..0.366 rows=3385 loops=1)
-         ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=3.670..3.671 rows=1714 loops=1)
+         ->  Seq Scan on bfv_cte_t1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.031..0.355 rows=3385 loops=1)
+         ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=5.812..5.813 rows=1714 loops=1)
                Buckets: 524288  Batches: 1  Memory Usage: 4163kB
-               ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=2.576..3.387 rows=1714 loops=1)
+               ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=3.861..5.285 rows=1714 loops=1)
                      Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
                      Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1710 of 524288 buckets.
-                     ->  Seq Scan on bfv_cte_left  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.104..0.263 rows=1714 loops=1)
+                     ->  Seq Scan on bfv_cte_left  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.200..0.463 rows=1714 loops=1)
                            Filter: (id1 > 5000)
                            Rows Removed by Filter: 1654
-                     ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.449..0.450 rows=1714 loops=1)
+                     ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.982..0.982 rows=1714 loops=1)
                            Buckets: 524288  Batches: 1  Memory Usage: 4157kB
-                           ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.102..0.274 rows=1714 loops=1)
+                           ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.183..0.495 rows=1714 loops=1)
                                  Filter: (id2 > 5000)
                                  Rows Removed by Filter: 1654
- Optimizer: Postgres-based planner
- Planning Time: 0.425 ms
+ Planning Time: 0.442 ms
    (slice0)    Executor memory: 57K bytes.
    (slice1)    Executor memory: 8401K bytes avg x 3 workers, 8423K bytes max (seg0).  Work_mem: 4163K bytes max.
  Memory used:  256000kB
- Execution Time: 8.304 ms
+ Execution Time: 8.528 ms
 (24 rows)
 
 select bfv_cte_est_rows($$
@@ -812,48 +796,47 @@ $$) between 4000 and 6000 as single_consumer_ok;
 explain analyze with cte as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)) select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null union all select * from bfv_cte_t1 left join cte on bfv_cte_t1.a = cte.id1 where id1 is null;
                                                                             QUERY PLAN                                                                            
 ------------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=135.46..381.39 rows=27 width=12) (actual time=1.984..8.789 rows=10000 loops=1)
-   ->  Append  (cost=135.46..381.04 rows=9 width=12) (actual time=2.617..8.101 rows=3372 loops=1)
-         ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=2.617..3.985 rows=1686 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=135.46..381.39 rows=27 width=12) (actual time=2.233..9.120 rows=10000 loops=1)
+   ->  Append  (cost=135.46..381.04 rows=9 width=12) (actual time=2.759..8.453 rows=3372 loops=1)
+         ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=2.758..4.238 rows=1686 loops=1)
                Hash Cond: (bfv_cte_t1.a = bfv_cte_left.id1)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1696 of 262144 buckets.
-               ->  Seq Scan on bfv_cte_t1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.031..0.370 rows=3385 loops=1)
-               ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=1.409..1.410 rows=1714 loops=1)
+               ->  Seq Scan on bfv_cte_t1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.029..0.386 rows=3385 loops=1)
+               ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=2.536..2.537 rows=1714 loops=1)
                      Buckets: 262144  Batches: 1  Memory Usage: 2115kB
-                     ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=0.638..1.221 rows=1714 loops=1)
+                     ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=1.131..2.168 rows=1714 loops=1)
                            Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
                            Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-                           ->  Seq Scan on bfv_cte_left  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.107..0.266 rows=1714 loops=1)
+                           ->  Seq Scan on bfv_cte_left  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.204..0.476 rows=1714 loops=1)
                                  Filter: (id1 > 5000)
                                  Rows Removed by Filter: 1654
-                           ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.448..0.448 rows=1714 loops=1)
+                           ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.804..0.804 rows=1714 loops=1)
                                  Buckets: 262144  Batches: 1  Memory Usage: 2109kB
-                                 ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.099..0.278 rows=1714 loops=1)
+                                 ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.180..0.492 rows=1714 loops=1)
                                        Filter: (id2 > 5000)
                                        Rows Removed by Filter: 1654
-         ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=2.470..3.805 rows=1686 loops=1)
+         ->  Hash Anti Join  (cost=135.46..190.45 rows=4 width=12) (actual time=2.544..3.912 rows=1686 loops=1)
                Hash Cond: (bfv_cte_t1_1.a = bfv_cte_left_1.id1)
                Extra Text: (seg1)   Hash chain length 1.0 avg, 2 max, using 1696 of 262144 buckets.
-               ->  Seq Scan on bfv_cte_t1 bfv_cte_t1_1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.013..0.364 rows=3385 loops=1)
-               ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=1.631..1.632 rows=1714 loops=1)
+               ->  Seq Scan on bfv_cte_t1 bfv_cte_t1_1  (cost=0.00..37.33 rows=3333 width=4) (actual time=0.014..0.369 rows=3385 loops=1)
+               ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=2.486..2.487 rows=1714 loops=1)
                      Buckets: 262144  Batches: 1  Memory Usage: 2115kB
-                     ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=0.819..1.446 rows=1714 loops=1)
+                     ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=1.070..2.110 rows=1714 loops=1)
                            Hash Cond: (bfv_cte_left_1.id1 = bfv_cte_right_1.id2)
                            Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-                           ->  Seq Scan on bfv_cte_left bfv_cte_left_1  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.144..0.301 rows=1714 loops=1)
+                           ->  Seq Scan on bfv_cte_left bfv_cte_left_1  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.173..0.447 rows=1714 loops=1)
                                  Filter: (id1 > 5000)
                                  Rows Removed by Filter: 1654
-                           ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.625..0.626 rows=1714 loops=1)
+                           ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.777..0.777 rows=1714 loops=1)
                                  Buckets: 262144  Batches: 1  Memory Usage: 2109kB
-                                 ->  Seq Scan on bfv_cte_right bfv_cte_right_1  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.167..0.385 rows=1714 loops=1)
+                                 ->  Seq Scan on bfv_cte_right bfv_cte_right_1  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.185..0.466 rows=1714 loops=1)
                                        Filter: (id2 > 5000)
                                        Rows Removed by Filter: 1654
- Optimizer: Postgres-based planner
- Planning Time: 0.514 ms
+ Planning Time: 0.574 ms
    (slice0)    Executor memory: 89K bytes.
    (slice1)    Executor memory: 4349K bytes avg x 3 workers, 4371K bytes max (seg0).  Work_mem: 2115K bytes max.
  Memory used:  256000kB
- Execution Time: 9.621 ms
+ Execution Time: 9.977 ms
 (42 rows)
 
 select bfv_cte_est_rows($$
@@ -871,40 +854,39 @@ $$) between 8000 and 12000 as two_consumers_ok;
 explain analyze with c1 as (select * from bfv_cte_left where id1 in (select id2 from bfv_cte_right where id2 > 5000)), c2 as (select * from c1 where val1 > 0) select * from c1 join c2 using (id1);
                                                                          QUERY PLAN                                                                         
 ------------------------------------------------------------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=201.96..461.87 rows=6250 width=12) (actual time=2.453..6.042 rows=5000 loops=1)
-   ->  Hash Join  (cost=201.96..378.54 rows=2083 width=12) (actual time=2.086..3.438 rows=1714 loops=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=201.96..461.87 rows=6250 width=12) (actual time=2.889..6.467 rows=5000 loops=1)
+   ->  Hash Join  (cost=201.96..378.54 rows=2083 width=12) (actual time=3.942..5.942 rows=1714 loops=1)
          Hash Cond: (bfv_cte_left.id1 = bfv_cte_left_1.id1)
          Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-         ->  Hash Semi Join  (cost=66.50..133.37 rows=833 width=8) (actual time=0.591..1.340 rows=1714 loops=1)
+         ->  Hash Semi Join  (cost=66.50..133.37 rows=833 width=8) (actual time=1.161..2.284 rows=1714 loops=1)
                Hash Cond: (bfv_cte_left.id1 = bfv_cte_right.id2)
                Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-               ->  Seq Scan on bfv_cte_left  (cost=0.00..54.00 rows=1667 width=8) (actual time=0.122..0.339 rows=1714 loops=1)
+               ->  Seq Scan on bfv_cte_left  (cost=0.00..54.00 rows=1667 width=8) (actual time=0.217..0.521 rows=1714 loops=1)
                      Filter: ((val1 > 0) AND (id1 > 5000))
                      Rows Removed by Filter: 1654
-               ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.417..0.418 rows=1714 loops=1)
+               ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.799..0.799 rows=1714 loops=1)
                      Buckets: 262144  Batches: 1  Memory Usage: 2109kB
-                     ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.097..0.250 rows=1714 loops=1)
+                     ->  Seq Scan on bfv_cte_right  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.187..0.469 rows=1714 loops=1)
                            Filter: (id2 > 5000)
                            Rows Removed by Filter: 1654
-         ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=1.442..1.442 rows=1714 loops=1)
+         ->  Hash  (cost=125.04..125.04 rows=833 width=8) (actual time=2.637..2.638 rows=1714 loops=1)
                Buckets: 262144  Batches: 1  Memory Usage: 2115kB
-               ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=0.631..1.252 rows=1714 loops=1)
+               ->  Hash Semi Join  (cost=66.50..125.04 rows=833 width=8) (actual time=1.135..2.225 rows=1714 loops=1)
                      Hash Cond: (bfv_cte_left_1.id1 = bfv_cte_right_1.id2)
                      Extra Text: (seg0)   Hash chain length 1.0 avg, 2 max, using 1704 of 262144 buckets.
-                     ->  Seq Scan on bfv_cte_left bfv_cte_left_1  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.087..0.246 rows=1714 loops=1)
+                     ->  Seq Scan on bfv_cte_left bfv_cte_left_1  (cost=0.00..45.67 rows=1667 width=8) (actual time=0.165..0.433 rows=1714 loops=1)
                            Filter: (id1 > 5000)
                            Rows Removed by Filter: 1654
-                     ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.409..0.409 rows=1714 loops=1)
+                     ->  Hash  (cost=45.67..45.67 rows=1667 width=4) (actual time=0.777..0.777 rows=1714 loops=1)
                            Buckets: 262144  Batches: 1  Memory Usage: 2109kB
-                           ->  Seq Scan on bfv_cte_right bfv_cte_right_1  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.088..0.240 rows=1714 loops=1)
+                           ->  Seq Scan on bfv_cte_right bfv_cte_right_1  (cost=0.00..45.67 rows=1667 width=4) (actual time=0.167..0.449 rows=1714 loops=1)
                                  Filter: (id2 > 5000)
                                  Rows Removed by Filter: 1654
- Optimizer: Postgres-based planner
- Planning Time: 0.382 ms
+ Planning Time: 0.410 ms
    (slice0)    Executor memory: 70K bytes.
    (slice1)    Executor memory: 6456K bytes avg x 3 workers, 6488K bytes max (seg0).  Work_mem: 2115K bytes max.
  Memory used:  256000kB
- Execution Time: 6.575 ms
+ Execution Time: 7.092 ms
 (34 rows)
 
 select bfv_cte_est_rows($$

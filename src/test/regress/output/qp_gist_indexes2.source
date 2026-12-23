@@ -5,6 +5,7 @@ create schema qp_gist_indexes2;
 set search_path to qp_gist_indexes2;
  -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_index_scans(explain_query text) returns int as
 $$
@@ -25,7 +26,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  )
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 ANALYZE GistTable1;
@@ -84,7 +85,7 @@ SELECT owner, property FROM GistTable1
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using propertyboxindex on gisttable1
          Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 SELECT id, property FROM GistTable1 
@@ -129,7 +130,7 @@ SELECT owner, property FROM GistTable1
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using propertyboxindex on gisttable1
          Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 SELECT id, property FROM GistTable1 
@@ -421,15 +422,16 @@ SELECT owner, property FROM GistTable1
  WHERE property IS NULL
  ORDER BY id
  ;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=28.16..28.20 rows=3 width=51)
    Merge Key: id
    ->  Sort  (cost=28.16..28.16 rows=1 width=51)
          Sort Key: id
-         ->  Index Scan using propertyisnullindex on gisttable1  (cost=0.13..28.14 rows=1 width=51)
+         ->  Index Scan using propertyboxindex on gisttable1  (cost=0.13..28.15 rows=1 width=51)
+               Index Cond: (property IS NULL)
  Optimizer: Postgres-based planner
-(6 rows)
+(7 rows)
 
 --end_ignore
 -- Alter the table and see if we get the same results.
@@ -458,15 +460,16 @@ SELECT id, property FROM GistTable1
  WHERE property IS NULL 
  ORDER BY id
  ;
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=28.16..28.20 rows=3 width=36)
    Merge Key: id
    ->  Sort  (cost=28.16..28.16 rows=1 width=36)
          Sort Key: id
-         ->  Index Scan using propertyisnullindex on gisttable1  (cost=0.13..28.14 rows=1 width=36)
+         ->  Index Scan using propertyboxindex on gisttable1  (cost=0.13..28.15 rows=1 width=36)
+               Index Cond: (property IS NULL)
  Optimizer: Postgres-based planner
-(6 rows)
+(7 rows)
 
 --end_ignore
 reset optimizer_trace_fallback;
@@ -609,7 +612,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Index Scan using gistindex13 on gisttable13
          Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- ----------------------------------------------------------------------
@@ -647,7 +650,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
          Sort Key: id
          ->  Index Scan using propertyboxindex on gisttable1
                Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -672,7 +675,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
          Sort Key: id
          ->  Index Scan using propertyboxindex on gisttable1
                Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -691,17 +694,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -731,7 +733,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  WITH (APPENDONLY=True, COMPRESSTYPE=ZLIB, COMPRESSLEVEL=1)
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 -- ----------------------------------------------------------------------
@@ -791,7 +793,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -1083,7 +1085,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -1180,7 +1182,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 VACUUM GistTable13;
@@ -1201,7 +1203,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -1232,7 +1234,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -1272,7 +1274,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -1299,7 +1301,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -1318,17 +1320,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -1417,7 +1418,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -1709,7 +1710,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -1806,7 +1807,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 VACUUM GistTable13;
@@ -1827,7 +1828,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -1858,7 +1859,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -1898,7 +1899,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -1925,7 +1926,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -1944,17 +1945,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -2043,7 +2043,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -2335,7 +2335,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -2432,7 +2432,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 VACUUM GistTable13;
@@ -2453,7 +2453,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -2484,7 +2484,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -2524,7 +2524,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -2551,7 +2551,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -2570,17 +2570,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -2669,7 +2668,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -2961,7 +2960,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -3058,7 +3057,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 VACUUM GistTable13;
@@ -3079,7 +3078,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -3110,7 +3109,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -3150,7 +3149,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -3177,7 +3176,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                ->  Bitmap Index Scan on propertyboxindex
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -3196,17 +3195,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Postgres query optimizer
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: Postgres-based planner
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql

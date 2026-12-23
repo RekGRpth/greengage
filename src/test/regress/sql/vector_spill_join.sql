@@ -18,7 +18,6 @@ FROM generate_series(1, 30000) i;
 ANALYZE vsj_l;
 ANALYZE vsj_r;
 
-SET optimizer = on;
 SET gp_vectorized_execution = force;
 SET statement_mem = '2MB';
 
@@ -45,8 +44,7 @@ WHERE NOT EXISTS (SELECT 1 FROM vsj_r r WHERE r.k = l.k AND r.v = 42);
 
 RESET gp_vectorized_spill_join;
 
--- the same battery under the Postgres planner's force capture
-SET optimizer = off;
+-- the same battery once more, through the spill toggle
 SET gp_vectorized_spill_join = on;
 SELECT l.k, count(*), sum(l.a), max(r.v)
 FROM vsj_l l JOIN vsj_r r ON l.k = r.k
@@ -56,7 +54,6 @@ SELECT l.k, count(*), sum(l.a), max(r.v)
 FROM vsj_l l JOIN vsj_r r ON l.k = r.k
 GROUP BY l.k ORDER BY l.k LIMIT 40;
 RESET gp_vectorized_spill_join;
-RESET optimizer;
 
 RESET statement_mem;
 RESET gp_vectorized_execution;

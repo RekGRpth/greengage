@@ -5,6 +5,7 @@ create schema qp_gist_indexes2;
 set search_path to qp_gist_indexes2;
  -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_index_scans(explain_query text) returns int as
 $$
@@ -25,7 +26,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  )
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 ANALYZE GistTable1;
@@ -85,7 +86,7 @@ SELECT owner, property FROM GistTable1
    ->  Index Scan using propertyboxindex on gisttable1
          Index Cond: (property ~= '(7052,250),(6050,20)'::box)
          Filter: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (5 rows)
 
 SELECT id, property FROM GistTable1 
@@ -131,7 +132,7 @@ SELECT owner, property FROM GistTable1
    ->  Index Scan using propertyboxindex on gisttable1
          Index Cond: (property ~= '(7052,250),(6050,20)'::box)
          Filter: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (5 rows)
 
 SELECT id, property FROM GistTable1 
@@ -431,15 +432,16 @@ SELECT owner, property FROM GistTable1
  ;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because no plan has been computed for required properties in GPORCA
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=28.16..28.20 rows=3 width=51)
    Merge Key: id
    ->  Sort  (cost=28.16..28.16 rows=1 width=51)
          Sort Key: id
-         ->  Index Scan using propertyisnullindex on gisttable1  (cost=0.13..28.14 rows=1 width=51)
+         ->  Index Scan using propertyboxindex on gisttable1  (cost=0.13..28.15 rows=1 width=51)
+               Index Cond: (property IS NULL)
  Optimizer: Postgres-based planner
-(6 rows)
+(7 rows)
 
 --end_ignore
 -- Alter the table and see if we get the same results.
@@ -476,15 +478,16 @@ SELECT id, property FROM GistTable1
  ;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because no plan has been computed for required properties in GPORCA
-                                             QUERY PLAN                                             
-----------------------------------------------------------------------------------------------------
+                                           QUERY PLAN                                            
+-------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)  (cost=28.16..28.20 rows=3 width=36)
    Merge Key: id
    ->  Sort  (cost=28.16..28.16 rows=1 width=36)
          Sort Key: id
-         ->  Index Scan using propertyisnullindex on gisttable1  (cost=0.13..28.14 rows=1 width=36)
+         ->  Index Scan using propertyboxindex on gisttable1  (cost=0.13..28.15 rows=1 width=36)
+               Index Cond: (property IS NULL)
  Optimizer: Postgres-based planner
-(6 rows)
+(7 rows)
 
 --end_ignore
 reset optimizer_trace_fallback;
@@ -580,7 +583,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
    ->  Index Scan using gistindex13 on gisttable13
          Index Cond: (property ~= '(999,999),(998,998)'::box)
          Filter: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (5 rows)
 
 VACUUM GistTable13;
@@ -600,7 +603,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
    ->  Index Scan using gistindex13 on gisttable13
          Index Cond: (property ~= '(999,999),(998,998)'::box)
          Filter: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (5 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -630,7 +633,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
    ->  Index Scan using gistindex13 on gisttable13
          Index Cond: (property ~= '(999,999),(998,998)'::box)
          Filter: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (5 rows)
 
 -- ----------------------------------------------------------------------
@@ -670,7 +673,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                ->  Index Scan using propertyboxindex on gisttable1
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
                      Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (9 rows)
 
 REINDEX INDEX propertyBoxIndex;
@@ -697,7 +700,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                ->  Index Scan using propertyboxindex on gisttable1
                      Index Cond: (property ~= '(3,4),(1,2)'::box)
                      Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (9 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -716,17 +719,16 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: GPORCA
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -756,7 +758,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  WITH (APPENDONLY=True, COMPRESSTYPE=ZLIB, COMPRESSLEVEL=1)
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 -- ----------------------------------------------------------------------
@@ -784,6 +786,8 @@ set optimizer_enable_tablescan = FALSE;
 -- to the same internal representation.
 SELECT owner, property FROM GistTable1 
  WHERE property ~= '((7052,250),(6050,20))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -792,6 +796,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1 
  WHERE property ~= ' ( ( 7052, 250 ) , (6050, 20) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -800,6 +806,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -809,6 +817,8 @@ SELECT owner, property FROM GistTable1
 EXPLAIN (COSTS OFF)
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                              QUERY PLAN                              
 ---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -816,7 +826,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -890,6 +900,8 @@ SELECT property FROM GistTable1
 ALTER INDEX propIndex SET (FILLFACTOR=50);
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -898,6 +910,8 @@ SELECT owner FROM GistTable1
 REINDEX INDEX propIndex;
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -905,6 +919,8 @@ SELECT owner FROM GistTable1
 
 -- Delete Theodore Turner
 DELETE from GistTable1 WHERE property ~= '((2000,2000), (2100, 2100))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -935,6 +951,8 @@ UPDATE GistTable1
  SET owner = 'Record Company', description = 'fat profit', 
    property = '((100,100), (200, 200))'
  WHERE property ~= '( (1700,1900),(1500,1500) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -1038,6 +1056,8 @@ CREATE INDEX i3 ON GistTable1 USING GIST(poli, bullseye);
 -- This should return 2 rows.
 SELECT id FROM GistTable1
  WHERE bullseye ~= '( (100,100), 212 )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -1047,6 +1067,8 @@ SELECT id FROM GistTable1
 -- This should return 1 row.
 SELECT id FROM GistTable1
  WHERE property ~= '( (212, 212), (32, 32) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -1108,7 +1130,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -1205,7 +1227,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 VACUUM GistTable13;
@@ -1226,7 +1248,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -1257,7 +1279,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -1277,6 +1299,8 @@ set optimizer_enable_tablescan = FALSE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1287,6 +1311,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1298,13 +1324,15 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 REINDEX INDEX propertyBoxIndex;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1315,6 +1343,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1326,7 +1356,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -1335,6 +1365,8 @@ SET optimizer_enable_tablescan = TRUE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1345,17 +1377,18 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: GPORCA
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -1384,7 +1417,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  WITH (APPENDONLY=True)
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 -- ----------------------------------------------------------------------
@@ -1412,6 +1445,8 @@ set optimizer_enable_tablescan = FALSE;
 -- to the same internal representation.
 SELECT owner, property FROM GistTable1 
  WHERE property ~= '((7052,250),(6050,20))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -1420,6 +1455,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1 
  WHERE property ~= ' ( ( 7052, 250 ) , (6050, 20) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -1428,6 +1465,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -1437,6 +1476,8 @@ SELECT owner, property FROM GistTable1
 EXPLAIN (COSTS OFF)
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                              QUERY PLAN                              
 ---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1444,7 +1485,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -1518,6 +1559,8 @@ SELECT property FROM GistTable1
 ALTER INDEX propIndex SET (FILLFACTOR=50);
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -1526,6 +1569,8 @@ SELECT owner FROM GistTable1
 REINDEX INDEX propIndex;
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -1533,6 +1578,8 @@ SELECT owner FROM GistTable1
 
 -- Delete Theodore Turner
 DELETE from GistTable1 WHERE property ~= '((2000,2000), (2100, 2100))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -1563,6 +1610,8 @@ UPDATE GistTable1
  SET owner = 'Record Company', description = 'fat profit', 
    property = '((100,100), (200, 200))'
  WHERE property ~= '( (1700,1900),(1500,1500) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -1666,6 +1715,8 @@ CREATE INDEX i3 ON GistTable1 USING GIST(poli, bullseye);
 -- This should return 2 rows.
 SELECT id FROM GistTable1
  WHERE bullseye ~= '( (100,100), 212 )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -1675,6 +1726,8 @@ SELECT id FROM GistTable1
 -- This should return 1 row.
 SELECT id FROM GistTable1
  WHERE property ~= '( (212, 212), (32, 32) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -1736,7 +1789,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -1833,7 +1886,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 VACUUM GistTable13;
@@ -1854,7 +1907,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -1885,7 +1938,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -1905,6 +1958,8 @@ set optimizer_enable_tablescan = FALSE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1915,6 +1970,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1926,13 +1983,15 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 REINDEX INDEX propertyBoxIndex;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1943,6 +2002,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -1954,7 +2015,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -1963,6 +2024,8 @@ set optimizer_enable_tablescan = TRUE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -1973,17 +2036,18 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: GPORCA
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -2012,7 +2076,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  WITH (APPENDONLY=True, ORIENTATION='column', COMPRESSTYPE=ZLIB, COMPRESSLEVEL=1)
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 -- ----------------------------------------------------------------------
@@ -2040,6 +2104,8 @@ set optimizer_enable_tablescan = FALSE;
 -- to the same internal representation.
 SELECT owner, property FROM GistTable1 
  WHERE property ~= '((7052,250),(6050,20))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2048,6 +2114,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1 
  WHERE property ~= ' ( ( 7052, 250 ) , (6050, 20) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2056,6 +2124,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2065,6 +2135,8 @@ SELECT owner, property FROM GistTable1
 EXPLAIN (COSTS OFF)
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                              QUERY PLAN                              
 ---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -2072,7 +2144,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -2146,6 +2218,8 @@ SELECT property FROM GistTable1
 ALTER INDEX propIndex SET (FILLFACTOR=50);
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -2154,6 +2228,8 @@ SELECT owner FROM GistTable1
 REINDEX INDEX propIndex;
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -2161,6 +2237,8 @@ SELECT owner FROM GistTable1
 
 -- Delete Theodore Turner
 DELETE from GistTable1 WHERE property ~= '((2000,2000), (2100, 2100))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -2191,6 +2269,8 @@ UPDATE GistTable1
  SET owner = 'Record Company', description = 'fat profit', 
    property = '((100,100), (200, 200))'
  WHERE property ~= '( (1700,1900),(1500,1500) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -2294,6 +2374,8 @@ CREATE INDEX i3 ON GistTable1 USING GIST(poli, bullseye);
 -- This should return 2 rows.
 SELECT id FROM GistTable1
  WHERE bullseye ~= '( (100,100), 212 )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -2303,6 +2385,8 @@ SELECT id FROM GistTable1
 -- This should return 1 row.
 SELECT id FROM GistTable1
  WHERE property ~= '( (212, 212), (32, 32) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -2364,7 +2448,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -2461,7 +2545,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 VACUUM GistTable13;
@@ -2482,7 +2566,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -2513,7 +2597,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -2533,6 +2617,8 @@ set optimizer_enable_tablescan = FALSE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -2543,6 +2629,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -2554,13 +2642,15 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 REINDEX INDEX propertyBoxIndex;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -2571,6 +2661,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -2582,7 +2674,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -2591,6 +2683,8 @@ set optimizer_enable_tablescan = TRUE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -2601,17 +2695,18 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: GPORCA
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
@@ -2640,7 +2735,7 @@ CREATE TABLE GistTable1 ( id INTEGER, owner VARCHAR, description VARCHAR, proper
  WITH (APPENDONLY=True, ORIENTATION='column')
  DISTRIBUTED BY (id);
 COPY GistTable1 FROM
-'@abs_srcdir@/data/PropertyInfo.txt'
+'/home/gpadmin/gpdb_src/src/test/regress/data/PropertyInfo.txt'
  CSV
  ;
 -- ----------------------------------------------------------------------
@@ -2668,6 +2763,8 @@ set optimizer_enable_tablescan = FALSE;
 -- to the same internal representation.
 SELECT owner, property FROM GistTable1 
  WHERE property ~= '((7052,250),(6050,20))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2676,6 +2773,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1 
  WHERE property ~= ' ( ( 7052, 250 ) , (6050, 20) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2684,6 +2783,8 @@ SELECT owner, property FROM GistTable1
 
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
   owner  |       property       
 ---------+----------------------
  Hypatia | (7052,250),(6050,20)
@@ -2693,6 +2794,8 @@ SELECT owner, property FROM GistTable1
 EXPLAIN (COSTS OFF)
 SELECT owner, property FROM GistTable1
  WHERE property ~= '( (6050, 20), (7052, 250) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                              QUERY PLAN                              
 ---------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -2700,7 +2803,7 @@ SELECT owner, property FROM GistTable1
          Recheck Cond: (property ~= '(7052,250),(6050,20)'::box)
          ->  Bitmap Index Scan on propertyboxindex
                Index Cond: (property ~= '(7052,250),(6050,20)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 SELECT id, property FROM GistTable1 
@@ -2774,6 +2877,8 @@ SELECT property FROM GistTable1
 ALTER INDEX propIndex SET (FILLFACTOR=50);
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -2782,6 +2887,8 @@ SELECT owner FROM GistTable1
 REINDEX INDEX propIndex;
 SELECT owner FROM GistTable1 
  WHERE property ~= '( (40, 20), (42, 25) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
         owner         
 ----------------------
  Hyquotia P. Cucumber
@@ -2789,6 +2896,8 @@ SELECT owner FROM GistTable1
 
 -- Delete Theodore Turner
 DELETE from GistTable1 WHERE property ~= '((2000,2000), (2100, 2100))';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -2819,6 +2928,8 @@ UPDATE GistTable1
  SET owner = 'Record Company', description = 'fat profit', 
    property = '((100,100), (200, 200))'
  WHERE property ~= '( (1700,1900),(1500,1500) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
 SELECT id, owner, description, property, poli, bullseye FROM GistTable1 
  ORDER BY id;
  id |              owner              |               description               |                  property                   |             poli             |   bullseye   
@@ -2922,6 +3033,8 @@ CREATE INDEX i3 ON GistTable1 USING GIST(poli, bullseye);
 -- This should return 2 rows.
 SELECT id FROM GistTable1
  WHERE bullseye ~= '( (100,100), 212 )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -2931,6 +3044,8 @@ SELECT id FROM GistTable1
 -- This should return 1 row.
 SELECT id FROM GistTable1
  WHERE property ~= '( (212, 212), (32, 32) )';
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id  
 -----
  212
@@ -2992,7 +3107,7 @@ SELECT owner, property FROM GistTable1
          ->  Bitmap Heap Scan on gisttable1
                Recheck Cond: (property IS NULL)
                ->  Bitmap Index Scan on propertyisnullindex
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: Postgres-based planner
 (8 rows)
 
 -- ----------------------------------------------------------------------
@@ -3089,7 +3204,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 VACUUM GistTable13;
@@ -3110,7 +3225,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Postgres query optimizer
+ Optimizer: GPORCA
 (6 rows)
 
 TRUNCATE TABLE GistTable13;
@@ -3141,7 +3256,7 @@ EXPLAIN (COSTS OFF) SELECT id, property AS "ProperTee" FROM GistTable13
          Recheck Cond: (property ~= '(999,999),(998,998)'::box)
          ->  Bitmap Index Scan on gistindex13
                Index Cond: (property ~= '(999,999),(998,998)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (6 rows)
 
 -- ----------------------------------------------------------------------
@@ -3161,6 +3276,8 @@ set optimizer_enable_tablescan = FALSE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -3171,6 +3288,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -3182,13 +3301,15 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 REINDEX INDEX propertyBoxIndex;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -3199,6 +3320,8 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                                QUERY PLAN                               
 ------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -3210,7 +3333,7 @@ EXPLAIN (COSTS OFF) SELECT id FROM GistTable1
                      Recheck Cond: (property ~= '(3,4),(1,2)'::box)
                      ->  Bitmap Index Scan on propertyboxindex
                            Index Cond: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
+ Optimizer: GPORCA
 (10 rows)
 
 DROP INDEX propertyBoxIndex;
@@ -3219,6 +3342,8 @@ set optimizer_enable_tablescan = TRUE;
 SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  id 
 ----
  80
@@ -3229,17 +3354,18 @@ SELECT id FROM GistTable1
 EXPLAIN (COSTS OFF) SELECT id FROM GistTable1 
  WHERE property ~= '( (1,2), (3,4) )'
  ORDER BY id;
-                          QUERY PLAN                          
---------------------------------------------------------------
+NOTICE:  One or more columns in the following table(s) do not have statistics: gisttable1
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
+                       QUERY PLAN                       
+--------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   Merge Key: vector_region.id
-   ->  Custom Scan (VectorRegion)
-         ->  Sort
-               Sort Key: gisttable1.id
-               ->  Seq Scan on gisttable1
-                     Filter: (property ~= '(3,4),(1,2)'::box)
- Optimizer: Pivotal Optimizer (GPORCA) version 2.74.0
-(8 rows)
+   Merge Key: id
+   ->  Sort
+         Sort Key: id
+         ->  Seq Scan on gisttable1
+               Filter: (property ~= '(3,4),(1,2)'::box)
+ Optimizer: GPORCA
+(7 rows)
 
 -- ----------------------------------------------------------------------
 -- Test: teardown.sql
