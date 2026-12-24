@@ -265,7 +265,7 @@ int			gp_vectorized_join_bar_scale = 50;
 int			gp_vectorized_force_join_floor = 2000;
 double		gp_vectorized_force_join_selectivity = 0.002;
 bool		gp_vectorized_explain_decisions = false;
-bool		gp_vectorized_spill_join = false;
+bool		gp_vectorized_spill_join = true;
 
 /* Optimizer related gucs */
 bool		optimizer;
@@ -1858,7 +1858,7 @@ struct config_bool ConfigureNamesBool_gp[] =
 			GUC_NOT_IN_SAMPLE
 		},
 		&gp_vectorized_spill_join,
-		false, NULL, NULL
+		true, NULL, NULL
 	},
 
 	{
