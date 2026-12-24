@@ -245,3 +245,67 @@ RESET statement_mem;
 RESET gp_vectorized_execution;
 DROP TABLE vsj_l;
 DROP TABLE vsj_r;
+-- A rescannable multi-batch join: the nested loop semi join stops the
+-- inner pull after the first match and rescans it per outer row, and the
+-- spill probe replays its partitions once per pass.  A rescannable join
+-- therefore stays with the row machine; every outer value must still find
+-- its matches in the spilled join output.
+CREATE TABLE vsj_outer (o int) DISTRIBUTED REPLICATED;
+CREATE TABLE vsj_inner (i1 int, i2 int) DISTRIBUTED REPLICATED;
+CREATE TABLE vsj_loops (x int) DISTRIBUTED REPLICATED;
+-- skew: values below 20 are much more common on the probe side
+INSERT INTO vsj_outer SELECT i % 1000 FROM generate_series(1, 100000) i;
+INSERT INTO vsj_outer SELECT i % 20 FROM generate_series(1, 10000) i;
+INSERT INTO vsj_inner SELECT i % 10000, i % 10000 FROM generate_series(1, 50000) i;
+ANALYZE vsj_outer;
+ANALYZE vsj_inner;
+-- the row order matters: only the first row is processed before any
+-- rescan, and ANALYZE after it tricks the planner into the nested loop
+INSERT INTO vsj_loops VALUES (11);
+ANALYZE vsj_loops;
+INSERT INTO vsj_loops SELECT generate_series(101, 105);
+INSERT INTO vsj_loops VALUES (14), (15);
+SET statement_mem = '1MB';
+SET optimizer = off;
+SET enable_nestloop = on;
+SET gp_vectorized_execution = force;
+SET gp_vectorized_spill_join = on;
+SELECT x FROM vsj_loops
+WHERE x IN (SELECT i2 FROM vsj_outer JOIN vsj_inner ON o = i1)
+ORDER BY x;
+  x  
+-----
+  11
+  14
+  15
+ 101
+ 102
+ 103
+ 104
+ 105
+(8 rows)
+
+SET gp_vectorized_spill_join = off;
+SELECT x FROM vsj_loops
+WHERE x IN (SELECT i2 FROM vsj_outer JOIN vsj_inner ON o = i1)
+ORDER BY x;
+  x  
+-----
+  11
+  14
+  15
+ 101
+ 102
+ 103
+ 104
+ 105
+(8 rows)
+
+RESET gp_vectorized_spill_join;
+RESET gp_vectorized_execution;
+RESET statement_mem;
+RESET optimizer;
+RESET enable_nestloop;
+DROP TABLE vsj_outer;
+DROP TABLE vsj_inner;
+DROP TABLE vsj_loops;

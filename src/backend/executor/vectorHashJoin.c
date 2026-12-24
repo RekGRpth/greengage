@@ -1775,7 +1775,8 @@ VectorHashJoinBuild(VectorHashJoinState *state)
 	if (gp_vectorized_spill_join &&
 		hashtable->nbatch > 1 &&
 		hashtable->parallel_state == NULL &&
-		!state->fill_inner)
+		!state->fill_inner &&
+		!state->hj->reuse_hashtable)
 	{
 		vhj_spill_free_parts(state);
 		vhj_spill_init(state, hashtable);
@@ -2059,6 +2060,17 @@ VectorHashJoinReset(VectorHashJoinState *state)
 		state->hj->hj_HashTable = NULL;
 		hashNode->hashtable = NULL;
 		state->spill_probe = false;
+
+		/*
+		 * The rebuild re-pulls the build side, but the region boundary
+		 * swallowed the squelch: the inner chain sits at its end-of-stream
+		 * state with righttree->squelched clear, so ExecReScanHashJoin's
+		 * squelched-righttree shortcut would leave it there and the
+		 * rebuilt table would come out empty.  Rescan the build side
+		 * here, the way the row machine's rebuild branch does.
+		 */
+		if (state->hj->js.ps.righttree->chgParam == NULL)
+			ExecReScan(state->hj->js.ps.righttree);
 	}
 	ExecReScanHashJoin(state->hj);
 	VectorHashJoinBatchReset(state);
