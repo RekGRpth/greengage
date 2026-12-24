@@ -379,17 +379,16 @@ explain (costs off)
 select * from
 (select a from generate_series(1, 10)a) x, t_hashdist
 where x.a > random();
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                       QUERY PLAN                                       
+----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
          Join Filter: true
+         ->  Result
+               Filter: ((generate_series.generate_series)::double precision > random())
+               ->  Function Scan on generate_series
          ->  Seq Scan on t_hashdist
-         ->  Materialize
-               ->  Result
-                     Filter: ((generate_series.generate_series)::double precision > random())
-                     ->  Function Scan on generate_series
-(9 rows)
+(8 rows)
 
 ---- join qual
 explain (costs off) select * from
@@ -440,8 +439,8 @@ explain (costs off) select * from t_hashdist where a in (select random()::int fr
 -- subplan
 explain (costs off, verbose) select * from
 t_hashdist left join (select a from generate_series(1, 10) a) x on t_hashdist.a > any (select random() from generate_series(1, 10));
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: t_hashdist.a, t_hashdist.b, t_hashdist.c, a.a
    ->  Nested Loop Left Join
@@ -473,7 +472,7 @@ explain (costs off) select * from t_hashdist cross join (select random () from g
                ->  Seq Scan on t_hashdist
          ->  Materialize
                ->  Result
-                     One-Time Filter: (gp_execution_segment() = 0)
+                     One-Time Filter: (gp_execution_segment() = 2)
                      ->  Function Scan on generate_series
 (10 rows)
 
@@ -768,8 +767,8 @@ explain (costs off, verbose) with cte as (
     select a * random() as a from generate_series(1, 5) a
 )
 select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
-                                          QUERY PLAN                                          
-----------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Sequence
    Output: share0_ref3.a, t_hashdist.b, t_hashdist.c
    ->  Shared Scan (share slice:id 0:0)
@@ -810,8 +809,8 @@ explain (costs off, verbose) with cte as (
     select a, count(*) from generate_series(1, 5) a group by a having count(*) > random()
 )
 select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
-                                                     QUERY PLAN                                                      
----------------------------------------------------------------------------------------------------------------------
+                                                                      QUERY PLAN                                                                      
+------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: share0_ref3.generate_series, share0_ref3.count, t_hashdist.b, t_hashdist.c, share0_ref2.count
    ->  Sequence
@@ -820,7 +819,7 @@ select * from cte join (select * from t_hashdist join cte using(a)) b using(a);
                Output: share0_ref1.generate_series, share0_ref1.count
                ->  Result
                      Output: generate_series.generate_series, (count())
-                     One-Time Filter: (gp_execution_segment() = 1)
+                     One-Time Filter: (gp_execution_segment() = 2)
                      ->  Result
                            Output: generate_series.generate_series, (count())
                            Filter: (((count()))::double precision > random())
@@ -857,8 +856,8 @@ explain (costs off, verbose) with cte as (
     select a, a * random() from generate_series(1, 5) a
 )
 select * from cte join t_hashdist using(a);
-                                                       QUERY PLAN                                                        
--------------------------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Sequence
    Output: share0_ref2.generate_series, share0_ref2."?column?", t_hashdist.b, t_hashdist.c
    ->  Shared Scan (share slice:id 0:0)
@@ -886,8 +885,8 @@ explain (costs off, verbose) with cte as (
     select a, count(*) from generate_series(1, 5) a group by a having count(*) > random()
 )
 select * from cte join t_hashdist using(a);
-                                            QUERY PLAN                                            
---------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: share0_ref2.generate_series, share0_ref2.count, t_hashdist.b, t_hashdist.c
    ->  Sequence
@@ -925,8 +924,8 @@ explain (costs off, verbose) select * from (
     select random() as a from generate_series(1, 5)
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                            QUERY PLAN                                             
----------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: (random()), t_hashdist.a, t_hashdist.b, t_hashdist.c
    ->  Hash Join
@@ -964,8 +963,8 @@ explain (costs off, verbose) select * from (
     select a, count(*) from generate_series(1, 5) a group by a
 )
 a join t_hashdist on a.a = t_hashdist.a;
-                                              QUERY PLAN                                              
-------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: generate_series.generate_series, (count()), t_hashdist.a, t_hashdist.b, t_hashdist.c
    ->  Hash Join
@@ -1003,8 +1002,8 @@ a join t_hashdist on a.a = t_hashdist.a;
 explain (costs off, verbose) select * from (
     SELECT count(*) as a FROM anytable_out( TABLE( SELECT random()::int from generate_series(1, 5) a ) )
 ) a join t_hashdist using(a);
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: (count(*)), t_hashdist.b, t_hashdist.c
    ->  Hash Join
@@ -1031,8 +1030,8 @@ explain (costs off, verbose) select * from (
     SELECT anytable_out::varchar::int as a, count(*) FROM anytable_out( TABLE( SELECT * from generate_series(1, 5) a ) )
     group by a having count(*) > random()
 ) a join t_hashdist using(a);
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
+                                                          QUERY PLAN                                                           
+-------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: (((anytable_out)::character varying)::integer), (count(*)), t_hashdist.b, t_hashdist.c
    ->  Hash Join
