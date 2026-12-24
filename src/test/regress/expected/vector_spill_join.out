@@ -1,0 +1,311 @@
+-- ---- Vector spill join parity canary ----
+-- The vector hash join probe normally falls back to the row executor as
+-- soon as the hash table outgrows statement_mem.  With
+-- gp_vectorized_spill_join the probe stays batch-true across the spill
+-- batches.  This battery pins result parity of the spilling probe
+-- against the fallback over mixed widths, nulls and duplicates, under
+-- both planners.
+CREATE TABLE vsj_l (k int, a numeric, t text) DISTRIBUTED BY (k);
+CREATE TABLE vsj_r (k int, v int8) DISTRIBUTED BY (k);
+INSERT INTO vsj_l SELECT i % 7000,
+  CASE WHEN i % 13 = 0 THEN NULL ELSE (i % 1000)::numeric * 1.25 END,
+  CASE WHEN i % 17 = 0 THEN NULL ELSE 'row-' || (i % 900) END
+FROM generate_series(1, 120000) i;
+INSERT INTO vsj_r SELECT i % 7000,
+  CASE WHEN i % 11 = 0 THEN NULL ELSE i::int8 END
+FROM generate_series(1, 30000) i;
+ANALYZE vsj_l;
+ANALYZE vsj_r;
+SET optimizer = on;
+SET gp_vectorized_execution = force;
+SET statement_mem = '2MB';
+-- the spilling probe: batch-true across partitions
+SET gp_vectorized_spill_join = on;
+SELECT l.k, count(*), sum(l.a), max(r.v), min(l.t)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k
+GROUP BY l.k ORDER BY l.k LIMIT 40;
+ k  | count |   sum   |  max  |   min   
+----+-------+---------+-------+---------
+  0 |    68 |    0.00 | 28000 | row-0
+  1 |    90 |  100.00 | 28001 | row-1
+  2 |    90 |  200.00 | 28002 | row-102
+  3 |    90 |  318.75 | 28003 | row-103
+  4 |    90 |  425.00 | 28004 | row-104
+  5 |    90 |  531.25 | 28005 | row-105
+  6 |    90 |  637.50 | 21006 | row-106
+  7 |    90 |  700.00 | 28007 | row-107
+  8 |    90 |  800.00 | 28008 | row-108
+  9 |    90 |  956.25 | 28009 | row-109
+ 10 |    90 | 1062.50 | 28010 | row-10
+ 11 |    90 | 1168.75 | 28011 | row-11
+ 12 |    90 | 1275.00 | 28012 | row-112
+ 13 |    90 | 1300.00 | 28013 | row-113
+ 14 |    90 | 1400.00 | 28014 | row-114
+ 15 |    90 | 1500.00 | 28015 | row-115
+ 16 |    90 | 1700.00 | 28016 | row-116
+ 17 |    90 | 1806.25 | 21017 | row-117
+ 18 |    90 | 1912.50 | 28018 | row-118
+ 19 |    90 | 2018.75 | 28019 | row-119
+ 20 |    90 | 2000.00 | 28020 | row-120
+ 21 |    90 | 2100.00 | 28021 | row-121
+ 22 |    90 | 2337.50 | 28022 | row-122
+ 23 |    90 | 2443.75 | 28023 | row-123
+ 24 |    90 | 2550.00 | 28024 | row-124
+ 25 |    90 | 2656.25 | 28025 | row-125
+ 26 |    90 | 2600.00 | 28026 | row-126
+ 27 |    90 | 2700.00 | 28027 | row-127
+ 28 |    90 | 2800.00 | 21028 | row-128
+ 29 |    90 | 3081.25 | 28029 | row-129
+ 30 |    90 | 3187.50 | 28030 | row-130
+ 31 |    90 | 3293.75 | 28031 | row-131
+ 32 |    90 | 3400.00 | 28032 | row-132
+ 33 |    90 | 3300.00 | 28033 | row-133
+ 34 |    90 | 3400.00 | 28034 | row-134
+ 35 |    90 | 3718.75 | 28035 | row-135
+ 36 |    90 | 3825.00 | 28036 | row-136
+ 37 |    90 | 3931.25 | 28037 | row-137
+ 38 |    90 | 4037.50 | 28038 | row-138
+ 39 |    90 | 3900.00 | 21039 | row-139
+(40 rows)
+
+SELECT sum(l.a), sum(r.v), count(DISTINCT l.k)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k;
+     sum      |    sum     | count 
+--------------+------------+-------
+ 296823565.00 | 7020589473 |  7000
+(1 row)
+
+-- the same join through the row-executor fallback
+SET gp_vectorized_spill_join = off;
+SELECT l.k, count(*), sum(l.a), max(r.v), min(l.t)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k
+GROUP BY l.k ORDER BY l.k LIMIT 40;
+ k  | count |   sum   |  max  |   min   
+----+-------+---------+-------+---------
+  0 |    68 |    0.00 | 28000 | row-0
+  1 |    90 |  100.00 | 28001 | row-1
+  2 |    90 |  200.00 | 28002 | row-102
+  3 |    90 |  318.75 | 28003 | row-103
+  4 |    90 |  425.00 | 28004 | row-104
+  5 |    90 |  531.25 | 28005 | row-105
+  6 |    90 |  637.50 | 21006 | row-106
+  7 |    90 |  700.00 | 28007 | row-107
+  8 |    90 |  800.00 | 28008 | row-108
+  9 |    90 |  956.25 | 28009 | row-109
+ 10 |    90 | 1062.50 | 28010 | row-10
+ 11 |    90 | 1168.75 | 28011 | row-11
+ 12 |    90 | 1275.00 | 28012 | row-112
+ 13 |    90 | 1300.00 | 28013 | row-113
+ 14 |    90 | 1400.00 | 28014 | row-114
+ 15 |    90 | 1500.00 | 28015 | row-115
+ 16 |    90 | 1700.00 | 28016 | row-116
+ 17 |    90 | 1806.25 | 21017 | row-117
+ 18 |    90 | 1912.50 | 28018 | row-118
+ 19 |    90 | 2018.75 | 28019 | row-119
+ 20 |    90 | 2000.00 | 28020 | row-120
+ 21 |    90 | 2100.00 | 28021 | row-121
+ 22 |    90 | 2337.50 | 28022 | row-122
+ 23 |    90 | 2443.75 | 28023 | row-123
+ 24 |    90 | 2550.00 | 28024 | row-124
+ 25 |    90 | 2656.25 | 28025 | row-125
+ 26 |    90 | 2600.00 | 28026 | row-126
+ 27 |    90 | 2700.00 | 28027 | row-127
+ 28 |    90 | 2800.00 | 21028 | row-128
+ 29 |    90 | 3081.25 | 28029 | row-129
+ 30 |    90 | 3187.50 | 28030 | row-130
+ 31 |    90 | 3293.75 | 28031 | row-131
+ 32 |    90 | 3400.00 | 28032 | row-132
+ 33 |    90 | 3300.00 | 28033 | row-133
+ 34 |    90 | 3400.00 | 28034 | row-134
+ 35 |    90 | 3718.75 | 28035 | row-135
+ 36 |    90 | 3825.00 | 28036 | row-136
+ 37 |    90 | 3931.25 | 28037 | row-137
+ 38 |    90 | 4037.50 | 28038 | row-138
+ 39 |    90 | 3900.00 | 21039 | row-139
+(40 rows)
+
+SELECT sum(l.a), sum(r.v), count(DISTINCT l.k)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k;
+     sum      |    sum     | count 
+--------------+------------+-------
+ 296823565.00 | 7020589473 |  7000
+(1 row)
+
+-- an anti-join shape: the probe keeps batches while nothing matches
+SET gp_vectorized_spill_join = on;
+SELECT count(*) FROM vsj_l l
+WHERE NOT EXISTS (SELECT 1 FROM vsj_r r WHERE r.k = l.k AND r.v = 42);
+ count  
+--------
+ 119982
+(1 row)
+
+RESET gp_vectorized_spill_join;
+-- the same battery under the Postgres planner's force capture
+SET optimizer = off;
+SET gp_vectorized_spill_join = on;
+SELECT l.k, count(*), sum(l.a), max(r.v)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k
+GROUP BY l.k ORDER BY l.k LIMIT 40;
+ k  | count |   sum   |  max  
+----+-------+---------+-------
+  0 |    68 |    0.00 | 28000
+  1 |    90 |  100.00 | 28001
+  2 |    90 |  200.00 | 28002
+  3 |    90 |  318.75 | 28003
+  4 |    90 |  425.00 | 28004
+  5 |    90 |  531.25 | 28005
+  6 |    90 |  637.50 | 21006
+  7 |    90 |  700.00 | 28007
+  8 |    90 |  800.00 | 28008
+  9 |    90 |  956.25 | 28009
+ 10 |    90 | 1062.50 | 28010
+ 11 |    90 | 1168.75 | 28011
+ 12 |    90 | 1275.00 | 28012
+ 13 |    90 | 1300.00 | 28013
+ 14 |    90 | 1400.00 | 28014
+ 15 |    90 | 1500.00 | 28015
+ 16 |    90 | 1700.00 | 28016
+ 17 |    90 | 1806.25 | 21017
+ 18 |    90 | 1912.50 | 28018
+ 19 |    90 | 2018.75 | 28019
+ 20 |    90 | 2000.00 | 28020
+ 21 |    90 | 2100.00 | 28021
+ 22 |    90 | 2337.50 | 28022
+ 23 |    90 | 2443.75 | 28023
+ 24 |    90 | 2550.00 | 28024
+ 25 |    90 | 2656.25 | 28025
+ 26 |    90 | 2600.00 | 28026
+ 27 |    90 | 2700.00 | 28027
+ 28 |    90 | 2800.00 | 21028
+ 29 |    90 | 3081.25 | 28029
+ 30 |    90 | 3187.50 | 28030
+ 31 |    90 | 3293.75 | 28031
+ 32 |    90 | 3400.00 | 28032
+ 33 |    90 | 3300.00 | 28033
+ 34 |    90 | 3400.00 | 28034
+ 35 |    90 | 3718.75 | 28035
+ 36 |    90 | 3825.00 | 28036
+ 37 |    90 | 3931.25 | 28037
+ 38 |    90 | 4037.50 | 28038
+ 39 |    90 | 3900.00 | 21039
+(40 rows)
+
+SET gp_vectorized_spill_join = off;
+SELECT l.k, count(*), sum(l.a), max(r.v)
+FROM vsj_l l JOIN vsj_r r ON l.k = r.k
+GROUP BY l.k ORDER BY l.k LIMIT 40;
+ k  | count |   sum   |  max  
+----+-------+---------+-------
+  0 |    68 |    0.00 | 28000
+  1 |    90 |  100.00 | 28001
+  2 |    90 |  200.00 | 28002
+  3 |    90 |  318.75 | 28003
+  4 |    90 |  425.00 | 28004
+  5 |    90 |  531.25 | 28005
+  6 |    90 |  637.50 | 21006
+  7 |    90 |  700.00 | 28007
+  8 |    90 |  800.00 | 28008
+  9 |    90 |  956.25 | 28009
+ 10 |    90 | 1062.50 | 28010
+ 11 |    90 | 1168.75 | 28011
+ 12 |    90 | 1275.00 | 28012
+ 13 |    90 | 1300.00 | 28013
+ 14 |    90 | 1400.00 | 28014
+ 15 |    90 | 1500.00 | 28015
+ 16 |    90 | 1700.00 | 28016
+ 17 |    90 | 1806.25 | 21017
+ 18 |    90 | 1912.50 | 28018
+ 19 |    90 | 2018.75 | 28019
+ 20 |    90 | 2000.00 | 28020
+ 21 |    90 | 2100.00 | 28021
+ 22 |    90 | 2337.50 | 28022
+ 23 |    90 | 2443.75 | 28023
+ 24 |    90 | 2550.00 | 28024
+ 25 |    90 | 2656.25 | 28025
+ 26 |    90 | 2600.00 | 28026
+ 27 |    90 | 2700.00 | 28027
+ 28 |    90 | 2800.00 | 21028
+ 29 |    90 | 3081.25 | 28029
+ 30 |    90 | 3187.50 | 28030
+ 31 |    90 | 3293.75 | 28031
+ 32 |    90 | 3400.00 | 28032
+ 33 |    90 | 3300.00 | 28033
+ 34 |    90 | 3400.00 | 28034
+ 35 |    90 | 3718.75 | 28035
+ 36 |    90 | 3825.00 | 28036
+ 37 |    90 | 3931.25 | 28037
+ 38 |    90 | 4037.50 | 28038
+ 39 |    90 | 3900.00 | 21039
+(40 rows)
+
+RESET gp_vectorized_spill_join;
+RESET optimizer;
+RESET statement_mem;
+RESET gp_vectorized_execution;
+DROP TABLE vsj_l;
+DROP TABLE vsj_r;
+-- A rescannable multi-batch join: the nested loop semi join stops the
+-- inner pull after the first match and rescans it per outer row, and the
+-- spill probe replays its partitions once per pass.  A rescannable join
+-- therefore stays with the row machine; every outer value must still find
+-- its matches in the spilled join output.
+CREATE TABLE vsj_outer (o int) DISTRIBUTED REPLICATED;
+CREATE TABLE vsj_inner (i1 int, i2 int) DISTRIBUTED REPLICATED;
+CREATE TABLE vsj_loops (x int) DISTRIBUTED REPLICATED;
+-- skew: values below 20 are much more common on the probe side
+INSERT INTO vsj_outer SELECT i % 1000 FROM generate_series(1, 100000) i;
+INSERT INTO vsj_outer SELECT i % 20 FROM generate_series(1, 10000) i;
+INSERT INTO vsj_inner SELECT i % 10000, i % 10000 FROM generate_series(1, 50000) i;
+ANALYZE vsj_outer;
+ANALYZE vsj_inner;
+-- the row order matters: only the first row is processed before any
+-- rescan, and ANALYZE after it tricks the planner into the nested loop
+INSERT INTO vsj_loops VALUES (11);
+ANALYZE vsj_loops;
+INSERT INTO vsj_loops SELECT generate_series(101, 105);
+INSERT INTO vsj_loops VALUES (14), (15);
+SET statement_mem = '1MB';
+SET optimizer = off;
+SET enable_nestloop = on;
+SET gp_vectorized_execution = force;
+SET gp_vectorized_spill_join = on;
+SELECT x FROM vsj_loops
+WHERE x IN (SELECT i2 FROM vsj_outer JOIN vsj_inner ON o = i1)
+ORDER BY x;
+  x  
+-----
+  11
+  14
+  15
+ 101
+ 102
+ 103
+ 104
+ 105
+(8 rows)
+
+SET gp_vectorized_spill_join = off;
+SELECT x FROM vsj_loops
+WHERE x IN (SELECT i2 FROM vsj_outer JOIN vsj_inner ON o = i1)
+ORDER BY x;
+  x  
+-----
+  11
+  14
+  15
+ 101
+ 102
+ 103
+ 104
+ 105
+(8 rows)
+
+RESET gp_vectorized_spill_join;
+RESET gp_vectorized_execution;
+RESET statement_mem;
+RESET optimizer;
+RESET enable_nestloop;
+DROP TABLE vsj_outer;
+DROP TABLE vsj_inner;
+DROP TABLE vsj_loops;

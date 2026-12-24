@@ -121,6 +121,7 @@
 #include "executor/instrument.h"	/* Instrumentation */
 #include "executor/nodeHash.h"
 #include "executor/nodeHashjoin.h"
+#include "executor/vectorHashJoin.h"
 #include "miscadmin.h"
 #include "pgstat.h"
 #include "utils/memutils.h"
@@ -130,20 +131,7 @@
 #include "miscadmin.h"			/* work_mem */
 #include "utils/faultinjector.h"
 
-/*
- * States of the ExecHashJoin state machine
- */
-#define HJ_BUILD_HASHTABLE		1
-#define HJ_NEED_NEW_OUTER		2
-#define HJ_SCAN_BUCKET			3
-#define HJ_FILL_OUTER_TUPLE		4
-#define HJ_FILL_INNER_TUPLES	5
-#define HJ_NEED_NEW_BATCH		6
-
-/* Returns true if doing null-fill on outer relation */
-#define HJ_FILL_OUTER(hjstate)	((hjstate)->hj_NullInnerTupleSlot != NULL)
-/* Returns true if doing null-fill on inner relation */
-#define HJ_FILL_INNER(hjstate)	((hjstate)->hj_NullOuterTupleSlot != NULL)
+#include "executor/vectorHashJoinProbe.h"
 
 
 static TupleTableSlot *ExecHashJoinOuterGetTuple(PlanState *outerNode,
@@ -152,11 +140,11 @@ static TupleTableSlot *ExecHashJoinOuterGetTuple(PlanState *outerNode,
 static TupleTableSlot *ExecParallelHashJoinOuterGetTuple(PlanState *outerNode,
 														 HashJoinState *hjstate,
 														 uint32 *hashvalue);
-static TupleTableSlot *ExecHashJoinGetSavedTuple(HashJoinState *hjstate,
+TupleTableSlot *ExecHashJoinGetSavedTuple(HashJoinState *hjstate,
 												 BufFile *file,
 												 uint32 *hashvalue,
 												 TupleTableSlot *tupleSlot);
-static bool ExecHashJoinNewBatch(HashJoinState *hjstate);
+bool ExecHashJoinNewBatch(HashJoinState *hjstate);
 #ifdef USE_ASSERT_CHECKING
 static bool isNotDistinctJoin(List *qualList);
 #endif
@@ -166,7 +154,7 @@ static void ExecParallelHashJoinPartitionOuter(HashJoinState *node);
 static void ReleaseHashTable(HashJoinState *node);
 
 static void SpillCurrentBatch(HashJoinState *node);
-static bool ExecHashJoinReloadHashTable(HashJoinState *hjstate);
+bool ExecHashJoinReloadHashTable(HashJoinState *hjstate);
 static void ExecEagerFreeHashJoin(HashJoinState *node);
 
 static inline void SaveWorkFileSetStatsInfo(HashJoinTable hashtable);
@@ -1194,7 +1182,7 @@ ExecParallelHashJoinOuterGetTuple(PlanState *outerNode,
  *
  * Returns true if successful, false if there are no more batches.
  */
-static bool
+bool
 ExecHashJoinNewBatch(HashJoinState *hjstate)
 {
 	HashJoinTable hashtable = hjstate->hj_HashTable;
@@ -1565,7 +1553,7 @@ ExecHashJoinSaveTuple(PlanState *ps, MinimalTuple tuple, uint32 hashvalue,
  * On success, *hashvalue is set to the tuple's hash value, and the tuple
  * itself is stored in the given slot.
  */
-static TupleTableSlot *
+TupleTableSlot *
 ExecHashJoinGetSavedTuple(HashJoinState *hjstate,
 						  BufFile *file,
 						  uint32 *hashvalue,
@@ -1873,7 +1861,7 @@ SpillCurrentBatch(HashJoinState *node)
 	}
 }
 
-static bool
+bool
 ExecHashJoinReloadHashTable(HashJoinState *hjstate)
 {
 	HashState  *hashState = (HashState *) innerPlanState(hjstate);
@@ -2157,3 +2145,4 @@ static inline void SaveWorkFileSetStatsInfo(HashJoinTable hashtable)
 		hashtable->workset_compression_buf_total = work_set->compression_buf_total;
 	}
 }
+

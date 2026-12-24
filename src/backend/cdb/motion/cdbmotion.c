@@ -21,6 +21,9 @@
 #include "libpq-int.h"
 #include "cdb/cdbconn.h"
 #include "cdb/cdbmotion.h"
+#include "cdb/motionVectorInternal.h"
+#include "executor/vectorBatch.h"
+#include "access/htup_details.h"
 #include "cdb/cdbvars.h"
 #include "cdb/htupfifo.h"
 #include "cdb/ml_ipc.h"
@@ -43,17 +46,18 @@ int			Gp_max_tuple_chunk_size;
  *
  * static TupleChunkListItemData s_eos_chunk_data = {NULL, TUPLE_CHUNK_HEADER_SIZE, NULL, "                "};
  */
-static uint8 s_eos_buffer[sizeof(TupleChunkListItemData) + 8];
-static TupleChunkListItem s_eos_chunk_data = (TupleChunkListItem) s_eos_buffer;
+uint8 s_eos_buffer[sizeof(TupleChunkListItemData) + 8];
+TupleChunkListItem s_eos_chunk_data = (TupleChunkListItem) s_eos_buffer;
 
 /*
  * HELPER FUNCTION DECLARATIONS
  */
-static MotionNodeEntry *getMotionNodeEntry(MotionLayerState *mlStates, int16 motNodeID);
+MotionNodeEntry *getMotionNodeEntry(MotionLayerState *mlStates, int16 motNodeID);
 static ChunkSorterEntry *getChunkSorterEntry(MotionLayerState *mlStates,
 					MotionNodeEntry *motNodeEntry,
 					int16 srcRoute);
-static void addChunkToSorter(ChunkTransportState *transportStates,
+static void addChunkToSorter(MotionLayerState *mlStates,
+							 ChunkTransportState *transportStates,
 							 MotionNodeEntry *pMNEntry,
 							 TupleChunkListItem tcItem,
 							 int16 motNodeID,
@@ -62,7 +66,7 @@ static void addChunkToSorter(ChunkTransportState *transportStates,
 							 MotionConn *conn,
 							 int16 srcRoute);
 
-static void processIncomingChunks(MotionLayerState *mlStates,
+void processIncomingChunks(MotionLayerState *mlStates,
 					  ChunkTransportState *transportStates,
 					  MotionNodeEntry *pMNEntry,
 					  int16 motNodeID,
@@ -72,7 +76,7 @@ static inline void reconstructTuple(MotionNodeEntry *pMNEntry, ChunkSorterEntry 
 
 /* Stats-function declarations. */
 static void statSendTuple(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry, TupleChunkList tcList);
-static void statSendEOS(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry);
+void statSendEOS(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry);
 static void statChunksProcessed(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry, int chunksProcessed, int chunkBytes, int tupleBytes);
 static void statNewTupleArrived(MotionNodeEntry *pMNEntry, ChunkSorterEntry *pCSEntry);
 static void statRecvTuple(MotionNodeEntry *pMNEntry, ChunkSorterEntry *pCSEntry);
@@ -278,6 +282,7 @@ UpdateMotionLayerNode(MotionLayerState *mlStates, int16 motNodeID, bool preserve
 	{
 		/* Create a tuple-store for the motion node's incoming tuples. */
 		pEntry->ready_tuples = htfifo_create();
+		/* ready_batch_head/tail stay NULL: mnEntries is zero-allocated */
 	}
 	else
 		pEntry->ready_tuples = NULL;
@@ -521,35 +526,6 @@ SendTuple(MotionLayerState *mlStates,
 	return rc;
 }
 
-/*
- * Sends a token to all peer Motion Nodes, indicating that this motion
- * node has no more tuples to send out.
- */
-void
-SendEndOfStream(MotionLayerState *mlStates,
-				ChunkTransportState *transportStates,
-				int motNodeID)
-{
-	MotionNodeEntry *pMNEntry;
-
-	/*
-	 * Pull up the motion node entry with the node's details.  This includes
-	 * details that affect sending, such as whether the motion node needs to
-	 * include backup segment-dbs.
-	 */
-	pMNEntry = getMotionNodeEntry(mlStates, motNodeID);
-
-	transportStates->SendEos(transportStates, motNodeID, s_eos_chunk_data);
-
-	/*
-	 * We increment our own "stream-ends received" count when we send our own,
-	 * as well as when we receive one.
-	 */
-	pMNEntry->num_stream_ends_recvd++;
-
-	/* We record EOS as if a tuple were sent. */
-	statSendEOS(mlStates, pMNEntry);
-}
 
 /*
  * Receive one tuple from a sender. An unordered receiver will call this with
@@ -595,10 +571,29 @@ RecvTupleFrom(MotionLayerState *mlStates,
 
 	for (;;)
 	{
+		/*
+		 * A pending batch vends first: batch chunks and tuple chunks
+		 * never mix on one stream, so the two sources cannot both be
+		 * non-empty.
+		 */
+		if (pMNEntry->pending_batch != NULL)
+		{
+			tuple = VendPendingBatchTuple(pMNEntry);
+			if (tuple)
+				break;
+			continue;
+		}
 		/* Get the next tuple from the FIFO, if one is available. */
 		tuple = htfifo_gettuple(ReadyList);
 		if (tuple)
 			break;
+
+		/* row-wise consumers drain vectorized streams via tuples */
+		if (pMNEntry->ready_batch_head != NULL)
+		{
+			TakePendingBatch(pMNEntry);
+			continue;
+		}
 
 		/*
 		 * We need to get more chunks before we have a full tuple to return. Loop
@@ -636,7 +631,7 @@ RecvTupleFrom(MotionLayerState *mlStates,
  * seems like a good idea.  For example, it can be called sometime
  * during send-tuple operations as well.
  */
-static void
+void
 processIncomingChunks(MotionLayerState *mlStates,
 					  ChunkTransportState *transportStates,
 					  MotionNodeEntry *pMNEntry,
@@ -697,7 +692,8 @@ processIncomingChunks(MotionLayerState *mlStates,
 		}
 
 		/* Stick the chunk into the sorter. */
-		addChunkToSorter(transportStates,
+		addChunkToSorter(mlStates,
+						 transportStates,
 						 pMNEntry,
 						 tcItem,
 						 motNodeID,
@@ -841,6 +837,11 @@ EndMotionLayerNode(MotionLayerState *mlStates, int16 motNodeID, bool flushCommLa
 	FreeTupleDesc(pMNEntry->tuple_desc);
 	if (!pMNEntry->preserve_order)
 		htfifo_destroy(pMNEntry->ready_tuples);
+	if (pMNEntry->pending_batch != NULL)
+	{
+		VectorBatchDestroy(pMNEntry->pending_batch);
+		pMNEntry->pending_batch = NULL;
+	}
 
 	pMNEntry->valid = false;
 }
@@ -849,7 +850,7 @@ EndMotionLayerNode(MotionLayerState *mlStates, int16 motNodeID, bool flushCommLa
  * Helper function to get the motion node entry for a given ID.  NULL
  * is returned if the ID is unrecognized.
  */
-static MotionNodeEntry *
+MotionNodeEntry *
 getMotionNodeEntry(MotionLayerState *mlStates, int16 motNodeID)
 {
 	MotionNodeEntry *pMNEntry = NULL;
@@ -992,7 +993,8 @@ materializeChunk(TupleChunkListItem *tcItem)
  * appropriate list of chunks.
  */
 static void
-addChunkToSorter(ChunkTransportState *transportStates,
+addChunkToSorter(MotionLayerState *mlStates,
+				 ChunkTransportState *transportStates,
 				 MotionNodeEntry *pMNEntry,
 				 TupleChunkListItem tcItem,
 				 int16 motNodeID,
@@ -1088,6 +1090,64 @@ addChunkToSorter(ChunkTransportState *transportStates,
 
 			break;
 
+		case TC_BATCH_START:
+
+			if (chunkSorterEntry->chunk_list.num_chunks != 0)
+			{
+				ereport(ERROR,
+						(errcode(ERRCODE_GP_INTERCONNECTION_ERROR),
+						 errmsg("received TC_BATCH_START chunk from [src=%d,mn=%d] after partial data",
+								srcRoute, motNodeID)));
+			}
+
+			materializeChunk(&tcItem);
+			appendChunkToTCList(&chunkSorterEntry->chunk_list, tcItem);
+
+			break;
+
+		case TC_BATCH_MID:
+
+			if (chunkSorterEntry->chunk_list.num_chunks <= 0)
+			{
+				ereport(ERROR,
+						(errcode(ERRCODE_GP_INTERCONNECTION_ERROR),
+						 errmsg("received TC_BATCH_MID chunk from [src=%d,mn=%d] without leading batch data",
+								srcRoute, motNodeID)));
+			}
+
+			materializeChunk(&tcItem);
+			appendChunkToTCList(&chunkSorterEntry->chunk_list, tcItem);
+
+			break;
+
+		case TC_BATCH_END:
+
+			/*
+			 * A single-chunk batch arrives as a lone END carrying the
+			 * whole payload.
+			 */
+			if (chunkSorterEntry->chunk_list.num_chunks <= 0 &&
+				tcItem->chunk_length > TUPLE_CHUNK_HEADER_SIZE)
+			{
+				materializeChunk(&tcItem);
+				appendChunkToTCList(&chunkSorterEntry->chunk_list, tcItem);
+				reconstructBatch(mlStates, pMNEntry, chunkSorterEntry);
+				break;
+			}
+
+			if (chunkSorterEntry->chunk_list.num_chunks <= 0)
+			{
+				ereport(ERROR,
+						(errcode(ERRCODE_GP_INTERCONNECTION_ERROR),
+						 errmsg("received TC_BATCH_END chunk from [src=%d,mn=%d] without leading batch data",
+								srcRoute, motNodeID)));
+			}
+
+			appendChunkToTCList(&chunkSorterEntry->chunk_list, tcItem);
+			reconstructBatch(mlStates, pMNEntry, chunkSorterEntry);
+
+			break;
+
 		case TC_END_OF_STREAM:
 #ifdef AMS_VERBOSE_LOGGING
 			elog(LOG, "Got end-of-stream. motnode %d route %d", motNodeID, srcRoute);
@@ -1168,7 +1228,7 @@ statSendTuple(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry, TupleChunkL
 
 }
 
-static void
+void
 statSendEOS(MotionLayerState *mlStates, MotionNodeEntry *pMNEntry)
 {
 	AssertArg(pMNEntry != NULL);

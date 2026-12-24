@@ -238,6 +238,38 @@ init_tuplestore_state(ShareInputScanState *node, bool skip_waiting)
 }
 
 
+/*
+ * Pull the next tuple from the share's tuplestore into the caller's
+ * slot, running the same state machine as ExecShareInputScan.  The
+ * vector region's share leaf calls this directly: it drains the
+ * reader in batches and must bypass the per-row ExecProcNode hop.
+ */
+bool
+ShareInputScanPullSlot(ShareInputScanState *node, TupleTableSlot *slot)
+{
+	EState	   *estate = node->ss.ps.state;
+	ShareInputScan *sisc = (ShareInputScan *) node->ss.ps.plan;
+	bool		forward;
+
+	if (sisc->this_slice_id != currentSliceId && estate->es_plannedstmt->numSlices != 1)
+		elog(ERROR, "cannot execute alien Share Input Scan");
+
+	/* if first time call, need to initialize the tuplestore state.  */
+	if (!node->isready)
+		init_tuplestore_state(node, false);
+
+	if (sisc->discard_output)
+		return false;
+
+	Assert(!node->local_state->closed);
+
+	forward = ScanDirectionIsForward(estate->es_direction);
+	tuplestore_select_read_pointer(node->ts_state, node->ts_pos);
+
+	return tuplestore_gettupleslot_shareinput(node->ts_state, forward, slot);
+}
+
+
 /* ------------------------------------------------------------------
  * 	ExecShareInputScan
  * 	Retrieve a tuple from the ShareInputScan

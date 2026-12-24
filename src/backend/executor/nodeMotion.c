@@ -25,6 +25,9 @@
 #include "executor/execdebug.h"
 #include "executor/execUtils.h"
 #include "executor/nodeMotion.h"
+#include "optimizer/walkers.h"
+#include "executor/vectorBatch.h"
+#include "executor/nodeVectorRegion.h"
 #include "lib/binaryheap.h"
 #include "utils/tuplesort.h"
 #include "miscadmin.h"
@@ -49,11 +52,12 @@
  * FUNCTIONS PROTOTYPES
  */
 static TupleTableSlot *execMotionSender(MotionState *node);
+
 static TupleTableSlot *execMotionUnsortedReceiver(MotionState *node);
 static TupleTableSlot *execMotionSortedReceiver(MotionState *node);
 
 static int	CdbMergeComparator(Datum lhs, Datum rhs, void *context);
-static uint32 evalHashKey(ExprContext *econtext, List *hashkeys, CdbHash *h);
+uint32 evalHashKey(ExprContext *econtext, List *hashkeys, CdbHash *h);
 
 static void doSendEndOfStream(Motion *motion, MotionState *node);
 static void doSendTuple(Motion *motion, MotionState *node, TupleTableSlot *outerTupleSlot);
@@ -219,6 +223,21 @@ execMotionSender(MotionState *node)
 				motion->motionType == MOTIONTYPE_BROADCAST ||
 				(motion->motionType == MOTIONTYPE_EXPLICIT && motion->segidColIdx > 0));
 	Assert(node->ps.state->interconnect_context);
+
+	/*
+	 * A vectorized child region can feed this motion directly with
+	 * columnar batches: encode once and send one chunk sequence per
+	 * batch (per route for hash-redistribute).
+	 */
+	/*
+	 * Batch frames pay chunk decode plus a tuple formation per row on a
+	 * row consumer; a vector region consumer drinks them straight.
+	 */
+	if (node->consumer_is_batch && execMotionSenderBatch(node))
+	{
+		doSendEndOfStream(motion, node);
+		return NULL;
+	}
 
 	while (!done)
 	{
@@ -658,6 +677,60 @@ execMotionSortedReceiver(MotionState *node)
  * ----------------------------------------------------------------
  */
 
+/*
+ * Find the plan node that consumes this motion's output (the motion's
+ * parent in the plan tree) and report whether it consumes batches.  A
+ * batch-capable consumer is a vector region; every row executor pulls
+ * the motion through the per-row receiver path, where a batch stream
+ * pays chunk decode plus a tuple formation per row.  The dispatched
+ * plan is whole on every segment, so the sender can walk the consumer
+ * side of its own motion.
+ */
+typedef struct MotionParentContext
+{
+	plan_tree_base_prefix base;	/* must be first: the walker's subplan hook */
+	Plan	   *target;
+	Plan	   *parent;
+	bool		found;
+} MotionParentContext;
+
+static bool
+motion_parent_walker(Node *node, MotionParentContext *ctx)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, Motion) && (Plan *) node == ctx->target)
+	{
+		ctx->found = true;
+		return true;
+	}
+	if (IsA(node, Plan))
+	{
+		Plan	   *p = (Plan *) node;
+
+		if (p->lefttree == ctx->target || p->righttree == ctx->target)
+		{
+			ctx->parent = p;
+			ctx->found = true;
+			return true;
+		}
+	}
+	return plan_tree_walker(node, motion_parent_walker, ctx, false);
+}
+
+static bool
+motion_consumer_is_batch(MotionState *node)
+{
+	MotionParentContext ctx;
+
+	exec_init_plan_tree_base(&ctx.base, node->ps.state->es_plannedstmt);
+	ctx.target = (Plan *) node;
+	ctx.parent = NULL;
+	ctx.found = false;
+	motion_parent_walker((Node *) node->ps.state->es_plannedstmt->planTree, &ctx);
+	return !(ctx.found && IsA(ctx.parent, CustomScan));
+}
+
 MotionState *
 ExecInitMotion(Motion *node, EState *estate, int eflags)
 {
@@ -696,6 +769,7 @@ ExecInitMotion(Motion *node, EState *estate, int eflags)
 	motionstate->ps.ExecProcNode = ExecMotion;
 	motionstate->mstype = MOTIONSTATE_NONE;
 	motionstate->stopRequested = false;
+	motionstate->consumer_is_batch = true;
 	motionstate->hashExprs = NIL;
 	motionstate->cdbhash = NULL;
 
@@ -750,6 +824,7 @@ ExecInitMotion(Motion *node, EState *estate, int eflags)
 		{
 			/* this is send */
 			motionstate->mstype = MOTIONSTATE_SEND;
+			motionstate->consumer_is_batch = motion_consumer_is_batch(motionstate);
 		}
 		/* TODO: If neither sending nor receiving, don't bother to initialize. */
 	}
@@ -1298,4 +1373,44 @@ ExecSquelchMotion(MotionState *node)
 	SendStopMessage(node->ps.state->motionlayer_context,
 					node->ps.state->interconnect_context,
 					motion->motionID);
+}
+
+
+/*
+ * MotionState-facing batch receive for a vectorized consumer above
+ * this motion.  Returns a decoded batch, or NULL with *tuples_only set
+ * when the stream carries tuple chunks (caller falls back to rows), or
+ * NULL at end of stream.
+ */
+VectorBatch *
+MotionStateRecvBatch(MotionState *node, bool *tuples_only)
+{
+	Motion	   *motion = (Motion *) node->ps.plan;
+
+	if (node->stopRequested || motion->sendSorted ||
+		(node->ps.state->interconnect_context == NULL &&
+		 node->ps.state->es_interconnect_is_setup))
+	{
+		if (tuples_only != NULL)
+			*tuples_only = true;	/* let the caller use rows */
+		return NULL;
+	}
+
+	if (node->ps.state->interconnect_context == NULL)
+	{
+		/* same graceful-abort scenario as execMotionUnsortedReceiver */
+		if (!node->ps.state->es_interconnect_is_setup &&
+			node->ps.state->dispatcherState &&
+			!node->ps.state->es_got_eos)
+		{
+			if (tuples_only != NULL)
+				*tuples_only = true;
+			return NULL;
+		}
+		ereport(ERROR, (errmsg("Interconnect is down unexpectedly.")));
+	}
+
+	return RecvBatchFrom(node->ps.state->motionlayer_context,
+						 node->ps.state->interconnect_context,
+						 motion->motionID, tuples_only);
 }
