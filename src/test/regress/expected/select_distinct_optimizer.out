@@ -130,26 +130,29 @@ SELECT DISTINCT p.age FROM person* p ORDER BY age using >;
 EXPLAIN (VERBOSE, COSTS OFF)
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
-                                 QUERY PLAN                                  
------------------------------------------------------------------------------
+                                             QUERY PLAN                                             
+----------------------------------------------------------------------------------------------------
  Aggregate
    Output: count()
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         ->  GroupAggregate
-               Group Key: tenk1.two, tenk1.four, tenk1.two
-               ->  Sort
-                     Output: two, four
-                     Sort Key: tenk1.two, tenk1.four, tenk1.two
-                     ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                           Output: two, four
-                           Hash Key: two, four, two
-                           ->  Streaming HashAggregate
-                                 Output: two, four
-                                 Group Key: tenk1.two, tenk1.four, tenk1.two
-                                 ->  Seq Scan on public.tenk1
-                                       Output: two, four
- Optimizer: Pivotal Optimizer (GPORCA)
-(17 rows)
+         ->  Custom Scan (VectorRegion)
+               ->  GroupAggregate
+                     Group Key: vector_region.two, vector_region.four, vector_region.two
+                     ->  Sort
+                           Output: vector_region.two, vector_region.four
+                           Sort Key: vector_region.two, vector_region.four, vector_region.two
+                           ->  Redistribute Motion 3:3  (slice2; segments: 3)
+                                 Output: vector_region.two, vector_region.four
+                                 Hash Key: vector_region.two, vector_region.four, vector_region.two
+                                 ->  Custom Scan (VectorRegion)
+                                       Output: vector_region.two, vector_region.four
+                                       ->  Streaming HashAggregate
+                                             Output: tenk1.two, tenk1.four
+                                             Group Key: tenk1.two, tenk1.four, tenk1.two
+                                             ->  Seq Scan on public.tenk1
+                                                   Output: tenk1.two, tenk1.four
+ Optimizer: GPORCA
+(20 rows)
 
 SELECT count(*) FROM
   (SELECT DISTINCT two, four, two FROM tenk1) ss;
@@ -176,7 +179,7 @@ SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
    ->  Sort
          Sort Key: ((generate_series % 1000))
          ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 CREATE TABLE distinct_group_1 AS
@@ -198,7 +201,7 @@ SELECT DISTINCT g%1000 FROM generate_series(0,9999) g;
  HashAggregate
    Group Key: (generate_series % 1000)
    ->  Function Scan on generate_series
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 CREATE TABLE distinct_hash_1 AS
@@ -244,37 +247,37 @@ INSERT INTO DISTTABLE VALUES(NULL);
 SELECT f1, f1 IS DISTINCT FROM 2 as "not 2" FROM disttable;
  f1 | not 2 
 ----+-------
+  1 | t
   2 | f
   3 | t
     | t
-  1 | t
 (4 rows)
 
 SELECT f1, f1 IS DISTINCT FROM NULL as "not null" FROM disttable;
  f1 | not null 
 ----+----------
+  1 | t
   2 | t
   3 | t
     | f
-  1 | t
 (4 rows)
 
 SELECT f1, f1 IS DISTINCT FROM f1 as "false" FROM disttable;
  f1 | false 
 ----+-------
+  1 | f
   2 | f
   3 | f
     | f
-  1 | f
 (4 rows)
 
 SELECT f1, f1 IS DISTINCT FROM f1+1 as "not null" FROM disttable;
  f1 | not null 
 ----+----------
+  1 | t
   2 | t
   3 | t
     | f
-  1 | t
 (4 rows)
 
 -- check that optimizer constant-folds it properly
@@ -347,7 +350,7 @@ EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM
          ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
          ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
@@ -360,7 +363,7 @@ EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS DISTINC
          ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                      ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
@@ -373,7 +376,7 @@ EXPLAIN SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS DISTIN
          ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
                ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                      ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (8 rows)
 
 EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -385,7 +388,7 @@ EXPLAIN SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT 
          ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -397,7 +400,7 @@ EXPLAIN SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DIS
          ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 EXPLAIN SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -409,14 +412,14 @@ EXPLAIN SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS NOT D
          ->  Seq Scan on distinct_2  (cost=0.00..431.00 rows=1 width=4)
          ->  Hash  (cost=431.00..431.00 rows=1 width=4)
                ->  Seq Scan on distinct_1  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 |  
  2 |  
+ 1 |  
  2 | 1
    | 1
 (4 rows)
@@ -424,10 +427,10 @@ SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS DISTINCT FROM distinc
 SELECT * FROM distinct_1 left join  distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 2 |  
- 2 | 1
-   | 1
  1 |  
+ 2 | 1
+ 2 |  
+   | 1
 (4 rows)
 
 SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS DISTINCT FROM distinct_2.a;
@@ -435,15 +438,15 @@ SELECT * FROM distinct_1 right join  distinct_2 on distinct_1.a IS DISTINCT FROM
 ---+---
  2 | 1
    | 1
- 2 |  
  1 |  
+ 2 |  
 (4 rows)
 
 SELECT * FROM distinct_1, distinct_2 WHERE distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
-   |  
  1 | 1
+   |  
 (2 rows)
 
 SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
@@ -457,8 +460,8 @@ SELECT * FROM distinct_1 left join distinct_2 on distinct_1.a IS NOT DISTINCT FR
 SELECT * FROM distinct_1 right join distinct_2 on distinct_1.a IS NOT DISTINCT FROM distinct_2.a;
  a | a 
 ---+---
- 1 | 1
    |  
+ 1 | 1
 (2 rows)
 
 DROP TABLE distinct_1;
@@ -536,7 +539,11 @@ set gp_statistics_pullup_from_child_partition to off;
 -- gpdb end: test inherit/partition table distinct when gp_statistics_pullup_from_child_partition is on
 -- please refer to https://github.com/GreengageDB/greengage/issues/15033
 CREATE TABLE t1_issue_15033(c DECIMAL CHECK (0.4 IS DISTINCT FROM 0.3));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE t2_issue_15033(c DECIMAL CHECK (0.4 IS NOT DISTINCT FROM 0.3));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'c' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO t1_issue_15033 VALUES(10);
 SELECT * FROM t1_issue_15033;
  c  
@@ -545,8 +552,8 @@ SELECT * FROM t1_issue_15033;
 (1 row)
 
 INSERT INTO t2_issue_15033 VALUES(10);
+ERROR:  new row for relation "t2_issue_15033" violates check constraint "t2_issue_15033_check"  (seg2 172.17.0.2:7004 pid=17440)
 DETAIL:  Failing row contains (10).
-ERROR:  new row for relation "t2_issue_15033" violates check constraint "t2_issue_15033_check"
 SELECT * FROM t2_issue_15033;
  c 
 ---

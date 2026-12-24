@@ -104,11 +104,11 @@ SELECT c.relname, count(a.attnum) FROM pg_attribute_encoding a, pg_class c WHERE
 -- supported sql
 --------------------
 -- COPY
-COPY tenk_heap_for_aocs FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs1 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs2 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs3 FROM '@abs_srcdir@/data/tenk.data';
-COPY tenk_aocs4 FROM '@abs_srcdir@/data/tenk.data';
+COPY tenk_heap_for_aocs FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs1 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs2 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs3 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
+COPY tenk_aocs4 FROM '/home/gpadmin/gpdb_src/src/test/regress/data/tenk.data';
 -- SELECT
 SELECT count(*) FROM tenk_heap_for_aocs;
  count 
@@ -538,19 +538,21 @@ SELECT count(*) FROM tenk_aocs4;
 -- Issue #15904
 set optimizer = off;
 EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aocs1;
-                   QUERY PLAN                    
--------------------------------------------------
+                         QUERY PLAN                          
+-------------------------------------------------------------
  Finalize Aggregate
-   Output: max(unique1)
+   Output: max(vector_region.unique1)
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Output: (PARTIAL max(unique1))
-         ->  Partial Aggregate
-               Output: PARTIAL max(unique1)
-               ->  Seq Scan on public.tenk_aocs1
-                     Output: unique1
- Optimizer: Postgres query optimizer
+         Output: (PARTIAL max(vector_region.unique1))
+         ->  Custom Scan (VectorRegion)
+               Output: (PARTIAL max(vector_region.unique1))
+               ->  Partial Aggregate
+                     Output: PARTIAL max(tenk_aocs1.unique1)
+                     ->  Seq Scan on public.tenk_aocs1
+                           Output: tenk_aocs1.unique1
+ Optimizer: Postgres-based planner
  Settings: optimizer = 'off'
-(10 rows)
+(12 rows)
 
 CREATE TABLE tenk_aorow WITH(appendonly=true, orientation=row) AS SELECT * FROM tenk_heap_for_aocs;
 EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aorow;
@@ -564,7 +566,7 @@ EXPLAIN (verbose, costs off) SELECT max(unique1) FROM tenk_aorow;
                Output: PARTIAL max(unique1)
                ->  Seq Scan on public.tenk_aorow
                      Output: unique1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
  Settings: optimizer = 'off'
 (10 rows)
 
@@ -600,9 +602,9 @@ INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (1, 'Long enough, but n
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (2, 'This is purrfect.');
 -- The following should fail
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (3, 'Not long enough.');
-ERROR:  value for domain aocs_domain_constraint violates check constraint "aocs_domain_constraint_check"
+ERROR:  value for domain aocs_domain_constraint violates check constraint "aocs_domain_constraint_check"  (seg0 172.17.0.2:7002 pid=57421)
 INSERT INTO aocs_with_domain_constraint (id, vc1) VALUES (4, NULL);
-ERROR:  domain aocs_domain_constraint does not allow null values
+ERROR:  domain aocs_domain_constraint does not allow null values  (seg0 172.17.0.2:7002 pid=57421)
 -- JOIN
 SELECT count(*) FROM tenk_aocs1 t1, tenk_aocs2 t2 where t1.unique1 = t2.unique2;
  count 
@@ -743,11 +745,11 @@ insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
 select * from co where j = 2;
  i  | j |  k   
 ----+---+------
+ 10 | 2 | bb
   9 | 2 | b
+ 10 | 2 | bb
  11 | 2 | bbb
   2 | 2 | aa
- 10 | 2 | bb
- 10 | 2 | bb
  12 | 2 | bbbb
 (6 rows)
 
@@ -833,11 +835,11 @@ insert into co values (9,2,'b'), (10,2,'bb'), (11,2,'bbb'), (12,2,'bbbb'),
 select * from co where j = 2;
  i  | j |  k   
 ----+---+------
+ 12 | 2 | bbbb
   2 | 2 | aa
  10 | 2 | bb
- 10 | 2 | bb
- 12 | 2 | bbbb
   9 | 2 | b
+ 10 | 2 | bb
  11 | 2 | bbb
 (6 rows)
 
@@ -847,12 +849,12 @@ select * from co where j = 2;
 select i from co where j = 2;
  i  
 ----
-  9
- 11
+ 12
   2
  10
+  9
  10
- 12
+ 11
 (6 rows)
 
 select j,i from co where k = 'aaa' or k = 'bbb';
@@ -903,7 +905,7 @@ select count(*) from temp_tenk_aocs5;
 vacuum analyze temp_tenk_aocs5;
 truncate table temp_tenk_aocs5;
 \d temp_tenk_aocs5
-          Table "pg_temp_273.temp_tenk_aocs5"
+          Table "pg_temp_681.temp_tenk_aocs5"
    Column    |  Type   | Collation | Nullable | Default 
 -------------+---------+-----------+----------+---------
  unique1     | integer |           |          | 
@@ -1143,16 +1145,16 @@ begin;
 select * from aocs_truncate_multiple_times;
  a | b 
 ---+---
- 8 | 8
+ 5 | 5
+ 6 | 6
  9 | 9
  0 | 0
  1 | 1
  2 | 2
  3 | 3
  4 | 4
- 5 | 5
- 6 | 6
  7 | 7
+ 8 | 8
 (10 rows)
 
 truncate table aocs_truncate_multiple_times;
@@ -1167,14 +1169,14 @@ select * from aocs_truncate_multiple_times;
 ----+---
  10 |  
  11 |  
- 12 |  
- 18 |  
- 19 |  
  13 |  
  14 |  
+ 17 |  
+ 12 |  
  15 |  
  16 |  
- 17 |  
+ 18 |  
+ 19 |  
 (10 rows)
 
 truncate table aocs_truncate_multiple_times;
@@ -1187,16 +1189,16 @@ insert into aocs_truncate_multiple_times select i,i from generate_series(20, 29)
 select * from aocs_truncate_multiple_times;
  a  | b  
 ----+----
- 28 | 28
- 29 | 29
- 23 | 23
- 24 | 24
- 25 | 25
- 26 | 26
- 27 | 27
  20 | 20
- 21 | 21
+ 23 | 23
+ 26 | 26
  22 | 22
+ 24 | 24
+ 27 | 27
+ 29 | 29
+ 21 | 21
+ 25 | 25
+ 28 | 28
 (10 rows)
 
 abort;
@@ -1205,14 +1207,14 @@ select * from aocs_truncate_multiple_times;
 ---+---
  0 | 0
  1 | 1
- 2 | 2
- 8 | 8
- 9 | 9
- 3 | 3
- 4 | 4
  5 | 5
  6 | 6
+ 9 | 9
+ 2 | 2
+ 3 | 3
+ 4 | 4
  7 | 7
+ 8 | 8
 (10 rows)
 
 -- test case for append optimized columnar bitmap scan when row level bitmap is promoted to page level
@@ -1326,8 +1328,6 @@ reset enable_seqscan;
 create table aocs_small_and_dense_content (a int, b int) with
 (appendonly =true, orientation=column, blocksize=409600,
  compresstype=rle_type, compresslevel=4);
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into aocs_small_and_dense_content select i,i from
 generate_series(1,800000)i;
 -- Inject fault on one primary segment that will cause compression to

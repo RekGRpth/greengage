@@ -54,7 +54,7 @@ explain (costs off) select * from part;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Dynamic Foreign Scan on part
          Number of partitions to scan: 2 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select * from part;
@@ -78,7 +78,7 @@ explain (costs off) select * from part where b>10 and a>0;
    ->  Dynamic Foreign Scan on part
          Filter: ((b > 10) AND (a > 0))
          Number of partitions to scan: 1 (out of 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 select * from part where b>10 and a>0;
@@ -165,20 +165,20 @@ explain (costs off) select * from part;
                Number of partitions to scan: 2 (out of 4)
          ->  Dynamic Foreign Scan on part
                Number of partitions to scan: 2 (out of 4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select * from part;
  a  | b  
 ----+----
- 25 | 25
- 28 | 28
- 32 | 32
- 33 | 33
  26 | 26
  30 | 30
  31 | 31
  35 | 35
+ 25 | 25
+ 28 | 28
+ 32 | 32
+ 33 | 33
  27 | 27
  29 | 29
  34 | 34
@@ -204,7 +204,7 @@ explain (costs off) select * from part where b>10 and b<25;
          ->  Dynamic Foreign Scan on part
                Filter: ((b > 10) AND (b < 25))
                Number of partitions to scan: 1 (out of 4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select * from part where b>10 and b<25 and a > 2;
@@ -224,15 +224,12 @@ explain (costs off) select * from part where b>25;
    ->  Dynamic Seq Scan on part
          Number of partitions to scan: 2 (out of 4)
          Filter: (b > 25)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 select * from part where b>25;
  a  | b  
 ----+----
- 27 | 27
- 29 | 29
- 34 | 34
  26 | 26
  30 | 30
  31 | 31
@@ -240,6 +237,9 @@ select * from part where b>25;
  28 | 28
  32 | 32
  33 | 33
+ 27 | 27
+ 29 | 29
+ 34 | 34
 (10 rows)
 
 --mixed partitions with SPE, only do foreign scans
@@ -250,7 +250,7 @@ explain (costs off) select a from part where b<18;
    ->  Dynamic Foreign Scan on part
          Filter: (b < 18)
          Number of partitions to scan: 2 (out of 4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 select a from part where b<18;
@@ -395,8 +395,8 @@ explain (costs off) select * from part where b > 22;
 alter table part add partition exch1 start(60) end (70);
 alter table part add partition exch2 start(70) end (80);
 -- exchange with external tables
-create external web table p3_e (a int, b int) execute 'cat > @abs_srcdir@/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
-create writable external web table p4_e (a int, b int) execute 'cat > @abs_srcdir@/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
+create external web table p3_e (a int, b int) execute 'cat > /home/gpadmin/gpdb_src/src/test/regress/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
+create writable external web table p4_e (a int, b int) execute 'cat > /home/gpadmin/gpdb_src/src/test/regress/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
 -- allow exchange readable external table
 alter table part exchange partition exch1 with table p3_e;
 NOTICE:  partition constraints are not validated when attaching a readable external table
@@ -413,8 +413,8 @@ OPTIONS ( filename '/does/not/exist.csv', format 'csv');
 -- exchange works, but no error checking like for external tables
 alter table part exchange partition exch2 with table ft3;
 -- same tests for attach partition
-create external web table p5_e (a int, b int) execute 'cat > @abs_srcdir@/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
-create writable external web table p6_e (a int, b int) execute 'cat > @abs_srcdir@/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
+create external web table p5_e (a int, b int) execute 'cat > /home/gpadmin/gpdb_src/src/test/regress/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
+create writable external web table p6_e (a int, b int) execute 'cat > /home/gpadmin/gpdb_src/src/test/regress/data/part-ext.csv' format 'csv' (delimiter as '|' null as 'null' escape as ' ');
 -- allow attach readable external table
 alter table part attach partition p5_e for values from (80) to (90);
 NOTICE:  partition constraints are not validated when attaching a readable external table
@@ -432,6 +432,22 @@ OPTIONS ( filename '/does/not/exist.csv', format 'csv');
 alter table part attach partition ft4 for values from (100) to (110);
 -- Tests a dynamic foreign scan with a partition selector
 -- start_ignore
+drop table if exists filter_table;
+NOTICE:  table "filter_table" does not exist, skipping
+drop table if exists part_mixed cascade;
+NOTICE:  table "part_mixed" does not exist, skipping
+drop external table if exists p_e1;
+NOTICE:  foreign table "p_e1" does not exist, skipping
+drop external table if exists p_e2;
+NOTICE:  foreign table "p_e2" does not exist, skipping
+drop table if exists p_0;
+NOTICE:  table "p_0" does not exist, skipping
+drop table if exists p_1;
+NOTICE:  table "p_1" does not exist, skipping
+drop table if exists p_2;
+NOTICE:  table "p_2" does not exist, skipping
+drop table if exists p_3;
+NOTICE:  table "p_3" does not exist, skipping
 -- end_ignore
 -- Find a value in the first non-external partition
 CREATE TABLE part_mixed (a int, b int) PARTITION BY RANGE (b);
@@ -579,17 +595,17 @@ explain (costs off) select * from part_mixed_dpe pm join dpe_filter f on pm.b = 
 select * from part_mixed_dpe pm join dpe_filter f on pm.b = f.a where pm.a > 0;
   a  | b  | a  
 -----+----+----
-   5 |  5 |  5
- 801 | 11 | 11
- 501 | 11 | 11
- 301 | 11 | 11
- 101 | 11 | 11
- 401 | 11 | 11
- 201 | 11 | 11
-   1 | 11 | 11
- 901 | 11 | 11
- 701 | 11 | 11
  601 | 11 | 11
+ 701 | 11 | 11
+ 901 | 11 | 11
+ 101 | 11 | 11
+ 301 | 11 | 11
+ 501 | 11 | 11
+ 801 | 11 | 11
+   5 |  5 |  5
+   1 | 11 | 11
+ 201 | 11 | 11
+ 401 | 11 | 11
 (11 rows)
 
 drop table part_mixed_dpe;
@@ -634,6 +650,8 @@ insert into p_3 values (35, 35);
 ALTER TABLE part_mixed ATTACH PARTITION p_3 FOR VALUES FROM (30) TO (40);
 -- Test that explain contain expected count of scanning partitions in Dynamic Scans
 explain (costs off) select * from part_mixed;
+NOTICE:  One or more columns in the following table(s) do not have statistics: part_mixed
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
                         QUERY PLAN                        
 ----------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
@@ -646,10 +664,10 @@ explain (costs off) select * from part_mixed;
 (7 rows)
 
 select * from part_mixed;
+NOTICE:  One or more columns in the following table(s) do not have statistics: part_mixed
+HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  a  | b  
 ----+----
- -5 | -5
- 35 | 35
   1 |  2
   3 |  4
   5 |  5
@@ -658,6 +676,8 @@ select * from part_mixed;
  13 | 14
  15 | 15
  17 | 18
+ -5 | -5
+ 35 | 35
 (10 rows)
 
 -- Dynamic index scan over the heap branch of a table whose foreign partitions
@@ -762,7 +782,7 @@ create foreign table ft5 (
 	a int,
 	b int
 ) server file_server5
-options ( filename '@abs_srcdir@/data/part3.csv', format 'csv');
+options ( filename '/home/gpadmin/gpdb_src/src/test/regress/data/part3.csv', format 'csv');
 create table part_stats (a int, b int) distributed by (a) partition by range (b) (start (0) end (30) every (10));
 insert into part_stats select i, i % 20 from generate_series(1, 10000) i;
 alter table part_stats exchange partition for (25) with table ft5;
@@ -893,9 +913,13 @@ NOTICE:  foreign table "p_e1" does not exist, skipping
 drop external table if exists p_e2;
 NOTICE:  foreign table "p_e2" does not exist, skipping
 drop table if exists p_0;
+NOTICE:  table "p_0" does not exist, skipping
 drop table if exists p_1;
+NOTICE:  table "p_1" does not exist, skipping
 drop table if exists p_2;
+NOTICE:  table "p_2" does not exist, skipping
 drop table if exists p_3;
+NOTICE:  table "p_3" does not exist, skipping
 drop table if exists ft5;
 drop table if exists p3_web;
 drop table if exists remap_pt, remap_small;

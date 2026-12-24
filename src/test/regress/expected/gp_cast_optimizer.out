@@ -13,6 +13,24 @@ set optimizer_enable_nljoin = false;
 set enable_mergejoin = false;
 set enable_nestloop = false;
 set optimizer_trace_fallback = true;
+-- start_ignore
+drop table if exists cst_int2;
+NOTICE:  table "cst_int2" does not exist, skipping
+drop table if exists cst_int4;
+NOTICE:  table "cst_int4" does not exist, skipping
+drop table if exists cst_int8;
+NOTICE:  table "cst_int8" does not exist, skipping
+drop table if exists cst_float4;
+NOTICE:  table "cst_float4" does not exist, skipping
+drop table if exists cst_float8;
+NOTICE:  table "cst_float8" does not exist, skipping
+drop table if exists cst_text;
+NOTICE:  table "cst_text" does not exist, skipping
+drop table if exists cst_int2_int4;
+NOTICE:  table "cst_int2_int4" does not exist, skipping
+drop table if exists cst_int4_int8;
+NOTICE:  table "cst_int4_int8" does not exist, skipping
+-- end_ignore
 create table cst_int2 as (select a::int2 from generate_series(0, 10) as a) distributed by (a);
 create table cst_int4 as (select a::int4 from generate_series(5, 15) as a) distributed by (a);
 create table cst_int8 as (select a::int8 from generate_series(10, 20) as a) distributed by (a);
@@ -101,12 +119,12 @@ explain (verbose, costs off) select * from cst_int4 join cst_int8 using(a);
 select * from cst_int4 join cst_int8 using(a);
  a  
 ----
- 12
- 15
  10
  11
  13
  14
+ 12
+ 15
 (6 rows)
 
 explain (verbose, costs off) select * from cst_float4 join cst_float8 using(a);
@@ -175,12 +193,12 @@ explain (verbose, costs off) select * from cst_int4 join cst_int2 using(a);
 select * from cst_int4 join cst_int2 using(a);
  a  
 ----
-  7
-  8
   5
   6
   9
  10
+  7
+  8
 (6 rows)
 
 explain (verbose, costs off) select * from cst_int8 join cst_int2 using(a);
@@ -228,12 +246,12 @@ explain (verbose, costs off) select * from cst_int8 join cst_int4 using(a);
 select * from cst_int8 join cst_int4 using(a);
  a  
 ----
+ 12
+ 15
  10
  11
  13
  14
- 12
- 15
 (6 rows)
 
 explain (verbose, costs off) select * from cst_float8 join cst_float4 using(a);
@@ -257,6 +275,10 @@ explain (verbose, costs off) select * from cst_float8 join cst_float4 using(a);
 select * from cst_float8 join cst_float4 using(a);
   a   
 ------
+    5
+ 11.5
+ 12.5
+ 14.5
     6
   6.5
     7
@@ -269,10 +291,6 @@ select * from cst_float8 join cst_float4 using(a);
    13
    14
    15
-    5
- 11.5
- 12.5
- 14.5
   5.5
   7.5
   9.5
@@ -340,6 +358,13 @@ explain (verbose, costs off) select * from cst_int2 full join cst_int4 using(a);
 select * from cst_int2 full join cst_int4 using(a);
  a  
 ----
+  5
+  6
+  9
+ 10
+ 11
+ 13
+ 14
   7
   8
   3
@@ -349,13 +374,6 @@ select * from cst_int2 full join cst_int4 using(a);
  15
   1
   0
-  5
-  6
-  9
- 10
- 11
- 13
- 14
 (16 rows)
 
 -- BUG: this test is failing for ORCA.
@@ -369,16 +387,18 @@ DETAIL:  CTranslatorQueryToDXL.cpp:4199: Failed assertion: ((((const Node*)(join
    Output: ((cst_int2.a)::integer)
    ->  Hash Left Join
          Output: cst_int2.a
-         Hash Cond: (cst_int2.a = cst_int4.a)
+         Hash Cond: (cst_int2.a = vector_region.c1)
          ->  Seq Scan on public.cst_int2
                Output: cst_int2.a
          ->  Hash
-               Output: cst_int4.a
-               ->  Seq Scan on public.cst_int4
-                     Output: cst_int4.a
+               Output: vector_region.c1
+               ->  Custom Scan (VectorRegion)
+                     Output: vector_region.c1
+                     ->  Seq Scan on public.cst_int4
+                           Output: cst_int4.a
  Optimizer: Postgres-based planner
  Settings: optimizer_enable_mergejoin = 'off', optimizer_enable_nljoin = 'off'
-(13 rows)
+(15 rows)
 
 select * from cst_int2 left join cst_int4 using(a);
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -387,15 +407,15 @@ DETAIL:  CTranslatorQueryToDXL.cpp:4199: Failed assertion: ((((const Node*)(join
 ----
   0
   1
+  5
+  6
+  9
+ 10
   2
   3
   4
   7
   8
-  5
-  6
-  9
- 10
 (11 rows)
 
 explain (verbose, costs off) select * from cst_int2 right join cst_int4 using(a);
@@ -421,8 +441,6 @@ select * from cst_int2 right join cst_int4 using(a);
 ----
   7
   8
- 12
- 15
   5
   6
   9
@@ -430,6 +448,8 @@ select * from cst_int2 right join cst_int4 using(a);
  11
  13
  14
+ 12
+ 15
 (11 rows)
 
 explain (verbose, costs off)
@@ -497,11 +517,11 @@ where not exists (select *
                   where cst_int4.a = cst_int2.a);
  a  
 ----
+ 12
+ 15
  11
  13
  14
- 12
- 15
 (5 rows)
 
 explain (verbose, costs off)
@@ -592,12 +612,12 @@ explain (verbose, costs off) select * from cst_int2 join cst_int4 on cst_int2.a:
 select * from cst_int2 join cst_int4 on cst_int2.a::int4 = cst_int4.a;
  a  | a  
 ----+----
+  7 |  7
+  8 |  8
   5 |  5
   6 |  6
   9 |  9
  10 | 10
-  7 |  7
-  8 |  8
 (6 rows)
 
 -- The same thing, but with multiple casts in a row.
@@ -627,10 +647,13 @@ explain (verbose, costs off) select * from cst_float4 as cst_float4_f join cst_f
 select * from cst_float4 as cst_float4_f join cst_float4 as cst_float4_s on cst_float4_f.a::int::float4 = cst_float4_s.a;
   a   | a  
 ------+----
- 10.5 | 10
   9.5 | 10
    10 | 10
+ 10.5 | 10
     5 |  5
+ 11.5 | 12
+ 12.5 | 12
+ 14.5 | 14
     6 |  6
   6.5 |  6
     7 |  7
@@ -642,9 +665,6 @@ select * from cst_float4 as cst_float4_f join cst_float4 as cst_float4_s on cst_
    13 | 13
    14 | 14
    15 | 15
- 11.5 | 12
- 12.5 | 12
- 14.5 | 14
   5.5 |  6
   7.5 |  8
  13.5 | 14
@@ -672,17 +692,17 @@ explain (verbose, costs off) select * from cst_varchar as foo join cst_varchar a
 select * from cst_varchar as foo join cst_varchar as bar using(a);
  a  
 ----
+ 7
+ 5
+ 6
+ 8
+ 15
  9
  10
  11
  12
  13
  14
- 7
- 5
- 6
- 8
- 15
 (11 rows)
 
 explain (verbose, costs off) select * from cst_varchar join cst_text using(a);
@@ -745,7 +765,6 @@ explain (verbose, costs off) select * from cst_float4 join cst_int4 using(a);
 select * from cst_float4 join cst_int4 using(a);
  a  
 ----
-  5
  10
   6
   7
@@ -756,6 +775,7 @@ select * from cst_float4 join cst_int4 using(a);
  13
  14
  15
+  5
 (11 rows)
 
 explain (verbose, costs off) select * from cst_int4 join cst_text on cst_int4.a = cst_text.a::int4;
@@ -784,15 +804,15 @@ select * from cst_int4 join cst_text on cst_int4.a = cst_text.a::int4;
 ----+----
   8 | 8
   7 | 7
- 15 | 15
- 12 | 12
+  5 | 5
+  6 | 6
   9 | 9
  10 | 10
  11 | 11
  13 | 13
  14 | 14
-  5 | 5
-  6 | 6
+ 15 | 15
+ 12 | 12
 (11 rows)
 
 -- ORCA: in order for there queries to work, equivalent expressions should be matched correctly
@@ -917,8 +937,6 @@ select * from cst_int2_int4 as t1 join cst_int4_int8 as t2 on (t1.a = t2.a and t
 select * from cst_int2_int4 as t1 join cst_int4_int8 as t2 on (t1.a = t2.a and t1.b = t2.b);
  a  | b  | a  | b  
 ----+----+----+----
-  9 |  9 |  9 |  9
- 10 | 10 | 10 | 10
   1 |  1 |  1 |  1
   6 |  6 |  6 |  6
   8 |  8 |  8 |  8
@@ -927,6 +945,8 @@ select * from cst_int2_int4 as t1 join cst_int4_int8 as t2 on (t1.a = t2.a and t
   4 |  4 |  4 |  4
   5 |  5 |  5 |  5
   7 |  7 |  7 |  7
+  9 |  9 |  9 |  9
+ 10 | 10 | 10 | 10
 (10 rows)
 
 explain (verbose, costs off)
@@ -990,6 +1010,8 @@ select * from cst_int2_int4 as t1 join cst_int2 as t2 on (t1.a = t2.a);
 select * from cst_int2_int4 as t1 join cst_int2 as t2 on (t1.a = t2.a);
  a  | b  | a  
 ----+----+----
+  9 |  9 |  9
+ 10 | 10 | 10
   2 |  2 |  2
   3 |  3 |  3
   4 |  4 |  4
@@ -998,8 +1020,6 @@ select * from cst_int2_int4 as t1 join cst_int2 as t2 on (t1.a = t2.a);
   1 |  1 |  1
   6 |  6 |  6
   8 |  8 |  8
-  9 |  9 |  9
- 10 | 10 | 10
 (10 rows)
 
 set optimizer_join_order = query;
@@ -1040,14 +1060,14 @@ select * from cst_int2_int4
 ----+----
   9 |  9
  10 | 10
-  1 |  1
-  6 |  6
-  8 |  8
   2 |  2
   3 |  3
   4 |  4
   5 |  5
   7 |  7
+  1 |  1
+  6 |  6
+  8 |  8
 (10 rows)
 
 -- Test several queries with nested-loop join
@@ -1056,8 +1076,8 @@ set enable_nestloop = true;
 set optimizer_enable_hashjoin = false;
 set enable_hashjoin = false;
 explain (verbose, costs off) select * from cst_int2 join cst_int4 using(a);
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: cst_int4.a
    ->  Nested Loop
@@ -1068,18 +1088,18 @@ explain (verbose, costs off) select * from cst_int2 join cst_int4 using(a);
          ->  Seq Scan on public.cst_int4
                Output: cst_int4.a
  Optimizer: GPORCA
- Settings: optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off', optimizer_join_order = 'query'
+ Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off', optimizer_join_order = 'query'
 (11 rows)
 
 select * from cst_int2 join cst_int4 using(a);
  a  
 ----
+  7
+  8
   5
   6
   9
  10
-  7
-  8
 (6 rows)
 
 -- Subtle behavior ahead: in ORCA, nested loop joins don't support equivalent expressions
@@ -1090,8 +1110,8 @@ explain (verbose, costs off)
 select * from cst_int2
     join cst_int4 on cst_int2.a = cst_int4.a
     join cst_int8 on cst_int4.a = cst_int8.a;
-                                                   QUERY PLAN                                                    
------------------------------------------------------------------------------------------------------------------
+                                                                            QUERY PLAN                                                                            
+------------------------------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: cst_int2.a, cst_int4.a, cst_int8.a
    ->  Nested Loop
@@ -1109,7 +1129,7 @@ select * from cst_int2
          ->  Seq Scan on public.cst_int8
                Output: cst_int8.a
  Optimizer: GPORCA
- Settings: optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off', optimizer_join_order = 'query'
+ Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off', optimizer_join_order = 'query'
 (18 rows)
 
 select * from cst_int2
@@ -1127,8 +1147,8 @@ explain (verbose, costs off)
 select * from cst_int2
     join cst_int4 on cst_int2.a = cst_int4.a
     join cst_int8 on cst_int4.a = cst_int8.a;
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: cst_int2.a, cst_int4.a, cst_int8.a
    ->  Nested Loop
@@ -1144,7 +1164,7 @@ select * from cst_int2
                ->  Seq Scan on public.cst_int4
                      Output: cst_int4.a
  Optimizer: GPORCA
- Settings: optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
+ Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
 (16 rows)
 
 select * from cst_int2
@@ -1161,8 +1181,8 @@ explain (verbose, costs off)
 select * from cst_int2_int4 as t1 join cst_int4_int8 as t2 on (t1.a = t2.a and t1.b = t2.b);
 NOTICE:  One or more columns in the following table(s) do not have statistics: cst_int4_int8
 HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
-                                   QUERY PLAN                                    
----------------------------------------------------------------------------------
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Output: t1.a, t1.b, t2.a, t2.b
    ->  Nested Loop
@@ -1175,7 +1195,7 @@ HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For 
                Index Cond: (t2.b = t1.b)
                Filter: (t1.a = t2.a)
  Optimizer: GPORCA
- Settings: optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
+ Settings: enable_hashjoin = 'off', enable_nestloop = 'on', optimizer_enable_hashjoin = 'off', optimizer_enable_mergejoin = 'off'
 (13 rows)
 
 select * from cst_int2_int4 as t1 join cst_int4_int8 as t2 on (t1.a = t2.a and t1.b = t2.b);
@@ -1183,16 +1203,16 @@ NOTICE:  One or more columns in the following table(s) do not have statistics: c
 HINT:  For non-partitioned tables, run analyze <table_name>(<column_list>). For partitioned tables, run analyze rootpartition <table_name>(<column_list>). See log for columns missing statistics.
  a  | b  | a  | b  
 ----+----+----+----
-  2 |  2 |  2 |  2
-  3 |  3 |  3 |  3
-  4 |  4 |  4 |  4
-  5 |  5 |  5 |  5
-  7 |  7 |  7 |  7
   1 |  1 |  1 |  1
   6 |  6 |  6 |  6
   8 |  8 |  8 |  8
   9 |  9 |  9 |  9
  10 | 10 | 10 | 10
+  2 |  2 |  2 |  2
+  3 |  3 |  3 |  3
+  4 |  4 |  4 |  4
+  5 |  5 |  5 |  5
+  7 |  7 |  7 |  7
 (10 rows)
 
 drop index cst_int4_int8_idx;
@@ -1248,17 +1268,17 @@ explain (verbose, costs off) select * from cst_varchar join cst_text using(a);
 select * from cst_varchar join cst_text using(a);
  a  
 ----
+ 7
+ 5
+ 6
+ 8
+ 15
  9
  10
  11
  12
  13
  14
- 7
- 5
- 6
- 8
- 15
 (11 rows)
 
 drop table cst_int2;

@@ -3,17 +3,21 @@
 -- Purpose: Test that row hints may be used to edit cardinality estimates
 LOAD 'pg_hint_plan';
 DROP SCHEMA IF EXISTS rowhints CASCADE;
+NOTICE:  schema "rowhints" does not exist, skipping
 CREATE SCHEMA rowhints;
 SET search_path=rowhints;
 SET optimizer_trace_fallback=on;
 -- Setup tables
 CREATE TABLE my_table(a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX my_awesome_index ON my_table(a);
 CREATE TABLE your_table(a int, b int) WITH (appendonly=true);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX your_awesome_index ON your_table(a);
 CREATE TABLE our_table(a int, b int) PARTITION BY RANGE (a) (PARTITION p1 START(0) END(100) INCLUSIVE EVERY(20));
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
 HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE INDEX our_awesome_index ON our_table(a);
 INSERT INTO my_table SELECT i, i FROM generate_series(1, 100)i;
@@ -266,9 +270,9 @@ EXPLAIN SELECT t1.a, t2.a FROM my_table AS t1, your_table AS t2, our_table AS t3
 -- Test Semi/AntiSemi Joins with RowHints
 --------------------------------------------------------------------
 \o results/pg_hint_plan.tmpout
-/*+ 
-Rows(t1 t2 #123) 
-*/ 
+/*+
+Rows(t1 t2 #123)
+*/
 EXPLAIN SELECT * FROM my_table AS t1 WHERE t1.a IN (SELECT t2.a FROM our_table t2);
 \o
 \! sql/maskout.sh results/pg_hint_plan.tmpout
@@ -289,8 +293,8 @@ EXPLAIN SELECT * FROM my_table AS t1 WHERE t1.a IN (SELECT t2.a FROM our_table t
  Optimizer: Postgres-based planner
 
 \o results/pg_hint_plan.tmpout
-/*+ 
-Rows(t1 t2 #123) 
+/*+
+Rows(t1 t2 #123)
 */
 EXPLAIN SELECT * FROM my_table AS t1 WHERE t1.a NOT IN (SELECT t2.a FROM our_table t2);
 ERROR:  unrecognized join type: 6 (make_join_rel.c:385)

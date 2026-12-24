@@ -5,6 +5,7 @@
 -- end_matchsubs
 -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -448,11 +449,9 @@ drop table foo, bar;
 -- Test subquery with rescan of RESULT node
 --
 create table foo_rescan_result(a, b) as (values (1, 2), (1, 1));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'column1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 create table bar_rescan_result(a, b) as (values (1, 1));
-NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'column1' as the Greengage Database data distribution key for this table.
-HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 select * from foo_rescan_result t1
 where (select count(*) from bar_rescan_result where t1.a=t1.b) > 0;
  a | b 
@@ -487,13 +486,13 @@ SELECT (EXISTS (SELECT UNNEST(X))) AS B FROM A;
 EXPLAIN SELECT (EXISTS (SELECT UNNEST(X))) AS B FROM A;
                                    QUERY PLAN                                    
 ---------------------------------------------------------------------------------
- Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882690.51 rows=1 width=1)
-   ->  Seq Scan on a  (cost=0.00..882690.51 rows=334 width=1)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..882690.58 rows=1 width=1)
+   ->  Seq Scan on a  (cost=0.00..882690.58 rows=334 width=1)
          SubPlan 1
            ->  Result  (cost=0.00..0.00 rows=1 width=6)
                  ->  ProjectSet  (cost=0.00..0.00 rows=1 width=6)
                        ->  Result  (cost=0.00..0.00 rows=1 width=1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 DROP TABLE A;
@@ -501,6 +500,8 @@ DROP TABLE A;
 -- Test the ctid in function scan
 --
 create table t1(a int) ;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 insert into t1 select i from generate_series(1, 100000) i;
 analyze t1;
 select count(*) from pg_backend_pid() b(a) where b.a % 100000 in (select a from t1);
@@ -520,10 +521,12 @@ drop table t1;
 -- have a filter.
 -- start_ignore
 drop table if exists with_test1;
-NOTICE:  table "with_test1" does not exist, skipping
+ERROR:  cannot drop table with_test1 because other objects depend on it
+DETAIL:  view my_view depends on table with_test1
+HINT:  Use DROP ... CASCADE to drop the dependent objects too.
 drop table if exists with_test2;
-NOTICE:  table "with_test2" does not exist, skipping
 create table with_test1 (i int, value int) distributed by (i);
+ERROR:  relation "with_test1" already exists
 insert into with_test1 select i%10, i%30 from generate_series(0, 99) i;
 create table with_test2 (i int, value int);
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'i' as the Greengage Database data distribution key for this table.

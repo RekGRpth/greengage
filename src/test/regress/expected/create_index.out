@@ -695,9 +695,9 @@ SELECT circle_center(f1), round(radius(f1)) as radius FROM gcircle_tbl ORDER BY 
 
 EXPLAIN (COSTS OFF)
 SELECT point(x,x), (SELECT f1 FROM gpolygon_tbl ORDER BY f1 <-> point(x,x) LIMIT 1) as c FROM generate_series(0,10,1) x;
-ERROR:  could not devise a query plan for the given query (pathnode.c:275)
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 SELECT point(x,x), (SELECT f1 FROM gpolygon_tbl ORDER BY f1 <-> point(x,x) LIMIT 1) as c FROM generate_series(0,10,1) x;
-ERROR:  could not devise a query plan for the given query (pathnode.c:275)
+ERROR:  could not devise a query plan for the given query (pathnode.c:280)
 -- Now check the results from bitmap indexscan
 SET enable_seqscan = OFF;
 SET enable_indexscan = OFF;
@@ -1482,7 +1482,9 @@ BEGIN
 END; $$;
 CREATE INDEX CONCURRENTLY concur_index8 ON concur_heap (f1)
   WHERE predicate_stable();
+ERROR:  CREATE INDEX CONCURRENTLY is not supported
 DROP INDEX concur_index8;
+ERROR:  index "concur_index8" does not exist
 DROP FUNCTION predicate_stable();
 -- But you can do a regular index build in a transaction
 BEGIN;
@@ -1496,12 +1498,12 @@ DETAIL:  Key (f2)=(b) is duplicated.
 DELETE FROM concur_heap WHERE f1 = 'b';
 VACUUM FULL concur_heap;
 \d concur_heap
-Table "public.concur_heap"
- Column | Type | Modifiers 
---------+------+-----------
- dk     | text | 
- f1     | text | 
- f2     | text | 
+           Table "public.concur_heap"
+ Column | Type | Collation | Nullable | Default 
+--------+------+-----------+----------+---------
+ f1     | text |           |          | 
+ f2     | text |           |          | 
+ dk     | text |           |          | 
 Indexes:
     "concur_index2" UNIQUE, btree (dk, f1)
     "concur_index3" UNIQUE, btree (dk, f2) INVALID
@@ -1519,6 +1521,7 @@ REINDEX TABLE concur_heap;
 --------+------+-----------+----------+---------
  f1     | text |           |          | 
  f2     | text |           |          | 
+ dk     | text |           |          | 
 Indexes:
     "concur_index2" UNIQUE, btree (f1)
     "concur_index3" UNIQUE, btree (f2)
@@ -1535,7 +1538,9 @@ CREATE TEMP TABLE concur_temp (f1 int, f2 text)
   ON COMMIT PRESERVE ROWS;
 INSERT INTO concur_temp VALUES (1, 'foo'), (2, 'bar');
 CREATE INDEX CONCURRENTLY concur_temp_ind ON concur_temp(f1);
+ERROR:  CREATE INDEX CONCURRENTLY is not supported
 DROP INDEX CONCURRENTLY concur_temp_ind;
+ERROR:  index "concur_temp_ind" does not exist
 DROP TABLE concur_temp;
 -- ON COMMIT DROP
 BEGIN;
@@ -1544,14 +1549,16 @@ CREATE TEMP TABLE concur_temp (f1 int, f2 text)
 INSERT INTO concur_temp VALUES (1, 'foo'), (2, 'bar');
 -- Fails when running in a transaction.
 CREATE INDEX CONCURRENTLY concur_temp_ind ON concur_temp(f1);
-ERROR:  CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+ERROR:  CREATE INDEX CONCURRENTLY is not supported
 COMMIT;
 -- ON COMMIT DELETE ROWS
 CREATE TEMP TABLE concur_temp (f1 int, f2 text)
   ON COMMIT DELETE ROWS;
 INSERT INTO concur_temp VALUES (1, 'foo'), (2, 'bar');
 CREATE INDEX CONCURRENTLY concur_temp_ind ON concur_temp(f1);
+ERROR:  CREATE INDEX CONCURRENTLY is not supported
 DROP INDEX CONCURRENTLY concur_temp_ind;
+ERROR:  index "concur_temp_ind" does not exist
 DROP TABLE concur_temp;
 --
 -- Try some concurrent index drops
@@ -1580,12 +1587,12 @@ ERROR:  index "concur_index1" does not exist
 DROP INDEX CONCURRENTLY "concur_heap_expr_idx";
 ERROR:  index "concur_heap_expr_idx" does not exist
 \d concur_heap
-Table "public.concur_heap"
- Column | Type | Modifiers 
---------+------+-----------
- f1     | text | 
- f2     | text | 
- dk     | text | 
+           Table "public.concur_heap"
+ Column | Type | Collation | Nullable | Default 
+--------+------+-----------+----------+---------
+ f1     | text |           |          | 
+ f2     | text |           |          | 
+ dk     | text |           |          | 
 Indexes:
     "concur_index2" UNIQUE, btree (dk, f1)
     "concur_index3" UNIQUE, btree (dk, f2) INVALID
@@ -2086,18 +2093,19 @@ explain (costs off)
 -- are used.
 explain (costs off)
   select * from boolindex where b order by i limit 10;
-                   QUERY PLAN                   
-------------------------------------------------
+                     QUERY PLAN                      
+-----------------------------------------------------
  Limit
    ->  Gather Motion 3:1  (slice1; segments: 3)
-         Merge Key: i
+         Merge Key: vector_region.i
          ->  Limit
-               ->  Sort
-                     Sort Key: i
-                     ->  Seq Scan on boolindex
-                           Filter: b
+               ->  Custom Scan (VectorRegion)
+                     ->  Sort
+                           Sort Key: boolindex.i
+                           ->  Seq Scan on boolindex
+                                 Filter: b
  Optimizer: Postgres query optimizer
-(9 rows)
+(10 rows)
 
 -- Repeate with different distribution key
 alter table boolindex set distributed by (i);

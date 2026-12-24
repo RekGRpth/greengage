@@ -271,8 +271,8 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-     | cow
    1 | 100
+     | cow
    2 | 100
 (3 rows)
 
@@ -285,9 +285,9 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-   1 | 100
-   2 | boo
      | cow
+   2 | boo
+   1 | 100
 (3 rows)
 
 ------------------------
@@ -388,22 +388,23 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 EXPLAIN SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
                                                    QUERY PLAN                                                   
 ----------------------------------------------------------------------------------------------------------------
- Gather Motion 1:1  (slice1; segments: 1)  (cost=10000000000.00..10000002519.51 rows=3707 width=8)
-   ->  Nested Loop  (cost=10000000000.00..10000002445.38 rows=1236 width=8)
+ Gather Motion 1:1  (slice1; segments: 1)  (cost=10000000000.00..10000000845.29 rows=3707 width=8)
+   ->  Nested Loop  (cost=10000000000.00..10000000795.87 rows=1236 width=8)
          Join Filter: (SubPlan 1)
-         ->  Seq Scan on mpp_22019_a a  (cost=0.00..1176.25 rows=29 width=8)
+         ->  Seq Scan on mpp_22019_a a  (cost=0.00..392.75 rows=29 width=8)
                Filter: (i = 1)
-         ->  Materialize  (cost=0.00..1176.68 rows=29 width=8)
-               ->  Seq Scan on mpp_22019_b b  (cost=0.00..1176.25 rows=29 width=8)
+         ->  Materialize  (cost=0.00..392.89 rows=29 width=8)
+               ->  Seq Scan on mpp_22019_b b  (cost=0.00..392.75 rows=29 width=8)
                      Filter: (i = 1)
          SubPlan 1
-           ->  Result  (cost=0.00..3974.50 rows=86100 width=4)
-                 Filter: (a2.j = b.j)
-                 ->  Materialize  (cost=0.00..3113.50 rows=86100 width=4)
-                       ->  Broadcast Motion 3:1  (slice2; segments: 3)  (cost=0.00..2683.00 rows=28700 width=4)
-                             ->  Seq Scan on mpp_22019_a a2  (cost=0.00..961.00 rows=28700 width=4)
- Optimizer: Postgres query optimizer
-(15 rows)
+           ->  Result  (cost=0.00..2760.50 rows=86100 width=4)
+                 Filter: (vector_region.c1 = b.j)
+                 ->  Materialize  (cost=0.00..1899.50 rows=86100 width=4)
+                       ->  Broadcast Motion 3:1  (slice2; segments: 3)  (cost=0.00..1469.00 rows=86100 width=4)
+                             ->  Custom Scan (VectorRegion)  (cost=0.00..321.00 rows=28700 width=4)
+                                   ->  Seq Scan on mpp_22019_a a2  (cost=0.00..321.00 rows=28700 width=4)
+ Optimizer: Postgres-based planner
+(16 rows)
 
 SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
@@ -474,7 +475,7 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 -- One partition is randomly distributed, while others are distributed by key.
 alter table ddtesttab_1_prt_2 set distributed randomly;
 ERROR:  can't set the distribution policy of "ddtesttab_1_prt_2"
-HINT:  Distribution policy can be set for an entire partitioned table, not for one of its leaf parts or an interior branch.
+HINT:  Distribution policy of a partition can only be the same as its parent's.
 insert into ddtesttab values (1, 1, 5);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
@@ -645,7 +646,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_id=1 or gp_segment_id=2;
@@ -654,7 +655,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by gp_segment_id;
@@ -668,7 +669,7 @@ explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by g
                ->  Partial HashAggregate
                      Group Key: gp_segment_id
                      ->  Seq Scan on bar_randdistr
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 -- Case2: Conjunction scenario with filter condition on gp_segment_id and column
@@ -678,7 +679,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 >= 1) AND (col1 <= 10) AND (gp_segment_id = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Case3: Disjunction scenario with filter condition on gp_segment_id and column
@@ -688,7 +689,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = 1) OR ((col1 = 6) AND (gp_segment_id = 2)))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Case4: Scenario with constant/variable column and constant/variable gp_segment_id
@@ -698,7 +699,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = ANY ('{0,1}'::integer[])) AND (col1 = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and gp_segment_id <>1;
@@ -707,7 +708,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id <> 1) AND (col1 = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 between 1 and 5 and gp_segment_id =0;
@@ -716,7 +717,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 betwee
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 >= 1) AND (col1 <= 5) AND (gp_segment_id = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,5) and gp_segment_id <> 0;
@@ -725,7 +726,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = ANY ('{1,5}'::integer[])) AND (gp_segment_id <> 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,5) and gp_segment_id in (0,1);
@@ -734,7 +735,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = ANY ('{1,5}'::integer[])) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- Case5: Scenarios with special conditions
@@ -750,7 +751,7 @@ explain (costs off) select * from bar_randDistr where col1 = 1;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: (col1 = 1)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
@@ -759,7 +760,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id % 2) = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id=immutable_func();
@@ -768,7 +769,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id=immutable_fu
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = 42)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id=afunc();
@@ -777,7 +778,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id=afunc();
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = afunc())
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 drop table if exists bar_randDistr;
@@ -800,7 +801,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 0)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=0;
@@ -818,7 +819,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 1)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1;
@@ -834,7 +835,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 2)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=2;
@@ -851,7 +852,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1 or gp_segment_id=2;
@@ -869,7 +870,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2) OR (gp_segment_id = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1 or gp_segment_id=2 or gp_segment_id=3;
@@ -892,7 +893,7 @@ explain (costs off) select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: t1.gp_segment_id
                      ->  Seq Scan on t_test_dd_via_segid t1
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_via_segid t1, t_test_dd_via_segid t2 where t1.gp_segment_id=t2.id;
@@ -901,8 +902,8 @@ INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | gp_segment_id | id | id 
 ---------------+---------------+----+----
              1 |             1 |  1 |  1
-             2 |             0 |  5 |  2
              2 |             0 |  6 |  2
+             2 |             0 |  5 |  2
 (3 rows)
 
 explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
@@ -916,17 +917,17 @@ explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid grou
                ->  Partial HashAggregate
                      Group Key: gp_segment_id
                      ->  Seq Scan on t_test_dd_via_segid
- Optimizer: Postgres query optimizer
-(10 rows)
+ Optimizer: Postgres-based planner
+(9 rows)
 
 select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
 INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | count 
 ---------------+-------
+             2 |     2
              0 |     3
              1 |     1
-             2 |     2
 (3 rows)
 
 -- test direct dispatch via gp_segment_id qual with conjunction
@@ -946,7 +947,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a >= 1) AND (a <= 10) AND (gp_segment_id = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where gp_segment_id=0 and a between 1 and 10;
@@ -966,7 +967,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((b >= 1) AND (b <= 5) AND (a >= 1) AND (a <= 10) AND (gp_segment_id = 2))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where b between 1 and 5 and gp_segment_id=2 and a between 1 and 10;
@@ -983,7 +984,7 @@ explain (costs off) select * from t_test_dd_via_segid_conj where gp_segment_id=1
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((gp_segment_id = 1) OR ((a = 3) AND (gp_segment_id = 2)))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select * from t_test_dd_via_segid_conj where gp_segment_id=1 or (a=3 and gp_segment_id=2);
@@ -1000,7 +1001,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((b >= 1) AND (b <= 10) AND (gp_segment_id = ANY ('{0,1}'::integer[])) AND (a = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 10 and gp_segment_id in (0,1);
@@ -1016,7 +1017,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((b >= 1) AND (b <= 10) AND (gp_segment_id <> 1) AND (a = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 10 and gp_segment_id <>1;
@@ -1032,7 +1033,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((b >= 1) AND (b <= 100) AND (a = 3) AND (gp_segment_id = 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 100 and gp_segment_id =0;
@@ -1048,7 +1049,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = ANY ('{1,3}'::integer[])) AND (gp_segment_id <> 0))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a in (1,3) and gp_segment_id <> 0;
@@ -1064,15 +1065,15 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = ANY ('{1,3}'::integer[])) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a in (1,3) and gp_segment_id in (0,1);
 INFO:  (slice 1) Dispatch command to PARTIAL contents: 1 0
  gp_segment_id | a | b 
 ---------------+---+---
-             0 | 3 | 3
              1 | 1 | 1
+             0 | 3 | 3
 (2 rows)
 
 --test direct dispatch if distribution column is of varchar type
@@ -1107,7 +1108,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = 'c'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = 'c';
@@ -1123,16 +1124,16 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text <> 'c'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar <>'c';
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | col1_varchar | col2_int 
 ---------------+--------------+----------
+             0 | d            |        4
              1 | b            |        2
              1 | e            |        5
-             0 | d            |        4
              2 | a            |        1
              2 | 97           |        6
 (5 rows)
@@ -1144,7 +1145,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar i
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = ANY ('{a,b}'::text[]))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar in ('a','b');
@@ -1161,7 +1162,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'a'::text) OR ((col1_varchar)::text = 'b'::text))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' or col1_varchar = 'b';
@@ -1180,7 +1181,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'c'::text) AND (col2_int = 3))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'c' and col2_int=3;
@@ -1196,7 +1197,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col2_int = ANY ('{1,3}'::integer[])) AND ((col1_varchar)::text = 'a'::text))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' and col2_int in (1,3);
@@ -1212,7 +1213,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col2_int <> ALL ('{2,3}'::integer[])) AND ((col1_varchar)::text = 'a'::text))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' and col2_int not in (2,3);
@@ -1228,7 +1229,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar i
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = ANY ('{a,b}'::text[])) AND (col2_int = 2))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar in ('a', 'b') and col2_int=2;
@@ -1244,7 +1245,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where (col1_varchar 
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t1_varchar
          Filter: ((col2_int = 1) AND (((col1_varchar)::text = 'a'::text) OR ((col1_varchar)::text = 'b'::text)))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where (col1_varchar = 'a' or col1_varchar = 'b') and col2_int=1;
@@ -1261,7 +1262,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = '97'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 97::VARCHAR;
@@ -1282,7 +1283,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::bpchar = 'c'::character(1))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = 'c'::char;
@@ -1298,7 +1299,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::bpchar = '2'::character(1))
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = '2'::char;
@@ -1324,7 +1325,7 @@ explain (costs off) select c1 from t3 where c1 = '2015-07-03'::date;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t3
          Filter: (c1 = '07-03-2015'::date)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select c1 from t3 where c1 = '2015-07-03'::date;
@@ -1372,7 +1373,7 @@ explain (costs off) select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::te
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on srt_dd
          Filter: ((name)::text = 'ABA'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
@@ -1388,7 +1389,7 @@ explain (costs off) delete from srt_dd where name='ABA'::text;
  Delete on srt_dd
    ->  Seq Scan on srt_dd
          Filter: ((name)::text = 'ABA'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 delete from srt_dd where name='ABA'::text;
@@ -1413,44 +1414,44 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INFO:  Distributed transaction command 'Distributed Prepare' to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL contents: 0 1 2
 explain (costs off) insert into t_sql_value_function1 values(1, current_timestamp);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function1
    ->  Result
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 insert into t_sql_value_function1 values(1, current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(current_timestamp);
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function2
    ->  Result
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 insert into t_sql_value_function2 values(current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function1 values(2, now());
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function1
    ->  Result
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 insert into t_sql_value_function1 values(2, now());
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(now());
-             QUERY PLAN              
--------------------------------------
+            QUERY PLAN             
+-----------------------------------
  Insert on t_sql_value_function2
    ->  Result
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (3 rows)
 
 insert into t_sql_value_function2 values(now());
@@ -1502,7 +1503,7 @@ explain (costs off) delete from t_hash_partition where r_regionkey=1;
    Delete on t_hash_partition_1_prt_region1
    ->  Seq Scan on t_hash_partition_1_prt_region1
          Filter: (r_regionkey = 1)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (5 rows)
 
 delete from t_hash_partition where r_regionkey=1;
@@ -1526,7 +1527,7 @@ explain (costs off) update t_hash_partition set r_name = 'CHINA' where r_regionk
    Update on t_hash_partition_1_prt_region1
    ->  Seq Scan on t_hash_partition_1_prt_region1
          Filter: (r_regionkey = 1)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (5 rows)
 
 update t_hash_partition set r_name = 'CHINA' where r_regionkey=1;
@@ -1625,7 +1626,7 @@ explain select * from t_14887 where a = 'a'::bpchar;
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..254.70 rows=53 width=32)
    ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
          Filter: ((a)::bpchar = 'a'::bpchar)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select * from t_14887 where a = 'a'::bpchar;
@@ -1652,7 +1653,7 @@ explain select * from t_14887 where a = 'a'::text;
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..254.70 rows=53 width=32)
    ->  Seq Scan on t_14887  (cost=0.00..254.00 rows=18 width=32)
          Filter: ((a)::text = 'a'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 select * from t_14887 where a = 'a'::text;
@@ -1682,7 +1683,7 @@ explain select * from t_14887 where a = 'a'::text;
                Filter: ((a)::text = 'a'::text)
          ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
                Filter: ((a)::text = 'a'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 begin;

@@ -275,8 +275,8 @@ select * from direct_test;
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
-   2 | 100
      | cow
+   2 | 100
    1 | 100
 (3 rows)
 
@@ -291,8 +291,8 @@ INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  key | value 
 -----+-------
      | cow
-   1 | 100
    2 | boo
+   1 | 100
 (3 rows)
 
 ------------------------
@@ -397,8 +397,8 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 EXPLAIN SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
                                                 QUERY PLAN                                                 
 -----------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..1765376.88 rows=1 width=8)
-   ->  Result  (cost=0.00..1765376.88 rows=1 width=8)
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..1765376.98 rows=1 width=8)
+   ->  Result  (cost=0.00..1765376.98 rows=1 width=8)
          Filter: (SubPlan 1)
          ->  Hash Join  (cost=0.00..862.00 rows=1 width=12)
                Hash Cond: (a.i = b.i)
@@ -411,9 +411,9 @@ EXPLAIN SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHER
            ->  Result  (cost=0.00..431.00 rows=1 width=4)
                  Filter: (a2.j = b.j)
                  ->  Materialize  (cost=0.00..431.00 rows=1 width=4)
-                       ->  Broadcast Motion 3:3  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
+                       ->  Broadcast Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=4)
                              ->  Seq Scan on mpp_22019_a a2  (cost=0.00..431.00 rows=1 width=4)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+ Optimizer: GPORCA
 (17 rows)
 
 SELECT a.* FROM MPP_22019_a a INNER JOIN MPP_22019_b b ON a.i = b.i WHERE a.j NOT IN (SELECT j FROM MPP_22019_a a2 where a2.j = b.j) and a.i = 1;
@@ -485,7 +485,7 @@ INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL cont
 -- One partition is randomly distributed, while others are distributed by key.
 alter table ddtesttab_1_prt_2 set distributed randomly;
 ERROR:  can't set the distribution policy of "ddtesttab_1_prt_2"
-HINT:  Distribution policy can be set for an entire partitioned table, not for one of its leaf parts or an interior branch.
+HINT:  Distribution policy of a partition can only be the same as its parent's.
 insert into ddtesttab values (1, 1, 5);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
@@ -662,7 +662,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = 0)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_id=1 or gp_segment_id=2;
@@ -671,7 +671,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by gp_segment_id;
@@ -685,7 +685,7 @@ explain (costs off) select gp_segment_id, count(*) from bar_randDistr group by g
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: gp_segment_id
                      ->  Seq Scan on bar_randdistr
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 -- Case2: Conjunction scenario with filter condition on gp_segment_id and column
@@ -695,7 +695,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = 0) AND (col1 >= 1) AND (col1 <= 10))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 -- Case3: Disjunction scenario with filter condition on gp_segment_id and column
@@ -705,7 +705,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where gp_segment_
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id = 1) OR ((col1 = 6) AND (gp_segment_id = 2)))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 -- Case4: Scenario with constant/variable column and constant/variable gp_segment_id
@@ -715,7 +715,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = 3) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and gp_segment_id <>1;
@@ -724,7 +724,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 =3 and
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = 3) AND (gp_segment_id <> 1))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 between 1 and 5 and gp_segment_id =0;
@@ -733,7 +733,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 betwee
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 >= 1) AND (col1 <= 5) AND (gp_segment_id = 0))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,5) and gp_segment_id <> 0;
@@ -742,7 +742,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = ANY ('{1,5}'::integer[])) AND (gp_segment_id <> 0))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,5) and gp_segment_id in (0,1);
@@ -751,7 +751,7 @@ explain (costs off) select gp_segment_id, * from bar_randDistr where col1 in (1,
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on bar_randdistr
          Filter: ((col1 = ANY ('{1,5}'::integer[])) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 -- Case5: Scenarios with special conditions
@@ -767,7 +767,7 @@ explain (costs off) select * from bar_randDistr where col1 = 1;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: (col1 = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
@@ -776,7 +776,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id % 2 = 0;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: ((gp_segment_id % 2) = 0)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id=immutable_func();
@@ -785,7 +785,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id=immutable_fu
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = 42)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain (costs off) select * from bar_randDistr where gp_segment_id=afunc();
@@ -794,7 +794,7 @@ explain (costs off) select * from bar_randDistr where gp_segment_id=afunc();
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on bar_randdistr
          Filter: (gp_segment_id = afunc())
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 drop table if exists bar_randDistr;
@@ -816,7 +816,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 0)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=0;
@@ -834,7 +834,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1;
@@ -850,7 +850,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: (gp_segment_id = 2)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=2;
@@ -867,16 +867,16 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1 or gp_segment_id=2;
 INFO:  (slice 1) Dispatch command to PARTIAL contents: 1 2
  gp_segment_id | id 
 ---------------+----
-             1 |  1
              2 |  5
              2 |  6
+             1 |  1
 (3 rows)
 
 explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1 or gp_segment_id=2 or gp_segment_id=3;
@@ -885,7 +885,7 @@ explain (costs off) select gp_segment_id, id from t_test_dd_via_segid where gp_s
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid
          Filter: ((gp_segment_id = 1) OR (gp_segment_id = 2) OR (gp_segment_id = 3))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, id from t_test_dd_via_segid where gp_segment_id=1 or gp_segment_id=2 or gp_segment_id=3;
@@ -898,8 +898,8 @@ INFO:  (slice 1) Dispatch command to PARTIAL contents: 1 2
 (3 rows)
 
 explain (costs off) select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_via_segid t1, t_test_dd_via_segid t2 where t1.gp_segment_id=t2.id;
-                                    QUERY PLAN                                     
------------------------------------------------------------------------------------
+                         QUERY PLAN                         
+------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
          Hash Cond: (t1.gp_segment_id = t2.id)
@@ -908,7 +908,7 @@ explain (costs off) select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_
                ->  Seq Scan on t_test_dd_via_segid t1
          ->  Hash
                ->  Seq Scan on t_test_dd_via_segid t2
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select t1.gp_segment_id, t2.gp_segment_id, * from t_test_dd_via_segid t1, t_test_dd_via_segid t2 where t1.gp_segment_id=t2.id;
@@ -916,14 +916,14 @@ INFO:  (slice 2) Dispatch command to ALL contents: 0 1 2
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | gp_segment_id | id | id 
 ---------------+---------------+----+----
-             1 |             1 |  1 |  1
              2 |             0 |  5 |  2
              2 |             0 |  6 |  2
+             1 |             1 |  1 |  1
 (3 rows)
 
 explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
-                    QUERY PLAN                     
----------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  GroupAggregate
          Group Key: gp_segment_id
@@ -932,7 +932,7 @@ explain (costs off) select gp_segment_id, count(*) from t_test_dd_via_segid grou
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: gp_segment_id
                      ->  Seq Scan on t_test_dd_via_segid
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select gp_segment_id, count(*) from t_test_dd_via_segid group by gp_segment_id;
@@ -961,7 +961,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((gp_segment_id = 0) AND (a >= 1) AND (a <= 10))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where gp_segment_id=0 and a between 1 and 10;
@@ -981,7 +981,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((b >= 1) AND (b <= 5) AND (gp_segment_id = 2) AND (a >= 1) AND (a <= 10))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where b between 1 and 5 and gp_segment_id=2 and a between 1 and 10;
@@ -998,7 +998,7 @@ explain (costs off) select * from t_test_dd_via_segid_conj where gp_segment_id=1
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((gp_segment_id = 1) OR ((a = 3) AND (gp_segment_id = 2)))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select * from t_test_dd_via_segid_conj where gp_segment_id=1 or (a=3 and gp_segment_id=2);
@@ -1015,7 +1015,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = 3) AND (b >= 1) AND (b <= 10) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 10 and gp_segment_id in (0,1);
@@ -1031,7 +1031,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = 3) AND (b >= 1) AND (b <= 10) AND (gp_segment_id <> 1))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 10 and gp_segment_id <>1;
@@ -1047,7 +1047,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = 3) AND (b >= 1) AND (b <= 100) AND (gp_segment_id = 0))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a =3 and b between 1 and 100 and gp_segment_id =0;
@@ -1063,7 +1063,7 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = ANY ('{1,3}'::integer[])) AND (gp_segment_id <> 0))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a in (1,3) and gp_segment_id <> 0;
@@ -1079,15 +1079,15 @@ explain (costs off) select gp_segment_id, * from t_test_dd_via_segid_conj where 
  Gather Motion 2:1  (slice1; segments: 2)
    ->  Seq Scan on t_test_dd_via_segid_conj
          Filter: ((a = ANY ('{1,3}'::integer[])) AND (gp_segment_id = ANY ('{0,1}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t_test_dd_via_segid_conj where a in (1,3) and gp_segment_id in (0,1);
 INFO:  (slice 1) Dispatch command to PARTIAL contents: 0 1
  gp_segment_id | a | b 
 ---------------+---+---
-             1 | 1 | 1
              0 | 3 | 3
+             1 | 1 | 1
 (2 rows)
 
 --test direct dispatch if distribution column is of varchar type
@@ -1122,7 +1122,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = 'c'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = 'c';
@@ -1138,7 +1138,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text <> 'c'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar <>'c';
@@ -1159,15 +1159,15 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar i
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = ANY ('{a,b}'::text[]))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar in ('a','b');
 INFO:  (slice 1) Dispatch command to ALL contents: 0 1 2
  gp_segment_id | col1_varchar | col2_int 
 ---------------+--------------+----------
-             1 | b            |        2
              2 | a            |        1
+             1 | b            |        2
 (2 rows)
 
 explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar = 'a' or col1_varchar = 'b';
@@ -1176,7 +1176,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'a'::text) OR ((col1_varchar)::text = 'b'::text))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' or col1_varchar = 'b';
@@ -1195,7 +1195,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'c'::text) AND (col2_int = 3))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'c' and col2_int=3;
@@ -1211,7 +1211,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'a'::text) AND (col2_int = ANY ('{1,3}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' and col2_int in (1,3);
@@ -1227,7 +1227,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = 'a'::text) AND (col2_int <> ALL ('{2,3}'::integer[])))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 'a' and col2_int not in (2,3);
@@ -1243,7 +1243,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar i
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: (((col1_varchar)::text = ANY ('{a,b}'::text[])) AND (col2_int = 2))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar in ('a', 'b') and col2_int=2;
@@ -1259,7 +1259,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where (col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((((col1_varchar)::text = 'a'::text) OR ((col1_varchar)::text = 'b'::text)) AND (col2_int = 1))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where (col1_varchar = 'a' or col1_varchar = 'b') and col2_int=1;
@@ -1276,7 +1276,7 @@ explain (costs off) select gp_segment_id, * from t1_varchar where col1_varchar =
  Gather Motion 1:1  (slice1; segments: 1)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::text = '97'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id, * from t1_varchar where col1_varchar = 97::VARCHAR;
@@ -1297,7 +1297,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::bpchar = 'c'::character(1))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = 'c'::char;
@@ -1313,7 +1313,7 @@ explain (costs off) select gp_segment_id,  * from t1_varchar where col1_varchar 
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1_varchar
          Filter: ((col1_varchar)::bpchar = '2'::character(1))
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select gp_segment_id,  * from t1_varchar where col1_varchar = '2'::char;
@@ -1339,7 +1339,7 @@ explain (costs off) select c1 from t3 where c1 = '2015-07-03'::date;
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t3
          Filter: (c1 = '07-03-2015'::date)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select c1 from t3 where c1 = '2015-07-03'::date;
@@ -1386,7 +1386,7 @@ explain (costs off) select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::te
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on srt_dd
          Filter: ((name)::text = 'ABA'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select LOWER(name) as aba FROM srt_dd WHERE name = 'ABA'::text;
@@ -1402,7 +1402,7 @@ explain (costs off) delete from srt_dd where name='ABA'::text;
  Delete on srt_dd
    ->  Seq Scan on srt_dd
          Filter: ((name)::text = 'ABA'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 delete from srt_dd where name='ABA'::text;
@@ -1427,52 +1427,52 @@ HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sur
 INFO:  Distributed transaction command 'Distributed Prepare' to ALL contents: 0 1 2
 INFO:  Distributed transaction command 'Distributed Commit Prepared' to ALL contents: 0 1 2
 explain (costs off) insert into t_sql_value_function1 values(1, current_timestamp);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function1
    ->  Result
          ->  Result
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 insert into t_sql_value_function1 values(1, current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(current_timestamp);
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function2
    ->  Result
          ->  Result
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 insert into t_sql_value_function2 values(current_timestamp);
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function1 values(2, now());
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function1
    ->  Result
          ->  Result
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 insert into t_sql_value_function1 values(2, now());
 INFO:  (slice 0) Dispatch command to SINGLE content
 INFO:  Distributed transaction command 'Distributed Commit (one-phase)' to SINGLE content
 explain (costs off) insert into t_sql_value_function2 values(now());
-              QUERY PLAN               
----------------------------------------
+           QUERY PLAN            
+---------------------------------
  Insert on t_sql_value_function2
    ->  Result
          ->  Result
                ->  Result
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 insert into t_sql_value_function2 values(now());
@@ -1518,13 +1518,13 @@ begin;
 -- orca does not handle direct dispatch for DELETE or UPDATE now
 -- also orca does not handle DELETE/UPDATE for partitioned tables now.
 explain (costs off) delete from t_hash_partition where r_regionkey=1;
-                          QUERY PLAN                           
----------------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Delete on t_hash_partition
    ->  Dynamic Seq Scan on t_hash_partition
          Number of partitions to scan: 1 (out of 3)
          Filter: (r_regionkey = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 delete from t_hash_partition where r_regionkey=1;
@@ -1542,13 +1542,13 @@ begin;
 -- orca does not handle direct dispatch for DELETE or UPDATE now
 -- also orca does not handle DELETE/UPDATE for partitioned tables now.
 explain (costs off) update t_hash_partition set r_name = 'CHINA' where r_regionkey=1;
-                          QUERY PLAN                           
----------------------------------------------------------------
+                     QUERY PLAN                     
+----------------------------------------------------
  Update on t_hash_partition
    ->  Dynamic Seq Scan on t_hash_partition
          Number of partitions to scan: 1 (out of 3)
          Filter: (r_regionkey = 1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 update t_hash_partition set r_name = 'CHINA' where r_regionkey=1;
@@ -1649,7 +1649,7 @@ explain select * from t_14887 where a = 'a'::bpchar;
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
    ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
          Filter: ((a)::bpchar = 'a'::bpchar)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select * from t_14887 where a = 'a'::bpchar;
@@ -1676,7 +1676,7 @@ explain select * from t_14887 where a = 'a'::text;
  Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
    ->  Seq Scan on t_14887  (cost=0.00..431.00 rows=1 width=8)
          Filter: ((a)::text = 'a'::text)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 select * from t_14887 where a = 'a'::text;
@@ -1706,7 +1706,7 @@ explain select * from t_14887 where a = 'a'::text;
                Filter: ((a)::text = 'a'::text)
          ->  Seq Scan on t2_14887  (cost=0.00..254.00 rows=18 width=32)
                Filter: ((a)::text = 'a'::text)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (9 rows)
 
 begin;

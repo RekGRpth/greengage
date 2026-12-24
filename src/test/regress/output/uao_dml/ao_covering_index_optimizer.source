@@ -10,6 +10,17 @@
 -- m/Memory: \d+kB/
 -- s/Memory: \d+kB/Memory: ###kB/
 -- end_matchsubs
+-- The region drives ao_row/heap leaves without per-row instrumentation,
+-- so their EXPLAIN ANALYZE annotation flips between "(never executed)"
+-- and "actual rows" with the wrap decision; normalize it on the
+-- flip-prone replicated and partitioned scans.
+-- start_matchsubs
+-- m/^ {5,}->  Seq Scan on test_\w+_ao_(row|column)/
+-- s/\((never executed|actual rows=\d+ loops=\d+)\)/(scan instrumentation)/
+-- end_matchsubs
+-- Auto-stats racing the test's own VACUUM ANALYZE flips the row
+-- estimates, and with them the vectorization cost gates; pin the stats.
+set gp_autostats_mode=none;
 set optimizer_trace_fallback=on;
 set enable_seqscan=off;
 -- Basic scenario
@@ -29,7 +40,7 @@ SELECT b FROM test_basic_cover_index_@amname@ WHERE a>42 AND b>42;
          Index Cond: (a > 42)
          Filter: (b > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- Test CTE with cover indexes
@@ -50,7 +61,7 @@ SELECT b FROM cte WHERE b%2=0;
          Index Cond: (a < 42)
          Filter: ((b % 2) = 0)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- ORCA_FEATURE_NOT_SUPPORTED: allow index-only-scan over CTE
@@ -67,7 +78,7 @@ SELECT b FROM cte WHERE a<42;
    ->  Index Only Scan using i_test_basic_index_@amname@ on test_basic_cover_index_@amname@ (actual rows=16 loops=1)
          Index Cond: (a < 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Views over cover indexes
@@ -84,7 +95,7 @@ SELECT b FROM view_test_cover_indexes_with_filter_@amname@;
    ->  Index Only Scan using i_test_basic_index_@amname@ on test_basic_cover_index_@amname@ (actual rows=16 loops=1)
          Index Cond: (a < 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: [b]
@@ -96,7 +107,7 @@ SELECT b FROM view_test_cover_indexes_without_filter_@amname@ WHERE a<42;
    ->  Index Only Scan using i_test_basic_index_@amname@ on test_basic_cover_index_@amname@ (actual rows=16 loops=1)
          Index Cond: (a < 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Various Column Types
@@ -117,7 +128,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT texttype FROM test_
    ->  Index Only Scan using i_test_various_col_types_@amname@ on test_various_col_types_@amname@ (actual rows=16 loops=1)
          Index Cond: (inttype < 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 DROP INDEX i_test_various_col_types_@amname@;
@@ -131,7 +142,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT decimaltype, inttyp
    ->  Index Only Scan using i_test_various_col_types_@amname@ on test_various_col_types_@amname@ (actual rows=16 loops=1)
          Index Cond: (decimaltype < '42'::numeric)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 ALTER TABLE test_various_col_types_@amname@ ADD COLUMN boxtype box;
@@ -146,7 +157,7 @@ EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF) SELECT decimaltype, boxtyp
    ->  Index Only Scan using i_test_various_col_types_@amname@ on test_various_col_types_@amname@ (actual rows=16 loops=1)
          Index Cond: (decimaltype < '42'::numeric)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test drop/add columns before and after creation of the index
@@ -172,7 +183,7 @@ SELECT a, b FROM test_add_drop_columns_@amname@ WHERE a<42 AND b>42;
    ->  Index Only Scan using i_test_add_drop_columns_@amname@ on test_add_drop_columns_@amname@ (actual rows=8 loops=1)
          Index Cond: ((a < 42) AND (b > 42))
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a, b] INCLUDED: [c]
@@ -185,14 +196,14 @@ SELECT a, b FROM test_add_drop_columns_@amname@ WHERE a<42 AND b>42 AND c>42;
          Index Cond: ((a < 42) AND (b > 42))
          Filter: (c > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- KEYS: [a, b] INCLUDED: [c]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b, c, d, e FROM test_add_drop_columns_@amname@ WHERE a<42 AND b>42 AND c>42 AND e IS NULL;
-                               QUERY PLAN                               
-------------------------------------------------------------------------
+                                       QUERY PLAN                                        
+-----------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=20 loops=1)
    ->  Bitmap Heap Scan on test_add_drop_columns_@amname@ (actual rows=8 loops=1)
          Recheck Cond: ((a < 42) AND (b > 42))
@@ -222,7 +233,7 @@ SELECT b FROM test_replicated_@amname@ WHERE a<42 AND b>42;
          Filter: (b > 42)
          Rows Removed by Filter: 21
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 -- KEYS: [a] INCLUDED: [b]
@@ -234,7 +245,7 @@ SELECT b, c FROM test_replicated_@amname@ WHERE a<42 AND b>42;
    ->  Seq Scan on test_replicated_@amname@ (actual rows=20 loops=1)
          Filter: ((a < 42) AND (b > 42))
          Rows Removed by Filter: 80
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Expect Seq Scan because predicate "c" is not in KEYS
@@ -247,7 +258,7 @@ SELECT a, b, c FROM test_replicated_@amname@ WHERE c>42;
    ->  Seq Scan on test_replicated_@amname@ (actual rows=94 loops=1)
          Filter: (c > 42)
          Rows Removed by Filter: 6
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test select best covering index
@@ -279,7 +290,7 @@ SELECT a FROM test_select_best_cover_@amname@ WHERE a>42;
    ->  Index Only Scan using i_test_select_best_cover_a_@amname@ on test_select_best_cover_@amname@ (actual rows=25 loops=1)
          Index Cond: (a > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -296,7 +307,7 @@ SELECT b FROM test_select_best_cover_@amname@ WHERE b>42;
    ->  Index Only Scan using i_test_select_best_cover_b_@amname@ on test_select_best_cover_@amname@ (actual rows=33 loops=1)
          Index Cond: (b > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -315,7 +326,7 @@ SELECT b FROM test_select_best_cover_@amname@ WHERE a>42 AND b>42;
          Index Cond: (a > 42)
          Filter: (b > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- KEYS: [a]    INCLUDED: []
@@ -333,7 +344,7 @@ SELECT b FROM test_select_best_cover_@amname@ WHERE a>42 AND b>42 AND c>42;
          Index Cond: (a > 42)
          Filter: ((b > 42) AND (c > 42))
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- Test DML operations
@@ -354,7 +365,7 @@ INSERT INTO test_dml_using_cover_index_@amname@ (SELECT a, a, a FROM test_dml_us
    ->  Index Only Scan using i_test_dml_using_cover_index_@amname@ on test_dml_using_cover_index_@amname@ test_dml_using_cover_index_@amname@_1 (actual rows=25 loops=1)
          Index Cond: (a > 42)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test index scan over partition tables
@@ -384,7 +395,7 @@ SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
          Heap Fetches: 0
          Number of partitions to scan: 4 (out of 4)
          Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 -- KEYS: [a]    INCLUDED: [b]
@@ -397,7 +408,7 @@ SELECT a, b, c FROM test_cover_index_on_pt_@amname@ WHERE a<10;
          Number of partitions to scan: 4 (out of 4)
          Filter: (a < 10)
          Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- Expect Seq Scan because predicate "b" is not in KEYS
@@ -411,7 +422,7 @@ SELECT a, b, c FROM test_cover_index_on_pt_@amname@ WHERE b<10;
          Number of partitions to scan: 4 (out of 4)
          Filter: (b < 10)
          Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 CREATE TABLE leaf_part_@amname@(a int, b int, c int) USING @amname@ DISTRIBUTED BY (a);
@@ -422,15 +433,15 @@ VACUUM ANALYZE test_cover_index_on_pt_@amname@;
 -- KEYS: [a]    INCLUDED: [b]
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
-                                                                    QUERY PLAN                                                                     
----------------------------------------------------------------------------------------------------------------------------------------------------
+                                                                 QUERY PLAN                                                                  
+---------------------------------------------------------------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=12 loops=1)
    ->  Dynamic Index Only Scan on i_test_cover_index_scan_on_partition_table_@amname@ on test_cover_index_on_pt_@amname@ (actual rows=7 loops=1)
          Index Cond: (a < 10)
          Heap Fetches: 0
          Number of partitions to scan: 4 (out of 4)
          Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 DROP INDEX i_test_cover_index_scan_on_partition_table_@amname@;
@@ -440,14 +451,14 @@ VACUUM ANALYZE test_cover_index_on_pt_@amname@;
 -- ORCA_FEATURE_NOT_SUPPORTED: partial dynamic index scan
 EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF)
 SELECT a, b FROM test_cover_index_on_pt_@amname@ WHERE a<10;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                                   QUERY PLAN                                    
+---------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3) (actual rows=12 loops=1)
    ->  Dynamic Seq Scan on test_cover_index_on_pt_@amname@ (actual rows=7 loops=1)
          Number of partitions to scan: 4 (out of 4)
          Filter: (a < 10)
          Partitions scanned:  Avg 4.0 x 3 workers.  Max 4 parts (seg0).
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (6 rows)
 
 -- Test various index types
@@ -493,7 +504,7 @@ SELECT b FROM test_partial_index_@amname@ WHERE a>42 AND b>42;
    ->  Seq Scan on test_partial_index_@amname@ (actual rows=25 loops=1)
          Filter: ((a > 42) AND (b > 42))
          Rows Removed by Filter: 12
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test backward index scan
@@ -520,7 +531,7 @@ SELECT b FROM test_backward_index_scan_@amname@ WHERE a>42 AND b>42 ORDER BY a D
                      Index Cond: (a > 42)
                      Filter: (b > 42)
                      Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (12 rows)
 
 -- Test index expressions
@@ -548,7 +559,7 @@ SELECT add_one(b) FROM test_index_expression_scan_@amname@ WHERE add_one(a) < 42
    ->  Seq Scan on test_index_expression_scan_@amname@ (actual rows=15 loops=1)
          Filter: (add_one(a) < 42)
          Rows Removed by Filter: 23
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test combined indexes
@@ -570,7 +581,7 @@ SELECT b FROM test_combined_index_scan_@amname@ WHERE a < 42 OR b < 42;
    ->  Seq Scan on test_combined_index_scan_@amname@ (actual rows=16 loops=1)
          Filter: ((a < 42) OR (b < 42))
          Rows Removed by Filter: 22
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test UNIQUE constraint with INCLUDE clause
@@ -595,7 +606,7 @@ SELECT b FROM test_unique_index_include_@amname@ WHERE a > 5;
    ->  Index Only Scan using i_test_unique_index_include_@amname@_a on test_unique_index_include_@amname@ (actual rows=4 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a]    INCLUDED: [c]
@@ -609,7 +620,7 @@ SELECT c FROM test_unique_index_include_@amname@ WHERE a > 5;
    ->  Index Only Scan using test_unique_index_include_@amname@_a_c_key on test_unique_index_include_@amname@ (actual rows=4 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- KEYS: [a]
@@ -623,7 +634,7 @@ SELECT b, c FROM test_unique_index_include_@amname@ WHERE a > 5;
    ->  Seq Scan on test_unique_index_include_@amname@ (actual rows=4 loops=1)
          Filter: (a > 5)
          Rows Removed by Filter: 1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 -- Test drop behavior
@@ -644,7 +655,7 @@ SELECT a FROM test_cover_index_drop_@amname@ WHERE a > 5;
    ->  Index Only Scan using i_test_cover_index_drop_@amname@ on test_cover_index_drop_@amname@ (actual rows=3 loops=1)
          Index Cond: (a > 5)
          Heap Fetches: 0
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 ALTER TABLE test_cover_index_drop_@amname@ DROP column b;
@@ -658,7 +669,7 @@ SELECT a FROM test_cover_index_drop_@amname@ WHERE a > 5;
    ->  Seq Scan on test_cover_index_drop_@amname@ (actual rows=3 loops=1)
          Filter: (a > 5)
          Rows Removed by Filter: 1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 reset optimizer_trace_fallback;

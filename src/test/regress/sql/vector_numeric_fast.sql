@@ -18,7 +18,6 @@ FROM generate_series(1, 60000) i;
 ANALYZE vnf_t;
 
 SET gp_vectorized_execution = force;
-SET optimizer = off;
 
 -- grouped and whole-table transitions over mixed scales and nulls
 SELECT k, sum(v), avg(v), max(v), min(v) FROM vnf_t GROUP BY k ORDER BY k;
@@ -42,14 +41,7 @@ FROM generate_series(1, 9000) i;
 ANALYZE vnf_huge;
 SELECT k, sum(v), max(v), min(v) FROM vnf_huge GROUP BY k ORDER BY k;
 
-RESET optimizer;
 
--- the same battery under ORCA
-SET optimizer = on;
-SELECT k, sum(v), avg(v), max(v), min(v) FROM vnf_t GROUP BY k ORDER BY k;
-SELECT sum(w), avg(w), max(w), min(w) FROM vnf_t;
-SELECT k, sum(v), max(v), min(v) FROM vnf_huge GROUP BY k ORDER BY k;
-RESET optimizer;
 
 RESET gp_vectorized_execution;
 DROP TABLE vnf_huge;

@@ -1,0 +1,246 @@
+-- start_matchsubs
+-- m/\(cost=.*\)/
+-- s/\(cost=.*\)//
+-- end_matchsubs
+CREATE TABLE dummy_table(x int, y int) DISTRIBUTED BY (y);
+INSERT INTO dummy_table SELECT generate_series(0, 20000), 0;
+INSERT INTO dummy_table SELECT generate_series(0, 20000), 3;
+INSERT INTO dummy_table SELECT generate_series(0, 20000), 10;
+-- 1. Test that if we set statement_mem to a larger value, the tuplestore
+-- for caching the tuples in partition used in WindowAgg is able to be fitted
+-- in memory.
+SET statement_mem TO '4096kB';
+SELECT gp_inject_fault('winagg_after_spool_tuples', 'skip', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault 
+-----------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+EXPLAIN ANALYZE SELECT AVG(x) OVER (PARTITION BY y) FROM dummy_table;
+NOTICE:  winagg: tuplestore fitted in memory
+NOTICE:  winagg: tuplestore fitted in memory
+NOTICE:  winagg: tuplestore fitted in memory
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=27.074..47.564 rows=60003 loops=1)
+   ->  WindowAgg  (cost=0.00..431.00 rows=1 width=8) (actual time=40.224..44.649 rows=20001 loops=1)
+         Partition By: y
+         ->  Sort  (cost=0.00..431.00 rows=1 width=8) (actual time=16.905..30.983 rows=20001 loops=1)
+               Sort Key: y
+               Sort Method:  quicksort  Memory: 5082kB
+               Executor Memory: 3677kB  Segments: 3  Max: 1226kB (segment 0)
+               ->  Seq Scan on dummy_table  (cost=0.00..431.00 rows=1 width=8) (actual time=0.039..12.951 rows=20001 loops=1)
+ Planning Time: 5.020 ms
+   (slice0)    Executor memory: 48K bytes.
+   (slice1)    Executor memory: 1226K bytes avg x 3 workers, 1226K bytes max (seg0).  Work_mem: 1226K bytes max.
+ Memory used:  4096kB
+ Execution Time: 50.607 ms
+(14 rows)
+
+select * from
+  test_util.extract_plan_stats($$
+SELECT AVG(x) OVER (PARTITION BY y) FROM dummy_table;
+  $$, false)
+where stats_name = 'executor_mem_lines'
+or stats_name = 'workmem_wanted_lines'
+order by stats_name;
+      stats_name      | stats_value 
+----------------------+-------------
+ executor_mem_lines   |           1
+ workmem_wanted_lines |           0
+(2 rows)
+
+SELECT gp_inject_fault('winagg_after_spool_tuples', 'reset', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault 
+-----------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+-- 2. Test that if we set statement_mem to a smaller value, the tuplestore
+-- for caching the tuples in partition used in WindowAgg will be spilled to disk.
+SET statement_mem TO '1024kB';
+SELECT gp_inject_fault('winagg_after_spool_tuples', 'skip', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault 
+-----------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+EXPLAIN ANALYZE SELECT AVG(x) OVER (PARTITION BY y) FROM dummy_table;
+NOTICE:  winagg: tuplestore spilled to disk
+NOTICE:  winagg: tuplestore spilled to disk
+NOTICE:  winagg: tuplestore spilled to disk
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=50.665..88.326 rows=60003 loops=1)
+   ->  WindowAgg  (cost=0.00..431.00 rows=1 width=8) (actual time=50.318..54.434 rows=20001 loops=1)
+         Partition By: y
+         ->  Sort  (cost=0.00..431.00 rows=1 width=8) (actual time=19.210..29.117 rows=20001 loops=1)
+               Sort Key: y
+               Sort Method:  external merge  Disk: 1152kB
+               Executor Memory: 1267kB  Segments: 3  Max: 423kB (segment 0)
+               ->  Seq Scan on dummy_table  (cost=0.00..431.00 rows=1 width=8) (actual time=0.030..8.759 rows=20001 loops=1)
+ Planning Time: 3.727 ms
+   (slice0)    Executor memory: 40K bytes.
+ * (slice1)    Executor memory: 423K bytes avg x 3 workers, 423K bytes max (seg0).  Work_mem: 423K bytes max, 1863K bytes wanted.
+ Memory used:  1024kB
+ Memory wanted:  3924kB
+ Execution Time: 91.444 ms
+(15 rows)
+
+select * from
+  test_util.extract_plan_stats($$
+SELECT AVG(x) OVER (PARTITION BY y) FROM dummy_table;
+  $$, true)
+where stats_name = 'executor_mem_lines'
+or stats_name = 'workmem_wanted_lines'
+order by stats_name;
+      stats_name      | stats_value 
+----------------------+-------------
+ executor_mem_lines   |           1
+ workmem_wanted_lines |           1
+(2 rows)
+
+SELECT gp_inject_fault('winagg_after_spool_tuples', 'reset', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault 
+-----------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+-- 3. Test that if we set statement_mem to a larger value, the tuplesort
+-- operation in DISTINCT-qualified WindowAgg is able to be fitted in memory.
+SET statement_mem TO '4096kB';
+SELECT gp_inject_fault_infinite('distinct_winagg_perform_sort', 'skip', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault_infinite 
+--------------------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+EXPLAIN ANALYZE SELECT AVG(DISTINCT x) OVER (PARTITION BY y) FROM dummy_table;
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+                                                          QUERY PLAN                                                          
+------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=27.304..47.708 rows=60003 loops=1)
+   ->  WindowAgg  (cost=0.00..431.00 rows=1 width=8) (actual time=40.865..45.068 rows=20001 loops=1)
+         Partition By: y
+         ->  Sort  (cost=0.00..431.00 rows=1 width=8) (actual time=16.431..30.067 rows=20001 loops=1)
+               Sort Key: y
+               Sort Method:  quicksort  Memory: 5082kB
+               Executor Memory: 3677kB  Segments: 3  Max: 1226kB (segment 0)
+               ->  Seq Scan on dummy_table  (cost=0.00..431.00 rows=1 width=8) (actual time=0.036..13.111 rows=20001 loops=1)
+ Planning Time: 3.108 ms
+   (slice0)    Executor memory: 48K bytes.
+   (slice1)    Executor memory: 1226K bytes avg x 3 workers, 1226K bytes max (seg0).  Work_mem: 1226K bytes max.
+ Memory used:  4096kB
+ Execution Time: 50.877 ms
+(14 rows)
+
+select * from
+  test_util.extract_plan_stats($$
+SELECT AVG(DISTINCT x) OVER (PARTITION BY y) FROM dummy_table;
+  $$, true)
+where stats_name = 'executor_mem_lines'
+or stats_name = 'workmem_wanted_lines'
+order by stats_name;
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+NOTICE:  distinct winagg sortstats: sort operation fitted in memory
+      stats_name      | stats_value 
+----------------------+-------------
+ executor_mem_lines   |           1
+ workmem_wanted_lines |           0
+(2 rows)
+
+SELECT gp_inject_fault_infinite('distinct_winagg_perform_sort', 'reset', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault_infinite 
+--------------------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+-- 4. Test that if we set statement_mem to a smaller value, the tuplesort
+-- operation in DISTINCT-qualified WindowAgg will be spilled to disk.
+SET statement_mem TO '1024kB';
+SELECT gp_inject_fault_infinite('distinct_winagg_perform_sort', 'skip', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault_infinite 
+--------------------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+EXPLAIN ANALYZE SELECT AVG(DISTINCT x) OVER (PARTITION BY y) FROM dummy_table;
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+                                                            QUERY PLAN                                                            
+----------------------------------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8) (actual time=61.713..96.734 rows=60003 loops=1)
+   ->  WindowAgg  (cost=0.00..431.00 rows=1 width=8) (actual time=61.313..65.382 rows=20001 loops=1)
+         Partition By: y
+         ->  Sort  (cost=0.00..431.00 rows=1 width=8) (actual time=19.205..29.030 rows=20001 loops=1)
+               Sort Key: y
+               Sort Method:  external merge  Disk: 1152kB
+               Executor Memory: 1267kB  Segments: 3  Max: 423kB (segment 0)
+               ->  Seq Scan on dummy_table  (cost=0.00..431.00 rows=1 width=8) (actual time=0.028..8.729 rows=20001 loops=1)
+ Planning Time: 3.751 ms
+   (slice0)    Executor memory: 40K bytes.
+ * (slice1)    Executor memory: 611K bytes avg x 3 workers, 611K bytes max (seg0).  Work_mem: 423K bytes max, 1863K bytes wanted.
+ Memory used:  1024kB
+ Memory wanted:  3924kB
+ Execution Time: 99.816 ms
+(15 rows)
+
+select * from
+  test_util.extract_plan_stats($$
+SELECT AVG(DISTINCT x) OVER (PARTITION BY y) FROM dummy_table;
+  $$, true)
+where stats_name = 'executor_mem_lines'
+or stats_name = 'workmem_wanted_lines'
+order by stats_name;
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+NOTICE:  distinct winagg sortstats: sort operation spilled to disk
+      stats_name      | stats_value 
+----------------------+-------------
+ executor_mem_lines   |           1
+ workmem_wanted_lines |           1
+(2 rows)
+
+SELECT gp_inject_fault_infinite('distinct_winagg_perform_sort', 'reset', dbid)
+  FROM gp_segment_configuration WHERE role='p' AND content>=0;
+ gp_inject_fault_infinite 
+--------------------------
+ Success:
+ Success:
+ Success:
+(3 rows)
+
+-- Do some clean-ups.
+DROP TABLE dummy_table;
+RESET statement_mem;

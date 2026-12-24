@@ -9,7 +9,7 @@ explain verbose select generate_series(1,4) as x;
    Output: generate_series(1, 4)
    ->  Result  (cost=0.00..0.00 rows=1 width=1)
          Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 select generate_series(1,4) as x;
@@ -31,7 +31,7 @@ explain verbose select abs(generate_series(-5,-1)) as absolute;
          Output: generate_series('-5'::integer, '-1'::integer)
          ->  Result  (cost=0.00..0.00 rows=1 width=1)
                Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select abs(generate_series(-5,-1)) as absolute;
@@ -54,7 +54,7 @@ explain verbose select generate_series(1,4)+1 as output;
          Output: generate_series(1, 4)
          ->  Result  (cost=0.00..0.00 rows=1 width=1)
                Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select generate_series(1,4)+1 as output;
@@ -76,7 +76,7 @@ explain verbose select generate_series(generate_series(1,3),4);
          Output: generate_series(1, 3)
          ->  Result  (cost=0.00..0.00 rows=1 width=1)
                Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select generate_series(generate_series(1,3),4) as output;
@@ -103,7 +103,7 @@ explain verbose select generate_series(generate_series(1,2)+1,4) as output;
          Output: generate_series(1, 2)
          ->  Result  (cost=0.00..0.00 rows=1 width=1)
                Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select generate_series(generate_series(1,2)+1,4) as output;
@@ -128,7 +128,7 @@ explain verbose select generate_series(generate_series(1,2),4)+1 as output;
                Output: generate_series(1, 2)
                ->  Result  (cost=0.00..0.00 rows=1 width=1)
                      Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select generate_series(generate_series(1,2),4)+1 as output;
@@ -155,7 +155,7 @@ explain verbose select generate_series(generate_series(1,2)+1,4)+1 as output;
                Output: generate_series(1, 2)
                ->  Result  (cost=0.00..0.00 rows=1 width=1)
                      Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select generate_series(generate_series(1,2)+1,4)+1 as output;
@@ -179,7 +179,7 @@ explain verbose select generate_series(1,3)+1 as x from (select generate_series(
                Output: generate_series(1, 3)
                ->  Result  (cost=0.00..0.00 rows=1 width=1)
                      Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select generate_series(1,3)+1 as x from (select generate_series(1, 3)) as y;
@@ -208,7 +208,7 @@ explain verbose select generate_series(1,a) as output,b,c from test_srf;
          Output: generate_series(1, a), b, c
          ->  Seq Scan on public.test_srf  (cost=0.00..431.00 rows=1 width=12)
                Output: a, b, c
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 select generate_series(1,a) as output,b,c from test_srf;
@@ -232,7 +232,7 @@ explain verbose select generate_series(1,a+1),b+generate_series(1,4),c from test
                Output: generate_series(1, (a + 1)), generate_series(1, 4), b, c
                ->  Seq Scan on public.test_srf  (cost=0.00..431.00 rows=1 width=12)
                      Output: a, b, c
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select generate_series(1,a+1),b+generate_series(1,4),c from test_srf;
@@ -269,7 +269,7 @@ explain verbose SELECT a IN (SELECT generate_series(1,a)) AS x FROM (SELECT gene
                  Output: true, generate_series(1, (generate_series(1, 3)))
                  ->  Result  (cost=0.00..0.00 rows=1 width=1)
                        Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (14 rows)
 
 SELECT a IN (SELECT generate_series(1,a)) AS x FROM (SELECT generate_series(1, 3) AS a) AS s;
@@ -302,7 +302,7 @@ EXPLAIN (VERBOSE, COSTS OFF)
            Output: generate_series(1, "Values".column1)
            ->  Result
                  Output: true
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (11 rows)
 
 CREATE TABLE t_outer (a int, b int) DISTRIBUTED BY (a);
@@ -332,11 +332,19 @@ EXPLAIN (VERBOSE, COSTS OFF)
                  ->  Materialize
                        ->  Broadcast Motion 3:3  (slice2; segments: 3)
                              ->  Seq Scan on public.t_inner
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (12 rows)
 
 DROP TABLE t_outer, t_inner;
 -- Check for proper resource deallocation for SRF which has been squelched
+-- start_ignore
+drop table if exists ao1_srf_test;
+NOTICE:  table "ao1_srf_test" does not exist, skipping
+drop table if exists ao2_srf_test;
+NOTICE:  table "ao2_srf_test" does not exist, skipping
+drop table if exists srf_test_t1;
+NOTICE:  table "srf_test_t1" does not exist, skipping
+-- end_ignore
 create table ao1_srf_test (a int primary key) with (appendonly=true);
 insert into ao1_srf_test values (1);
 select (gp_toolkit.__gp_aoblkdir('ao1_srf_test'::regclass)).* from gp_dist_random('gp_id') limit 1;
@@ -362,6 +370,10 @@ drop table ao1_srf_test;
 drop table ao2_srf_test;
 drop table srf_test_t1;
 -- Check various SRFs switched to squenched Value-Per-Call
+-- start_ignore
+drop table if exists test_ao1;
+NOTICE:  table "test_ao1" does not exist, skipping
+-- end_ignore
 create table test_ao1(i int) with (appendonly=true) distributed by (i);
 insert into test_ao1 values (generate_series(1,1000));
 select count(*) from (select get_ao_distribution('test_ao1') limit 1) sdist;
@@ -371,6 +383,10 @@ select count(*) from (select get_ao_distribution('test_ao1') limit 1) sdist;
 (1 row)
 
 drop table test_ao1;
+-- start_ignore
+drop table if exists test_ao2;
+NOTICE:  table "test_ao2" does not exist, skipping
+-- end_ignore
 create table test_ao2 (a int, b int) with (appendonly=true, orientation=column) distributed by(a);
 insert into test_ao2 select i, i from generate_series(1, 10) i;
 update test_ao2 set b = 100 where a in (2, 5);
@@ -395,6 +411,10 @@ select count(*) from (select * from (select gp_toolkit.__gp_aovisimap_hidden_inf
 (1 row)
 
 drop table test_ao2;
+-- start_ignore
+drop table if exists test_ao3;
+NOTICE:  table "test_ao3" does not exist, skipping
+-- end_ignore
 create table test_ao3(id int, key int) distributed by(id);
 insert into test_ao3 values(1,2),(2,3),(3,4);
 select count(*) from (select * from (select pg_catalog.gp_acquire_sample_rows('test_ao3'::regclass, 400, 'f')) ss limit 1) ss1;

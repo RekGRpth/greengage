@@ -171,6 +171,8 @@ SELECT * FROM atest1;
 (0 rows)
 
 CREATE TABLE atest2 (col1 varchar(10), col2 boolean);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'col1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 GRANT SELECT ON atest2 TO regress_priv_user2;
 GRANT UPDATE ON atest2 TO regress_priv_user3;
 GRANT INSERT ON atest2 TO regress_priv_user4;
@@ -237,6 +239,7 @@ SELECT * FROM atest2 WHERE ( col1 IN ( SELECT b FROM atest1 ) );
 -- test ctas
 create table atest2_ctas_ok as select col1 from atest2
 where col1 in (select distinct b from atest1); -- ok 
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 SET SESSION AUTHORIZATION regress_priv_user3;
 SELECT session_user, current_user;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
@@ -323,16 +326,17 @@ EXPLAIN (COSTS OFF) SELECT * FROM atest12v x, atest12v y WHERE x.a = y.b;
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (atest12.a = atest12_1.b)
+         Hash Cond: (atest12.a = vector_region.b)
          ->  Seq Scan on atest12
                Filter: (b <<< 5)
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: atest12_1.b
-                     ->  Seq Scan on atest12 atest12_1
-                           Filter: (b <<< 5)
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 atest12_1
+                                 Filter: (b <<< 5)
+ Optimizer: GPORCA
+(12 rows)
 
 -- And this one.
 EXPLAIN (COSTS OFF) SELECT * FROM atest12 x, atest12 y
@@ -341,35 +345,38 @@ EXPLAIN (COSTS OFF) SELECT * FROM atest12 x, atest12 y
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (x.a = y.b)
+         Hash Cond: (x.a = vector_region.b)
          ->  Seq Scan on atest12 x
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: y.b
-                     ->  Seq Scan on atest12 y
-                           Filter: (abs(a) <<< 5)
- Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 y
+                                 Filter: (abs(a) <<< 5)
+ Optimizer: GPORCA
+(11 rows)
 
 -- This should also be a nestloop, but the security barrier forces the inner
 -- scan to be materialized
 EXPLAIN (COSTS OFF) SELECT * FROM atest12sbv x, atest12sbv y WHERE x.a = y.b;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: views with security_barrier ON
-                         QUERY PLAN                         
-------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
-         Join Filter: (atest12_1.a = atest12.b)
+         Join Filter: (vector_region_1.c1 = vector_region.c2)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: atest12.b
-               ->  Seq Scan on atest12
-                     Filter: (b <<< 5)
-         ->  Materialize
-               ->  Seq Scan on atest12 atest12_1
-                     Filter: (b <<< 5)
- Optimizer: Postgres query optimizer
-(11 rows)
+               Hash Key: vector_region.c2
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on atest12
+                           Filter: (b <<< 5)
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on atest12 atest12_1
+                           Filter: (b <<< 5)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 -- Check if regress_priv_user2 can break security.
 SET SESSION AUTHORIZATION regress_priv_user2;
@@ -388,52 +395,56 @@ EXPLAIN (COSTS OFF) SELECT * FROM atest12v x, atest12v y WHERE x.a = y.b;
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (atest12.a = atest12_1.b)
+         Hash Cond: (atest12.a = vector_region.b)
          ->  Seq Scan on atest12
                Filter: (b <<< 5)
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: atest12_1.b
-                     ->  Seq Scan on atest12 atest12_1
-                           Filter: (b <<< 5)
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 atest12_1
+                                 Filter: (b <<< 5)
+ Optimizer: GPORCA
+(12 rows)
 
 EXPLAIN (COSTS OFF) SELECT * FROM atest12sbv x, atest12sbv y WHERE x.a = y.b;
 INFO:  GPORCA failed to produce a plan, falling back to Postgres-based planner
 DETAIL:  Falling back to Postgres-based planner because GPORCA does not support the following feature: views with security_barrier ON
-                         QUERY PLAN                         
-------------------------------------------------------------
+                          QUERY PLAN                          
+--------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
-         Join Filter: (atest12_1.a = atest12.b)
+         Join Filter: (vector_region_1.c1 = vector_region.c2)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)
-               Hash Key: atest12.b
-               ->  Seq Scan on atest12
-                     Filter: (b <<< 5)
-         ->  Materialize
-               ->  Seq Scan on atest12 atest12_1
-                     Filter: (b <<< 5)
- Optimizer: Postgres query optimizer
-(11 rows)
+               Hash Key: vector_region.c2
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on atest12
+                           Filter: (b <<< 5)
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on atest12 atest12_1
+                           Filter: (b <<< 5)
+ Optimizer: Postgres-based planner
+(13 rows)
 
 -- A non-security barrier view does not guard against information leakage.
 EXPLAIN (COSTS OFF) SELECT * FROM atest12v x, atest12v y
   WHERE x.a = y.b and abs(y.a) <<< 5;
-                            QUERY PLAN                            
-------------------------------------------------------------------
+                               QUERY PLAN                               
+------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (atest12.a = atest12_1.b)
+         Hash Cond: (atest12.a = vector_region.b)
          ->  Seq Scan on atest12
                Filter: (b <<< 5)
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: atest12_1.b
-                     ->  Seq Scan on atest12 atest12_1
-                           Filter: ((b <<< 5) AND (abs(a) <<< 5))
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 atest12_1
+                                 Filter: ((b <<< 5) AND (abs(a) <<< 5))
+ Optimizer: GPORCA
+(12 rows)
 
 -- But a security barrier view isolates the leaky operator.
 EXPLAIN (COSTS OFF) SELECT * FROM atest12sbv x, atest12sbv y
@@ -444,18 +455,20 @@ DETAIL:  Falling back to Postgres-based planner because GPORCA does not support 
 ------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Nested Loop
-         Join Filter: (atest12_1.a = y.b)
+         Join Filter: (vector_region_1.c1 = y.b)
          ->  Redistribute Motion 3:3  (slice2; segments: 3)
                Hash Key: y.b
                ->  Subquery Scan on y
                      Filter: (abs(y.a) <<< 5)
-                     ->  Seq Scan on atest12
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12
+                                 Filter: (b <<< 5)
+         ->  Custom Scan (VectorRegion)
+               ->  Materialize
+                     ->  Seq Scan on atest12 atest12_1
                            Filter: (b <<< 5)
-         ->  Materialize
-               ->  Seq Scan on atest12 atest12_1
-                     Filter: (b <<< 5)
- Optimizer: Postgres query optimizer
-(13 rows)
+ Optimizer: Postgres-based planner
+(15 rows)
 
 -- Now regress_priv_user1 grants sufficient access to regress_priv_user2.
 SET SESSION AUTHORIZATION regress_priv_user1;
@@ -467,16 +480,17 @@ EXPLAIN (COSTS OFF) SELECT * FROM atest12v x, atest12v y WHERE x.a = y.b;
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (atest12.a = atest12_1.b)
+         Hash Cond: (atest12.a = vector_region.b)
          ->  Seq Scan on atest12
                Filter: (b <<< 5)
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: atest12_1.b
-                     ->  Seq Scan on atest12 atest12_1
-                           Filter: (b <<< 5)
- Optimizer: Pivotal Optimizer (GPORCA)
-(11 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 atest12_1
+                                 Filter: (b <<< 5)
+ Optimizer: GPORCA
+(12 rows)
 
 -- But not for this, due to lack of table-wide permissions needed
 -- to make use of the expression index's statistics.
@@ -486,15 +500,16 @@ EXPLAIN (COSTS OFF) SELECT * FROM atest12 x, atest12 y
 ------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (x.a = y.b)
+         Hash Cond: (x.a = vector_region.b)
          ->  Seq Scan on atest12 x
          ->  Hash
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
-                     Hash Key: y.b
-                     ->  Seq Scan on atest12 y
-                           Filter: (abs(a) <<< 5)
- Optimizer: Pivotal Optimizer (GPORCA)
-(10 rows)
+                     Hash Key: vector_region.b
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on atest12 y
+                                 Filter: (abs(a) <<< 5)
+ Optimizer: GPORCA
+(11 rows)
 
 -- clean up (regress_priv_user1's objects are all dropped later)
 DROP FUNCTION leak2(integer, integer) CASCADE;
@@ -502,6 +517,8 @@ NOTICE:  drop cascades to operator >>>(integer,integer)
 -- groups
 SET SESSION AUTHORIZATION regress_priv_user3;
 CREATE TABLE atest3 (one int, two int, three int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'one' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 GRANT DELETE ON atest3 TO GROUP regress_priv_group2;
 SET SESSION AUTHORIZATION regress_priv_user1;
 SELECT * FROM atest3; -- fail
@@ -593,6 +610,8 @@ ERROR:  permission denied for table atest2
 SET SESSION AUTHORIZATION regress_priv_user1;
 CREATE TABLE atest5 (one int, two int unique, three int, four int unique) distributed replicated;
 CREATE TABLE atest6 (one int, two int, blue int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'one' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 GRANT SELECT (one), INSERT (two), UPDATE (three) ON atest5 TO regress_priv_user4;
 GRANT ALL (one) ON atest5 TO regress_priv_user3;
 INSERT INTO atest5 VALUES (1,2,3);
@@ -770,25 +789,27 @@ INSERT INTO t1 VALUES (2, 2, 2);
 INSERT INTO t1 VALUES (3, 1, 3);
 SET SESSION AUTHORIZATION regress_priv_user2;
 INSERT INTO t1 (c1, c2) VALUES (1, 1); -- fail, but row not shown
-ERROR:  duplicate key value violates unique constraint "t1_pkey"
+ERROR:  duplicate key value violates unique constraint "t1_pkey"  (seg1 172.17.0.2:7003 pid=19897)
 UPDATE t1 SET c2 = 1; -- fail, but row not shown
-ERROR:  duplicate key value violates unique constraint "t1_pkey"
+ERROR:  duplicate key value violates unique constraint "t1_pkey"  (seg0 172.17.0.2:7002 pid=19889)
 INSERT INTO t1 (c1, c2) VALUES (null, null); -- fail, but see columns being inserted
-ERROR:  null value in column "c1" violates not-null constraint
-DETAIL:  Failing row contains (c1, c2) = (null, null).
+ERROR:  null value in column "c1" violates not-null constraint  (seg0 172.17.0.2:7002 pid=19889)
+DETAIL:  Failing row contains (c1) = (null).
 INSERT INTO t1 (c3) VALUES (null); -- fail, but see columns being inserted or have SELECT
-ERROR:  null value in column "c1" violates not-null constraint
-DETAIL:  Failing row contains (c1, c3) = (null, null).
+ERROR:  null value in column "c1" violates not-null constraint  (seg0 172.17.0.2:7002 pid=19889)
+DETAIL:  Failing row contains (c1) = (null).
 INSERT INTO t1 (c1) VALUES (5); -- fail, but see columns being inserted or have SELECT
-ERROR:  null value in column "c2" violates not-null constraint
+ERROR:  null value in column "c2" violates not-null constraint  (seg1 172.17.0.2:7003 pid=19897)
 DETAIL:  Failing row contains (c1) = (5).
 UPDATE t1 SET c3 = 10; -- fail, but see columns with SELECT rights, or being modified
-ERROR:  new row for relation "t1" violates check constraint "t1_c3_check"
-DETAIL:  Failing row contains (c1, c3) = (1, 10).
+ERROR:  new row for relation "t1" violates check constraint "t1_c3_check"  (seg1 172.17.0.2:7003 pid=19897)
+DETAIL:  Failing row contains (c1) = (1).
 SET SESSION AUTHORIZATION regress_priv_user1;
 DROP TABLE t1;
 -- check error reporting with column privs on a partitioned table
 CREATE TABLE errtst(a text, b text NOT NULL, c text, secret1 text, secret2 text) PARTITION BY LIST (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE errtst_part_1(secret2 text, c text, a text, b text NOT NULL, secret1 text) DISTRIBUTED BY (a);
 CREATE TABLE errtst_part_2(secret1 text, secret2 text, a text, c text, b text NOT NULL) DISTRIBUTED BY (a);
 ALTER TABLE errtst ATTACH PARTITION errtst_part_1 FOR VALUES IN ('aaa');
@@ -803,26 +824,26 @@ SET SESSION AUTHORIZATION regress_priv_user2;
 -- the error messages don't leak the secret fields.
 -- simple insert.
 INSERT INTO errtst (a, b) VALUES ('aaa', NULL);
-ERROR:  null value in column "b" violates not-null constraint
+ERROR:  null value in column "b" violates not-null constraint  (seg1 172.17.0.2:7003 pid=19897)
 DETAIL:  Failing row contains (a, b, c) = (aaa, null, null).
 -- simple update.
 UPDATE errtst SET b = NULL;
-ERROR:  null value in column "b" violates not-null constraint
-DETAIL:  Failing row contains (b) = (null).
+ERROR:  null value in column "b" violates not-null constraint  (seg1 172.17.0.2:7003 pid=19897)
+DETAIL:  Failing row contains (a, b, c) = (aaa, null, ccc).
 -- partitioning key is updated, doesn't move the row.
 UPDATE errtst SET a = 'aaa', b = NULL;
-ERROR:  null value in column "b" violates not-null constraint
+ERROR:  null value in column "b" violates not-null constraint  (seg1 172.17.0.2:7003 pid=19897)
 DETAIL:  Failing row contains (a, b, c) = (aaa, null, ccc).
 -- row is moved to another partition.
 UPDATE errtst SET a = 'aaaa', b = NULL;
-ERROR:  null value in column "b" violates not-null constraint
+ERROR:  null value in column "b" violates not-null constraint  (seg2 172.17.0.2:7004 pid=19885)
 DETAIL:  Failing row contains (a, b, c) = (aaaa, null, ccc).
 -- row is moved to another partition. This differs from the previous case in
 -- that the new partition is excluded by constraint exclusion, so its
 -- ResultRelInfo is not created at ExecInitModifyTable, but needs to be
 -- constructed on the fly when the updated tuple is routed to it.
 UPDATE errtst SET a = 'aaaa', b = NULL WHERE a = 'aaa';
-ERROR:  null value in column "b" violates not-null constraint
+ERROR:  null value in column "b" violates not-null constraint  (seg2 172.17.0.2:7004 pid=19885)
 DETAIL:  Failing row contains (a, b, c) = (aaaa, null, ccc).
 SET SESSION AUTHORIZATION regress_priv_user1;
 DROP TABLE errtst;
@@ -870,8 +891,13 @@ DETAIL:  Operator Delete on replicated tables not supported
 -- check inheritance cases
 SET SESSION AUTHORIZATION regress_priv_user1;
 CREATE TABLE atestp1 (f1 int, f2 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE atestp2 (fx int, fy int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'fx' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE atestc (fz int) INHERITS (atestp1, atestp2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 GRANT SELECT(fx,fy,tableoid) ON atestp2 TO regress_priv_user2;
 GRANT SELECT(fx) ON atestc TO regress_priv_user2;
 SET SESSION AUTHORIZATION regress_priv_user2;
@@ -1080,12 +1106,20 @@ ERROR:  permission denied for type priv_testdomain1
 CREATE OPERATOR !+! (PROCEDURE = int4pl, LEFTARG = priv_testdomain1, RIGHTARG = priv_testdomain1);
 ERROR:  permission denied for type priv_testdomain1
 CREATE TABLE test5a (a int, b priv_testdomain1);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ERROR:  permission denied for type priv_testdomain1
 CREATE TABLE test6a OF priv_testtype1;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ERROR:  permission denied for type priv_testtype1
 CREATE TABLE test10a (a int[], b priv_testtype1[]);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ERROR:  permission denied for type priv_testtype1
 CREATE TABLE test9a (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE test9a ADD COLUMN c priv_testdomain1;
 ERROR:  permission denied for type priv_testdomain1
 ALTER TABLE test9a ALTER COLUMN b TYPE priv_testdomain1;
@@ -1098,6 +1132,7 @@ ERROR:  permission denied for type priv_testdomain1
 ALTER TYPE test8a ALTER ATTRIBUTE b TYPE priv_testdomain1;
 ERROR:  permission denied for type priv_testdomain1
 CREATE TABLE test11a AS (SELECT 1::priv_testdomain1 AS a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 ERROR:  permission denied for type priv_testdomain1
 REVOKE ALL ON TYPE priv_testtype1 FROM PUBLIC;
 ERROR:  permission denied for type priv_testtype1
@@ -1109,13 +1144,24 @@ CREATE DOMAIN priv_testdomain3b AS int;
 CREATE FUNCTION castfunc(int) RETURNS priv_testdomain3b AS $$ SELECT $1::priv_testdomain3b $$ LANGUAGE SQL;
 CREATE CAST (priv_testdomain1 AS priv_testdomain3b) WITH FUNCTION castfunc(int);
 WARNING:  cast will be ignored because the source data type is a domain
+WARNING:  cast will be ignored because the source data type is a domain  (seg0 172.17.0.2:7002 pid=20800)
+WARNING:  cast will be ignored because the source data type is a domain  (seg2 172.17.0.2:7004 pid=20802)
+WARNING:  cast will be ignored because the source data type is a domain  (seg1 172.17.0.2:7003 pid=20801)
 CREATE FUNCTION priv_testfunc5b(a priv_testdomain1) RETURNS int LANGUAGE SQL AS $$ SELECT $1 $$;
 CREATE FUNCTION priv_testfunc6b(b int) RETURNS priv_testdomain1 LANGUAGE SQL AS $$ SELECT $1::priv_testdomain1 $$;
 CREATE OPERATOR !! (PROCEDURE = priv_testfunc5b, RIGHTARG = priv_testdomain1);
 CREATE TABLE test5b (a int, b priv_testdomain1);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test6b OF priv_testtype1;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test10b (a int[], b priv_testtype1[]);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE test9b (a int, b int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE test9b ADD COLUMN c priv_testdomain1;
 ALTER TABLE test9b ALTER COLUMN b TYPE priv_testdomain1;
 CREATE TYPE test7b AS (a int, b priv_testdomain1);
@@ -1123,6 +1169,7 @@ CREATE TYPE test8b AS (a int, b int);
 ALTER TYPE test8b ADD ATTRIBUTE c priv_testdomain1;
 ALTER TYPE test8b ALTER ATTRIBUTE b TYPE priv_testdomain1;
 CREATE TABLE test11b AS (SELECT 1::priv_testdomain1 AS a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 REVOKE ALL ON TYPE priv_testtype1 FROM PUBLIC;
 WARNING:  no privileges could be revoked for "priv_testtype1"
 NOTICE:  no privileges could be revoked
@@ -1466,6 +1513,8 @@ select has_column_privilege(9999,99::int2,'select');
 (1 row)
 
 create temp table mytable(f1 int, f2 int, f3 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 alter table mytable drop column f2;
 select has_column_privilege('mytable','f2','select');
 ERROR:  column "f2" of relation "mytable" does not exist
@@ -1492,6 +1541,8 @@ drop table mytable;
 -- Grant options
 SET SESSION AUTHORIZATION regress_priv_user1;
 CREATE TABLE atest4 (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 GRANT SELECT ON atest4 TO regress_priv_user2 WITH GRANT OPTION;
 GRANT UPDATE ON atest4 TO regress_priv_user2;
 GRANT SELECT ON atest4 TO GROUP regress_priv_group1 WITH GRANT OPTION;
@@ -1545,6 +1596,8 @@ END;
 $$ LANGUAGE plpgsql IMMUTABLE;
 -- Create a table owned by regress_sro_user
 CREATE TABLE sro_tab (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE sro_tab OWNER TO regress_sro_user;
 INSERT INTO sro_tab VALUES (1), (2), (3);
 -- Create an expression index with a predicate
@@ -1580,8 +1633,11 @@ SELECT brin_summarize_range('sro_brin', 0);
 DROP TABLE sro_tab;
 -- Check with a partitioned table
 CREATE TABLE sro_ptab (a int) PARTITION BY RANGE (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 ALTER TABLE sro_ptab OWNER TO regress_sro_user;
 CREATE TABLE sro_part PARTITION OF sro_ptab FOR VALUES FROM (1) TO (10);
+NOTICE:  table has parent, setting distribution columns to match parent table
 ALTER TABLE sro_part OWNER TO regress_sro_user;
 INSERT INTO sro_ptab VALUES (1), (2), (3);
 CREATE INDEX sro_pidx ON sro_ptab ((sro_ifun(a) + sro_ifun(0)))
@@ -1596,6 +1652,8 @@ CREATE FUNCTION mv_action() RETURNS bool LANGUAGE sql AS
 	'DECLARE c CURSOR WITH HOLD FOR SELECT unwanted_grant(); SELECT true';
 -- REFRESH of this MV will queue a GRANT at end of transaction
 CREATE MATERIALIZED VIEW sro_mv AS SELECT mv_action() WITH NO DATA;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'mv_action' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 REFRESH MATERIALIZED VIEW sro_mv;
 ERROR:  cannot create a cursor WITH HOLD within security-restricted operation
 CONTEXT:  SQL function "mv_action" statement 1
@@ -1606,6 +1664,8 @@ CONTEXT:  SQL function "mv_action" statement 1
 SET SESSION AUTHORIZATION regress_sro_user;
 -- INSERT to this table will queue a GRANT at end of transaction
 CREATE TABLE sro_trojan_table ();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
+WARNING:  creating a table with no columns.
 CREATE FUNCTION sro_trojan() RETURNS trigger LANGUAGE plpgsql AS
 	'BEGIN PERFORM unwanted_grant(); RETURN NULL; END';
 CREATE CONSTRAINT TRIGGER t AFTER INSERT ON sro_trojan_table
@@ -1614,14 +1674,14 @@ CREATE CONSTRAINT TRIGGER t AFTER INSERT ON sro_trojan_table
 CREATE OR REPLACE FUNCTION mv_action() RETURNS bool LANGUAGE sql AS
 	'INSERT INTO sro_trojan_table DEFAULT VALUES; SELECT true';
 REFRESH MATERIALIZED VIEW sro_mv;
-ERROR:  cannot fire deferred trigger within security-restricted operation
+ERROR:  cannot fire deferred trigger within security-restricted operation  (seg1 172.17.0.2:7003 pid=21119)
 CONTEXT:  SQL function "mv_action" statement 1
 \c -
 REFRESH MATERIALIZED VIEW sro_mv;
-ERROR:  cannot fire deferred trigger within security-restricted operation
+ERROR:  cannot fire deferred trigger within security-restricted operation  (seg0 172.17.0.2:7002 pid=21139)
 CONTEXT:  SQL function "mv_action" statement 1
 BEGIN; SET CONSTRAINTS ALL IMMEDIATE; REFRESH MATERIALIZED VIEW sro_mv; COMMIT;
-ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement
+ERROR:  function cannot execute on a QE slice because it issues a non-SELECT statement  (seg1 172.17.0.2:7003 pid=21137)
 CONTEXT:  SQL function "unwanted_grant" during startup
 SQL statement "SELECT unwanted_grant()"
 PL/pgSQL function sro_trojan() line 1 at PERFORM
@@ -1703,159 +1763,93 @@ SELECT has_sequence_privilege('x_seq', 'USAGE');
 SET SESSION AUTHORIZATION regress_priv_user1;
 -- start_ignore
 SELECT lo_create(1001);
- lo_create 
------------
-      1001
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_create(1002);
- lo_create 
------------
-      1002
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_create(1003);
- lo_create 
------------
-      1003
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_create(1004);
- lo_create 
------------
-      1004
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_create(1005);
- lo_create 
------------
-      1005
-(1 row)
-
+ERROR:  large objects are not supported
 GRANT ALL ON LARGE OBJECT 1001 TO PUBLIC;
+ERROR:  large objects are not supported
 GRANT SELECT ON LARGE OBJECT 1003 TO regress_priv_user2;
+ERROR:  large objects are not supported
 GRANT SELECT,UPDATE ON LARGE OBJECT 1004 TO regress_priv_user2;
+ERROR:  large objects are not supported
 GRANT ALL ON LARGE OBJECT 1005 TO regress_priv_user2;
+ERROR:  large objects are not supported
 GRANT SELECT ON LARGE OBJECT 1005 TO regress_priv_user2 WITH GRANT OPTION;
+ERROR:  large objects are not supported
 GRANT SELECT, INSERT ON LARGE OBJECT 1001 TO PUBLIC;	-- to be failed
-ERROR:  invalid privilege type INSERT for large object
+ERROR:  large objects are not supported
 GRANT SELECT, UPDATE ON LARGE OBJECT 1001 TO nosuchuser;	-- to be failed
-ERROR:  role "nosuchuser" does not exist
+ERROR:  large objects are not supported
 GRANT SELECT, UPDATE ON LARGE OBJECT  999 TO PUBLIC;	-- to be failed
-ERROR:  large object 999 does not exist
+ERROR:  large objects are not supported
 -- end_ignore
 \c -
 SET SESSION AUTHORIZATION regress_priv_user2;
 -- start_ignore
 SELECT lo_create(2001);
- lo_create 
------------
-      2001
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_create(2002);
- lo_create 
------------
-      2002
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1001, x'20000'::int), 32);	-- allowed, for now
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1001, x'40000'::int), 'abcd');	-- fail, wrong mode
-ERROR:  large object descriptor 0 was not opened for writing
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1001, x'40000'::int), 32);
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1002, x'40000'::int), 32);	-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1003, x'40000'::int), 32);
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1004, x'40000'::int), 32);
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1001, x'20000'::int), 'abcd');
- lowrite 
----------
-       4
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1002, x'20000'::int), 'abcd');	-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1003, x'20000'::int), 'abcd');	-- to be denied
-ERROR:  permission denied for large object 1003
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1004, x'20000'::int), 'abcd');
- lowrite 
----------
-       4
-(1 row)
-
+ERROR:  large objects are not supported
 GRANT SELECT ON LARGE OBJECT 1005 TO regress_priv_user3;
+ERROR:  large objects are not supported
 GRANT UPDATE ON LARGE OBJECT 1006 TO regress_priv_user3;	-- to be denied
-ERROR:  large object 1006 does not exist
+ERROR:  large objects are not supported
 REVOKE ALL ON LARGE OBJECT 2001, 2002 FROM PUBLIC;
+ERROR:  large objects are not supported
 GRANT ALL ON LARGE OBJECT 2001 TO regress_priv_user3;
+ERROR:  large objects are not supported
 SELECT lo_unlink(1001);		-- to be denied
-ERROR:  must be owner of large object 1001
+ERROR:  large objects are not supported
 SELECT lo_unlink(2002);
- lo_unlink 
------------
-         1
-(1 row)
-
+ERROR:  large objects are not supported
 -- end_ignore
 \c -
 -- start_ignore
 -- confirm ACL setting
 SELECT oid, pg_get_userbyid(lomowner) ownername, lomacl FROM pg_largeobject_metadata WHERE oid >= 1000 AND oid < 3000 ORDER BY oid;
- oid  |     ownername      |                                                            lomacl                                                            
-------+--------------------+------------------------------------------------------------------------------------------------------------------------------
- 1001 | regress_priv_user1 | {regress_priv_user1=rw/regress_priv_user1,=rw/regress_priv_user1}
- 1002 | regress_priv_user1 | 
- 1003 | regress_priv_user1 | {regress_priv_user1=rw/regress_priv_user1,regress_priv_user2=r/regress_priv_user1}
- 1004 | regress_priv_user1 | {regress_priv_user1=rw/regress_priv_user1,regress_priv_user2=rw/regress_priv_user1}
- 1005 | regress_priv_user1 | {regress_priv_user1=rw/regress_priv_user1,regress_priv_user2=r*w/regress_priv_user1,regress_priv_user3=r/regress_priv_user2}
- 2001 | regress_priv_user2 | {regress_priv_user2=rw/regress_priv_user2,regress_priv_user3=rw/regress_priv_user2}
-(6 rows)
+ oid | ownername | lomacl 
+-----+-----------+--------
+(0 rows)
 
 -- end_ignore
 SET SESSION AUTHORIZATION regress_priv_user3;
 -- start_ignore
 SELECT loread(lo_open(1001, x'40000'::int), 32);
-   loread   
-------------
- \x61626364
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1003, x'40000'::int), 32);	-- to be denied
-ERROR:  permission denied for large object 1003
+ERROR:  large objects are not supported
 SELECT loread(lo_open(1005, x'40000'::int), 32);
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_truncate(lo_open(1005, x'20000'::int), 10);	-- to be denied
-ERROR:  permission denied for large object 1005
+ERROR:  large objects are not supported
 SELECT lo_truncate(lo_open(2001, x'20000'::int), 10);
- lo_truncate 
--------------
-           0
-(1 row)
-
+ERROR:  large objects are not supported
 -- end_ignore
 -- compatibility mode in largeobject permission
 \c -
@@ -1863,15 +1857,15 @@ SET lo_compat_privileges = false;	-- default setting
 SET SESSION AUTHORIZATION regress_priv_user4;
 -- start_ignore
 SELECT loread(lo_open(1002, x'40000'::int), 32);	-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1002, x'20000'::int), 'abcd');	-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large objects are not supported
 SELECT lo_truncate(lo_open(1002, x'20000'::int), 10);	-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large objects are not supported
 SELECT lo_put(1002, 1, 'abcd');				-- to be denied
-ERROR:  permission denied for large object 1002
+ERROR:  large object 1002 does not exist
 SELECT lo_unlink(1002);					-- to be denied
-ERROR:  must be owner of large object 1002
+ERROR:  large objects are not supported
 SELECT lo_export(1001, '/dev/null');			-- to be denied
 ERROR:  permission denied for function lo_export
 SELECT lo_import('/dev/null');				-- to be denied
@@ -1884,29 +1878,13 @@ SET lo_compat_privileges = true;	-- compatibility mode
 SET SESSION AUTHORIZATION regress_priv_user4;
 -- start_ignore
 SELECT loread(lo_open(1002, x'40000'::int), 32);
- loread 
---------
- \x
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lowrite(lo_open(1002, x'20000'::int), 'abcd');
- lowrite 
----------
-       4
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_truncate(lo_open(1002, x'20000'::int), 10);
- lo_truncate 
--------------
-           0
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_unlink(1002);
- lo_unlink 
------------
-         1
-(1 row)
-
+ERROR:  large objects are not supported
 SELECT lo_export(1001, '/dev/null');			-- to be denied
 ERROR:  permission denied for function lo_export
 -- end_ignore
@@ -1943,6 +1921,8 @@ ROLLBACK;
 CREATE SCHEMA testns;
 GRANT ALL ON SCHEMA testns TO regress_priv_user1;
 CREATE TABLE testns.acltest1 (x int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'SELECT'); -- no
  has_table_privilege 
 ---------------------
@@ -1971,6 +1951,8 @@ SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'INSERT'); -
 
 DROP TABLE testns.acltest1;
 CREATE TABLE testns.acltest1 (x int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'SELECT'); -- yes
  has_table_privilege 
 ---------------------
@@ -1986,6 +1968,8 @@ SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'INSERT'); -
 ALTER DEFAULT PRIVILEGES IN SCHEMA testns GRANT INSERT ON TABLES TO regress_priv_user1;
 DROP TABLE testns.acltest1;
 CREATE TABLE testns.acltest1 (x int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'SELECT'); -- yes
  has_table_privilege 
 ---------------------
@@ -2001,6 +1985,8 @@ SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'INSERT'); -
 ALTER DEFAULT PRIVILEGES IN SCHEMA testns REVOKE INSERT ON TABLES FROM regress_priv_user1;
 DROP TABLE testns.acltest1;
 CREATE TABLE testns.acltest1 (x int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'x' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 SELECT has_table_privilege('regress_priv_user1', 'testns.acltest1', 'SELECT'); -- yes
  has_table_privilege 
 ---------------------
@@ -2186,11 +2172,19 @@ RETURNS TABLE (
 		has_table_privilege($1, $2, $3) p
 $$ LANGUAGE SQL VOLATILE
 CONTAINS SQL EXECUTE ON ALL SEGMENTS;
+NOTICE:  specifying "CONTAINS SQL DATA" acts as no operation.
 CREATE SCHEMA testns;
 CREATE TABLE testns.t1 (f1 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE testns.t2 (f1 int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE testns.t3 (f1 int) PARTITION BY RANGE (f1) (START (2018) END (2020) EVERY (1),DEFAULT PARTITION extra );
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'f1' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE TABLE testns.t4 (f1 int) inherits (testns.t1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 NOTICE:  merging column "f1" with inherited definition
 SELECT has_table_privilege('regress_priv_user1', 'testns.t1', 'SELECT'); -- false
  has_table_privilege 
@@ -2201,9 +2195,9 @@ SELECT has_table_privilege('regress_priv_user1', 'testns.t1', 'SELECT'); -- fals
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t1', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
-     2 | f
      0 | f
      1 | f
+     2 | f
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3', 'SELECT'); -- false
@@ -2217,17 +2211,17 @@ SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3', 'SELECT
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3_1_prt_extra', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
-     0 | f
      1 | f
      2 | f
+     0 | f
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t4', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
-     0 | f
      1 | f
      2 | f
+     0 | f
 (3 rows)
 
 GRANT ALL ON ALL TABLES IN SCHEMA testns TO regress_priv_user1;
@@ -2254,25 +2248,25 @@ SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t1', 'SELECT
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3', 'SELECT'); -- true
  segid | has_table_privilege 
 -------+---------------------
-     0 | t
-     1 | t
      2 | t
+     1 | t
+     0 | t
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3_1_prt_extra', 'SELECT'); -- true
  segid | has_table_privilege 
 -------+---------------------
-     0 | t
-     1 | t
      2 | t
+     1 | t
+     0 | t
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t4', 'SELECT'); -- true
  segid | has_table_privilege 
 -------+---------------------
-     0 | t
-     1 | t
      2 | t
+     1 | t
+     0 | t
 (3 rows)
 
 REVOKE ALL ON ALL TABLES IN SCHEMA testns FROM regress_priv_user1;
@@ -2291,25 +2285,25 @@ SELECT has_table_privilege('regress_priv_user1', 'testns.t2', 'SELECT'); -- fals
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
-     0 | f
      1 | f
      2 | f
+     0 | f
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t3_1_prt_extra', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
+     2 | f
      0 | f
      1 | f
-     2 | f
 (3 rows)
 
 SELECT * FROM has_table_privilege_seg('regress_priv_user1', 'testns.t4', 'SELECT'); -- false
  segid | has_table_privilege 
 -------+---------------------
-     0 | f
      1 | f
      2 | f
+     0 | f
 (3 rows)
 
 CREATE FUNCTION testns.priv_testfunc(int) RETURNS int AS 'select 3 * $1;' LANGUAGE sql;
@@ -2417,6 +2411,8 @@ DROP ROLE regress_schemauser_renamed;
 \c -
 set session role regress_priv_user1;
 create table dep_priv_test (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 grant select on dep_priv_test to regress_priv_user2 with grant option;
 grant select on dep_priv_test to regress_priv_user3 with grant option;
 set session role regress_priv_user2;
@@ -2473,6 +2469,8 @@ CREATE FUNCTION mv_action() RETURNS bool LANGUAGE sql AS
 	'DECLARE c CURSOR WITH HOLD FOR SELECT unwanted_grant(); SELECT true';
 -- REFRESH of this MV will queue a GRANT at end of transaction
 CREATE MATERIALIZED VIEW sro_mv AS SELECT mv_action() WITH NO DATA;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'mv_action' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 REFRESH MATERIALIZED VIEW sro_mv;
 ERROR:  cannot create a cursor WITH HOLD within security-restricted operation
 CONTEXT:  SQL function "mv_action" statement 1
@@ -2483,6 +2481,8 @@ CONTEXT:  SQL function "mv_action" statement 1
 SET SESSION AUTHORIZATION regress_sro_user;
 -- INSERT to this table will queue a GRANT at end of transaction
 CREATE TABLE sro_trojan_table ();
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause, and no column type is suitable for a distribution key. Creating a NULL policy entry.
+WARNING:  creating a table with no columns.
 CREATE FUNCTION sro_trojan() RETURNS trigger LANGUAGE plpgsql AS
 	'BEGIN PERFORM unwanted_grant(); RETURN NULL; END';
 CREATE CONSTRAINT TRIGGER t AFTER INSERT ON sro_trojan_table
@@ -2491,14 +2491,14 @@ CREATE CONSTRAINT TRIGGER t AFTER INSERT ON sro_trojan_table
 CREATE OR REPLACE FUNCTION mv_action() RETURNS bool LANGUAGE sql AS
 	'INSERT INTO sro_trojan_table DEFAULT VALUES; SELECT true';
 REFRESH MATERIALIZED VIEW sro_mv;
-ERROR:  cannot fire deferred trigger within security-restricted operation
+ERROR:  cannot fire deferred trigger within security-restricted operation  (seg0 172.17.0.2:7002 pid=21590)
 CONTEXT:  SQL function "mv_action" statement 1
 \c -
 REFRESH MATERIALIZED VIEW sro_mv;
-ERROR:  cannot fire deferred trigger within security-restricted operation
+ERROR:  cannot fire deferred trigger within security-restricted operation  (seg2 172.17.0.2:7004 pid=21616)
 CONTEXT:  SQL function "mv_action" statement 1
 BEGIN; SET allow_segment_DML = ON; SET CONSTRAINTS ALL IMMEDIATE; REFRESH MATERIALIZED VIEW sro_mv; COMMIT;
-ERROR:  must have admin option on role "regress_priv_group2"
+ERROR:  must have admin option on role "regress_priv_group2"  (seg0 172.17.0.2:7002 pid=21614)
 CONTEXT:  SQL function "unwanted_grant" statement 1
 SQL statement "SELECT unwanted_grant()"
 PL/pgSQL function sro_trojan() line 1 at PERFORM
@@ -2562,7 +2562,7 @@ SELECT DISTINCT is_superuser_on_segments('regress_sro_user');
 -- Execute a trap with superuser.
 RESET SESSION AUTHORIZATION;
 ANALYZE trap;
-ERROR:  cannot fire deferred trigger within security-restricted operation
+ERROR:  cannot fire deferred trigger within security-restricted operation  (seg2 slice1 172.17.0.2:7004 pid=21647)
 CONTEXT:  SQL function "trap_sfunc" statement 2
 -- Check "regress_sro_user" superuser privileges on segments.
 SELECT DISTINCT is_superuser_on_segments('regress_sro_user');
@@ -2608,12 +2608,7 @@ DROP TABLE atest2_ctas_ok;
 SELECT lo_unlink(oid) FROM pg_largeobject_metadata WHERE oid >= 1000 AND oid < 3000 ORDER BY oid;
  lo_unlink 
 -----------
-         1
-         1
-         1
-         1
-         1
-(5 rows)
+(0 rows)
 
 -- end_ignore
 DROP GROUP regress_priv_group1;
@@ -2631,6 +2626,8 @@ ERROR:  role "regress_priv_user6" does not exist
 -- permissions with LOCK TABLE
 CREATE USER regress_locktable_user;
 CREATE TABLE lock_table (a int);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 -- LOCK TABLE and SELECT permission
 GRANT SELECT ON lock_table TO regress_locktable_user;
 SET SESSION AUTHORIZATION regress_locktable_user;
@@ -2710,6 +2707,7 @@ COMMIT;
 REVOKE TRUNCATE ON lock_table FROM regress_locktable_user;
 -- regression test: superuser create a schema and authorize it to a non-superuser
 DROP ROLE IF EXISTS "non_superuser_schema";
+NOTICE:  role "non_superuser_schema" does not exist, skipping
 CREATE ROLE "non_superuser_schema";
 CREATE SCHEMA test_non_superuser_schema AUTHORIZATION "non_superuser_schema";
 -- clean up

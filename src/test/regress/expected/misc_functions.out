@@ -255,17 +255,19 @@ CREATE FUNCTION my_int_eq(int, int) RETURNS bool
 EXPLAIN (COSTS OFF)
 SELECT * FROM tenk1 a JOIN tenk1 b ON a.unique1 = b.unique1
 WHERE my_int_eq(a.unique2, 42);
-                     QUERY PLAN                     
-----------------------------------------------------
+                           QUERY PLAN                           
+----------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
-   ->  Hash Join
-         Hash Cond: (b.unique1 = a.unique1)
-         ->  Seq Scan on tenk1 b
-         ->  Hash
-               ->  Seq Scan on tenk1 a
-                     Filter: my_int_eq(unique2, 42)
- Optimizer: Postgres query optimizer
-(8 rows)
+   ->  Custom Scan (VectorRegion)
+         ->  Hash Join
+               Hash Cond: (b.unique1 = vector_region.c1)
+               ->  Seq Scan on tenk1 b
+               ->  Hash
+                     ->  Custom Scan (VectorRegion)
+                           ->  Seq Scan on tenk1 a
+                                 Filter: my_int_eq(unique2, 42)
+ Optimizer: Postgres-based planner
+(10 rows)
 
 -- With support function that knows it's int4eq, we get a different plan
 ALTER FUNCTION my_int_eq(int, int) SUPPORT test_support_func;
@@ -280,7 +282,7 @@ WHERE my_int_eq(a.unique2, 42);
                Filter: my_int_eq(unique2, 42)
          ->  Index Scan using tenk1_unique1 on tenk1 b
                Index Cond: (unique1 = a.unique1)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 -- Also test non-default rowcount estimate
@@ -294,12 +296,13 @@ SELECT * FROM tenk1 a JOIN my_gen_series(1,1000) g ON a.unique1 = g;
 ----------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Hash Join
-         Hash Cond: (g.g = a.unique1)
+         Hash Cond: (g.g = vector_region.c1)
          ->  Function Scan on my_gen_series g
          ->  Hash
-               ->  Seq Scan on tenk1 a
- Optimizer: Postgres query optimizer
-(7 rows)
+               ->  Custom Scan (VectorRegion)
+                     ->  Seq Scan on tenk1 a
+ Optimizer: Postgres-based planner
+(8 rows)
 
 EXPLAIN (COSTS OFF)
 SELECT * FROM tenk1 a JOIN my_gen_series(1,10) g ON a.unique1 = g;
@@ -310,6 +313,6 @@ SELECT * FROM tenk1 a JOIN my_gen_series(1,10) g ON a.unique1 = g;
          ->  Function Scan on my_gen_series g
          ->  Index Scan using tenk1_unique1 on tenk1 a
                Index Cond: (unique1 = g.g)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (6 rows)
 

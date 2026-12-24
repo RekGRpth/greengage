@@ -608,13 +608,6 @@ select * from search_graph;
  1 | 2 | arc 1 -> 2 | {"(4,5)","(5,1)","(1,2)"}                 | f
  4 | 5 | arc 4 -> 5 | {"(4,5)","(5,1)","(1,4)","(4,5)"}         | t
  2 | 3 | arc 2 -> 3 | {"(4,5)","(5,1)","(1,2)","(2,3)"}         | f
- 5 | 1 | arc 5 -> 1 | {"(5,1)"}                                 | f
- 1 | 4 | arc 1 -> 4 | {"(5,1)","(1,4)"}                         | f
- 1 | 3 | arc 1 -> 3 | {"(5,1)","(1,3)"}                         | f
- 1 | 2 | arc 1 -> 2 | {"(5,1)","(1,2)"}                         | f
- 4 | 5 | arc 4 -> 5 | {"(5,1)","(1,4)","(4,5)"}                 | f
- 2 | 3 | arc 2 -> 3 | {"(5,1)","(1,2)","(2,3)"}                 | f
- 5 | 1 | arc 5 -> 1 | {"(5,1)","(1,4)","(4,5)","(5,1)"}         | t
  1 | 2 | arc 1 -> 2 | {"(1,2)"}                                 | f
  1 | 3 | arc 1 -> 3 | {"(1,3)"}                                 | f
  1 | 4 | arc 1 -> 4 | {"(1,4)"}                                 | f
@@ -625,6 +618,13 @@ select * from search_graph;
  1 | 3 | arc 1 -> 3 | {"(1,4)","(4,5)","(5,1)","(1,3)"}         | f
  1 | 2 | arc 1 -> 2 | {"(1,4)","(4,5)","(5,1)","(1,2)"}         | f
  2 | 3 | arc 2 -> 3 | {"(1,4)","(4,5)","(5,1)","(1,2)","(2,3)"} | f
+ 5 | 1 | arc 5 -> 1 | {"(5,1)"}                                 | f
+ 1 | 4 | arc 1 -> 4 | {"(5,1)","(1,4)"}                         | f
+ 1 | 3 | arc 1 -> 3 | {"(5,1)","(1,3)"}                         | f
+ 1 | 2 | arc 1 -> 2 | {"(5,1)","(1,2)"}                         | f
+ 4 | 5 | arc 4 -> 5 | {"(5,1)","(1,4)","(4,5)"}                 | f
+ 2 | 3 | arc 2 -> 3 | {"(5,1)","(1,2)","(2,3)"}                 | f
+ 5 | 1 | arc 5 -> 1 | {"(5,1)","(1,4)","(4,5)","(5,1)"}         | t
 (25 rows)
 
 -- ordering by the path column has same effect as SEARCH DEPTH FIRST
@@ -849,40 +849,40 @@ SELECT a+20 FROM t RETURNING *;
  a  
 ----
  22
- 25
- 27
- 30
- 28
- 29
- 21
- 23
  24
+ 25
+ 29
+ 30
+ 21
  26
+ 27
+ 28
+ 23
 (10 rows)
 
 SELECT * FROM y;
  a  
 ----
-  8
-  9
- 28
- 29
-  2
-  5
+  1
+  6
   7
+  8
+ 21
+ 26
+ 27
+ 28
+  2
+  4
+  5
+  9
  10
  22
- 25
- 27
- 30
-  1
-  3
-  4
-  6
- 21
- 23
  24
- 26
+ 25
+ 29
+ 30
+  3
+ 23
 (20 rows)
 
 WITH t AS (
@@ -891,40 +891,40 @@ WITH t AS (
 UPDATE y SET a = y.a-10 FROM t WHERE y.a > 20 AND t.a = y.a RETURNING y.a;
  a  
 ----
- 18
- 19
- 12
- 15
- 17
- 20
  11
- 13
- 14
  16
+ 17
+ 18
+ 12
+ 14
+ 15
+ 19
+ 20
+ 13
 (10 rows)
 
 SELECT * FROM y;
  a  
 ----
-  8
-  9
- 18
- 19
   1
-  3
-  4
   6
- 11
- 13
- 14
- 16
-  2
-  5
   7
+  8
+ 11
+ 16
+ 17
+ 18
+  3
+ 13
+  2
+  4
+  5
+  9
  10
  12
+ 14
  15
- 17
+ 19
  20
 (20 rows)
 
@@ -937,30 +937,30 @@ DELETE FROM y USING t WHERE t.a = y.a RETURNING y.a;
  a  
 ----
  12
- 15
- 17
- 20
- 11
- 13
  14
- 16
- 18
+ 15
  19
+ 20
+ 13
+ 11
+ 16
+ 17
+ 18
 (10 rows)
 
 SELECT * FROM y;
  a  
 ----
-  1
-  3
-  4
-  6
   2
+  4
   5
-  7
- 10
-  8
   9
+ 10
+  1
+  6
+  7
+  8
+  3
 (10 rows)
 
 DROP TABLE y;
@@ -1081,7 +1081,7 @@ WITH RECURSIVE cte(level, id) as (
 	UNION ALL
 	SELECT level+1, c FROM (SELECT * FROM cte OFFSET 0) foo, bar)
 SELECT * FROM cte LIMIT 10;
-ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:1989)
+ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2020)
 -- allow this, because we historically have
 WITH RECURSIVE x(n) AS (
   WITH x1 AS (SELECT 1 AS n)
@@ -1262,6 +1262,8 @@ LINE 2:    (SELECT i::numeric(3,0) FROM (VALUES(1),(2)) t(i)
 HINT:  Cast the output of the non-recursive term to the correct type.
 -- disallow OLD/NEW reference in CTE
 CREATE TEMPORARY TABLE x (n integer);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'n' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 CREATE RULE r2 AS ON UPDATE TO x DO INSTEAD
     WITH t AS (SELECT OLD.*) UPDATE y SET a = t.n FROM t;
 ERROR:  cannot refer to OLD within WITH query
@@ -1461,11 +1463,11 @@ C as ( select A.id, array(select B.id from B where B.id = A.id) from A )
 select * from C;
         id         |                array                
 -------------------+-------------------------------------
+               456 | {456}
+  4567890123456789 | {4567890123456789,4567890123456789}
                123 | {123}
   4567890123456789 | {4567890123456789,4567890123456789}
  -4567890123456789 | {-4567890123456789}
-               456 | {456}
-  4567890123456789 | {4567890123456789,4567890123456789}
 (5 rows)
 
 --
@@ -1626,41 +1628,41 @@ WITH t AS (
 SELECT * FROM t;
  a  
 ----
- 12
- 14
- 15
- 16
- 11
  13
- 17
- 19
- 20
+ 14
+ 16
  18
+ 19
+ 11
+ 12
+ 15
+ 20
+ 17
 (10 rows)
 
 SELECT * FROM y;
  a  
 ----
-  7
- 10
- 12
- 14
- 15
- 16
-  1
-  2
   3
-  4
-  6
- 11
- 13
- 17
- 19
- 20
   5
-  8
+  6
+  7
   9
+ 10
+ 11
+ 12
+ 15
+ 20
+  2
+  4
+ 13
+ 14
+ 16
  18
+ 19
+  1
+  8
+ 17
 (20 rows)
 
 -- UPDATE ... RETURNING
@@ -1672,51 +1674,51 @@ WITH t AS (
 SELECT * FROM t;
  a  
 ----
-  2
-  3
   4
-  5
-  7
- 12
- 14
- 18
- 20
- 21
-  8
- 11
- 13
- 15
- 16
- 17
   6
-  9
+  7
+  8
  10
+ 11
+ 12
+ 13
+ 16
+ 21
+  2
+  9
+ 18
+  3
+  5
+ 14
+ 15
+ 17
  19
+ 20
 (20 rows)
 
 SELECT * FROM y;
  a  
 ----
-  8
- 11
- 13
- 15
- 16
- 17
-  2
-  3
   4
-  5
-  7
- 12
- 14
- 18
- 20
- 21
   6
-  9
+  7
+  8
  10
+ 11
+ 12
+ 13
+ 16
+ 21
+  3
+  5
+ 14
+ 15
+ 17
  19
+ 20
+  2
+  9
+ 18
 (20 rows)
 
 -- DELETE ... RETURNING
@@ -1728,31 +1730,31 @@ WITH t AS (
 SELECT * FROM t;
  a  
 ----
-  8
   2
-  3
-  4
-  5
-  7
-  6
   9
+  4
+  6
+  7
+  8
  10
+  3
+  5
 (9 rows)
 
 SELECT * FROM y;
  a  
 ----
  11
+ 12
  13
- 15
  16
+ 21
+ 14
+ 15
  17
  19
- 12
- 14
- 18
  20
- 21
+ 18
 (11 rows)
 
 -- forward reference
@@ -1772,16 +1774,16 @@ HINT:  Rewrite the query to only include one writable CTE clause.
 SELECT * FROM y;
  a  
 ----
- 11
- 13
+ 18
+ 14
  15
- 16
  17
  19
- 12
- 14
- 18
  20
+ 11
+ 12
+ 13
+ 16
  21
 (11 rows)
 
@@ -1800,18 +1802,18 @@ SELECT * FROM t;
 SELECT * FROM y;
  a  
 ----
+ 18
+ 42
  11
+ 12
  13
- 15
  16
+ 21
+ 14
+ 15
  17
  19
- 42
- 12
- 14
- 18
  20
- 21
 (12 rows)
 
 DROP RULE y_rule ON y;
@@ -1835,9 +1837,9 @@ HINT:  Rewrite the query to only include one writable clause.
 SELECT * FROM bug6051;
  i 
 ---
- 1
  2
  3
+ 1
 (3 rows)
 
 CREATE TEMP TABLE bug6051_2 (i int);
@@ -1854,9 +1856,9 @@ HINT:  Rewrite the query to only include one writable clause.
 SELECT * FROM bug6051;
  i 
 ---
+ 2
  3
  1
- 2
 (3 rows)
 
 SELECT * FROM bug6051_2;
@@ -1891,8 +1893,8 @@ SELECT * FROM bug6051_3;
  a  
 ----
  11
- 13
  12
+ 13
 (3 rows)
 
 -- check case where CTE reference is removed due to optimization
@@ -1909,7 +1911,7 @@ SELECT q1 FROM
    Output: q1
    ->  Seq Scan on public.int8_tbl i8
          Output: q1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
  Settings: gp_cte_sharing = 'on'
 (6 rows)
 
@@ -1921,11 +1923,11 @@ SELECT q1 FROM
 ) ss;
         q1        
 ------------------
- 4567890123456789
- 4567890123456789
- 4567890123456789
               123
               123
+ 4567890123456789
+ 4567890123456789
+ 4567890123456789
 (5 rows)
 
 EXPLAIN (VERBOSE, COSTS OFF)
@@ -1941,7 +1943,7 @@ SELECT q1 FROM
    Output: q1
    ->  Seq Scan on public.int8_tbl i8
          Output: q1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
  Settings: gp_cte_sharing = 'on'
 (6 rows)
 
@@ -1978,23 +1980,23 @@ SELECT * FROM t2 JOIN y USING (a) ORDER BY a;
 SELECT * FROM y;
  a  
 ----
+ 11
  12
- 14
- 18
- 20
+ 13
+ 16
  21
+  3
+ 18
+ 42
+  2
+ 14
+ 15
+ 17
+ 19
+ 20
   0
   1
-  2
   4
- 11
- 13
- 15
- 16
- 17
-  3
- 19
- 42
 (17 rows)
 
 -- data-modifying WITH in a modifying statement
@@ -2010,23 +2012,23 @@ HINT:  Rewrite the query to only include one writable clause.
 SELECT * FROM y;
  a  
 ----
- 19
- 42
  11
- 13
- 15
- 16
- 17
-  3
  12
- 14
- 18
- 20
+ 13
+ 16
  21
+  3
+ 14
+ 15
+ 17
+ 19
+ 20
   0
   1
-  2
   4
+ 18
+ 42
+  2
 (17 rows)
 
 -- check that WITH query is run to completion even if outer query isn't
@@ -2051,23 +2053,23 @@ SELECT a BETWEEN 0 AND 4200 FROM t LIMIT 10;
 SELECT * FROM y;
   a   
 ------
- 1900
- 4200
- 1100
- 1300
- 1500
- 1600
- 1700
-  300
- 1200
  1400
- 1800
+ 1500
+ 1700
+ 1900
  2000
- 2100
     0
   100
-  200
   400
+ 1100
+ 1200
+ 1300
+ 1600
+ 2100
+  300
+ 1800
+ 4200
+  200
 (17 rows)
 
 -- data-modifying WITH containing INSERT...ON CONFLICT DO UPDATE
@@ -2170,9 +2172,9 @@ HINT:  Rewrite the query to only include one writable CTE clause.
 SELECT * FROM y;
  a 
 ---
+ 2
  3
  1
- 2
 (3 rows)
 
 SELECT * FROM yy;
@@ -2192,9 +2194,9 @@ HINT:  Rewrite the query to only include one writable CTE clause.
 SELECT * FROM y;
  a 
 ---
- 3
- 2
  1
+ 2
+ 3
 (3 rows)
 
 SELECT * FROM yy;
@@ -2225,9 +2227,9 @@ WITH t AS (
     RETURNING *
 )
 SELECT * FROM t;
-NOTICE:  y_trigger: a = 21  (seg2 slice1 127.0.0.1:40002 pid=642079)
-NOTICE:  y_trigger: a = 22  (seg1 slice1 127.0.0.1:40001 pid=642078)
-NOTICE:  y_trigger: a = 23  (seg1 slice1 127.0.0.1:40001 pid=642078)
+NOTICE:  y_trigger: a = 21  (seg0 slice1 172.17.0.2:7002 pid=23472)
+NOTICE:  y_trigger: a = 22  (seg0 slice1 172.17.0.2:7002 pid=23472)
+NOTICE:  y_trigger: a = 23  (seg2 slice1 172.17.0.2:7004 pid=23497)
  a  
 ----
  21
@@ -2238,19 +2240,19 @@ NOTICE:  y_trigger: a = 23  (seg1 slice1 127.0.0.1:40001 pid=642078)
 SELECT * FROM y;
  a  
 ----
-  1
+  3
   6
   8
- 22
- 23
-  2
-  3
-  4
-  5
+ 10
   7
   9
+ 23
+  1
+  2
+  4
+  5
  21
- 10
+ 22
 (13 rows)
 
 DROP TRIGGER y_trig ON y;
@@ -2265,33 +2267,33 @@ WITH t AS (
     RETURNING *
 )
 SELECT * FROM t LIMIT 1;
-NOTICE:  y_trigger: a = 32  (seg1 slice1 127.0.0.1:40001 pid=642078)
-NOTICE:  y_trigger: a = 31  (seg0 slice1 127.0.0.1:40000 pid=642077)
-NOTICE:  y_trigger: a = 33  (seg0 slice1 127.0.0.1:40000 pid=642077)
+NOTICE:  y_trigger: a = 31  (seg1 slice1 172.17.0.2:7003 pid=23508)
+NOTICE:  y_trigger: a = 33  (seg0 slice1 172.17.0.2:7002 pid=23472)
+NOTICE:  y_trigger: a = 32  (seg2 slice1 172.17.0.2:7004 pid=23497)
  a  
 ----
- 32
+ 31
 (1 row)
 
 SELECT * FROM y;
  a  
 ----
-  2
   3
-  4
-  5
-  7
-  9
- 21
-  1
   6
   8
- 22
- 23
- 32
  10
  31
+  1
+  2
+  4
+  5
+ 21
+ 22
  33
+  7
+  9
+ 23
+ 32
 (16 rows)
 
 DROP TRIGGER y_trig ON y;
@@ -2323,25 +2325,25 @@ SELECT * FROM t;
 SELECT * FROM y;
  a  
 ----
- 10
- 31
- 33
- 41
-  1
+  3
   6
   8
- 22
- 23
- 32
-  2
-  3
-  4
-  5
+ 10
+ 31
+ 41
   7
   9
- 21
- 42
+ 23
+ 32
  43
+  1
+  2
+  4
+  5
+ 21
+ 22
+ 33
+ 42
 (19 rows)
 
 DROP TRIGGER y_trig ON y;
@@ -2364,11 +2366,11 @@ UPDATE parent SET id = id + totalid FROM rcte;
 SELECT * FROM parent;
  id | val 
 ----+-----
+ 82 | c11
+ 94 | c21
  72 | p1
  83 | c12
  95 | c22
- 94 | c21
- 82 | c11
 (5 rows)
 
 WITH wcte AS ( INSERT INTO child1 VALUES ( 42, 'new' ) RETURNING id AS newid )
@@ -2391,10 +2393,10 @@ DELETE FROM parent USING rcte WHERE id = maxid;
 SELECT * FROM parent;
  id | val 
 ----+-----
+ 94 | c21
  82 | c11
  72 | p1
  83 | c12
- 94 | c21
 (4 rows)
 
 WITH wcte AS ( INSERT INTO child2 VALUES ( 42, 'new2' ) RETURNING id AS newid )
@@ -2405,9 +2407,9 @@ HINT:  Rewrite the query to only include one writable clause.
 SELECT * FROM parent;
  id | val 
 ----+-----
+ 82 | c11
  72 | p1
  83 | c12
- 82 | c11
  94 | c21
 (4 rows)
 
@@ -2518,8 +2520,8 @@ EXPLAIN (VERBOSE, COSTS OFF) WITH cte AS (
 	INSERT INTO with_test SELECT 1 RETURNING *
 )
 SELECT * FROM cte UNION ALL SELECT * FROM cte;
-                       QUERY PLAN                       
---------------------------------------------------------
+                  QUERY PLAN                  
+----------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)
    Output: share0_ref1.i
    ->  Append
@@ -2581,7 +2583,7 @@ JOIN cte b USING (i);
  Slice 1: Reader; root 0; parent 0; gang size 3
  Slice 2: Reader; root 0; parent 1; gang size 3
  Slice 3: Primary Writer; root 0; parent 1; gang size 3
- Slice 4: Singleton Reader; root 0; parent 3; gang size 1; segment N
+ Slice 4: Singleton Reader; root 0; parent 3; gang size 1; segment 2
 (21 rows)
 
 WITH cte AS (
@@ -2687,12 +2689,14 @@ SELECT * FROM cte a JOIN (SELECT * FROM d JOIN cte USING (c1) LIMIT 1) b USING (
 (2 rows)
 
 --start_ignore
+RESET enable_nestloop;
 DROP TABLE d;
 --end_ignore
 -- Test if sharing is disabled for a SegmentGeneral CTE to avoid deadlock if CTE is
 -- executed with 1-gang and joined with n-gang
 --start_ignore
 DROP TABLE IF EXISTS d;
+NOTICE:  table "d" does not exist, skipping
 DROP TABLE IF EXISTS r;
 NOTICE:  table "r" does not exist, skipping
 --end_ignore
@@ -2710,7 +2714,7 @@ WITH cte AS (
    ->  Sequence
          ->  Shared Scan (share slice:id 1:0)
                ->  Result
-                     One-Time Filter: (gp_execution_segment() = 1)
+                     One-Time Filter: (gp_execution_segment() = 0)
                      ->  Seq Scan on r
          ->  Hash Join
                Hash Cond: (d.a = share0_ref2.a)
@@ -2780,6 +2784,10 @@ SELECT * FROM cte JOIN (SELECT * FROM d JOIN cte USING (a) LIMIT 1) d_join_cte U
 DROP TABLE d;
 DROP TABLE r;
 -- Test if direct dispatch is correctly handled for the shared CTE
+--start_ignore
+DROP TABLE IF EXISTS with_test;
+NOTICE:  table "with_test" does not exist, skipping
+--end_ignore
 CREATE TABLE with_test (i int) DISTRIBUTED BY (i);
 INSERT INTO with_test VALUES (1), (2), (3);
 EXPLAIN (slicetable, costs off)

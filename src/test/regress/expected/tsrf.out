@@ -68,7 +68,9 @@ SELECT generate_series(1, generate_series(1, 3)), generate_series(2, 4);
    ->  ProjectSet
          Output: generate_series(1, 3), generate_series(2, 4)
          ->  Result
-(5 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 SELECT generate_series(1, generate_series(1, 3)), generate_series(2, 4);
  generate_series | generate_series 
@@ -82,6 +84,8 @@ SELECT generate_series(1, generate_series(1, 3)), generate_series(2, 4);
 (6 rows)
 
 CREATE TABLE few(id int, dataa text, datab text);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'id' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO few VALUES(1, 'a', 'foo'),(2, 'a', 'bar'),(3, 'b', 'bar');
 ANALYZE few;
 -- SRF with a provably-dummy relation
@@ -93,7 +97,9 @@ SELECT unnest(ARRAY[1, 2]) FROM few WHERE false;
    Output: unnest('{1,2}'::integer[])
    ->  Result
          One-Time Filter: false
-(4 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(6 rows)
 
 SELECT unnest(ARRAY[1, 2]) FROM few WHERE false;
  unnest 
@@ -109,7 +115,9 @@ SELECT * FROM few f1,
  Result
    Output: f1.id, f1.dataa, f1.datab, ss.unnest
    One-Time Filter: false
-(3 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(5 rows)
 
 SELECT * FROM few f1,
   (SELECT unnest(ARRAY[1,2]) FROM few f2 WHERE false OFFSET 0) ss;
@@ -285,9 +293,9 @@ SELECT id,lag(id) OVER(order by id), count(*) OVER(), generate_series(1,3) FROM 
 SELECT SUM(count(*)) OVER(PARTITION BY generate_series(1,3) ORDER BY generate_series(1,3)), generate_series(1,3) g FROM few GROUP BY g;
  sum | g 
 -----+---
-   3 | 1
    3 | 2
    3 | 3
+   3 | 1
 (3 rows)
 
 -- sorting + grouping
@@ -466,8 +474,9 @@ select 'foo' as f, generate_series(1,2) as g from few order by 1;
          Output: 'foo'::text, generate_series(1, 2)
          ->  Seq Scan on public.few
                Output: id, dataa, datab
- Optimizer: Postgres query optimizer
-(7 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(8 rows)
 
 select 'foo' as f, generate_series(1,2) as g from few order by 1;
   f  | g 
@@ -482,15 +491,17 @@ select 'foo' as f, generate_series(1,2) as g from few order by 1;
 
 -- data modification
 CREATE TABLE fewmore AS SELECT generate_series(1,3) AS data;
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column(s) named 'data' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 INSERT INTO fewmore VALUES(generate_series(4,5));
 SELECT * FROM fewmore;
  data 
 ------
-    1
     2
     3
     4
     5
+    1
 (5 rows)
 
 -- SRFs are not allowed in UPDATE (they once were, but it was nonsense)
@@ -623,9 +634,9 @@ LINE 1: SELECT 1 LIMIT generate_series(1,3);
 SELECT (SELECT generate_series(1,3) LIMIT 1 OFFSET few.id) FROM few;
  generate_series 
 -----------------
-               2
                3
                 
+               2
 (3 rows)
 
 -- tSRF in correlated subquery, referencing SRF outside
@@ -658,7 +669,9 @@ select generate_series(1,3) as x, generate_series(1,3) + 1 as xp1;
    ->  ProjectSet
          Output: generate_series(1, 3)
          ->  Result
-(5 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 select generate_series(1,3) as x, generate_series(1,3) + 1 as xp1;
  x | xp1 
@@ -680,7 +693,9 @@ select generate_series(1,3)+1 order by generate_series(1,3);
          ->  ProjectSet
                Output: generate_series(1, 3)
                ->  Result
-(8 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(10 rows)
 
 select generate_series(1,3)+1 order by generate_series(1,3);
  ?column? 
@@ -700,7 +715,9 @@ select generate_series(1,3) as x, generate_series(3,6) + 1 as y;
    ->  ProjectSet
          Output: generate_series(1, 3), generate_series(3, 6)
          ->  Result
-(5 rows)
+ Optimizer: Postgres-based planner
+ Settings: optimizer = 'off'
+(7 rows)
 
 select generate_series(1,3) as x, generate_series(3,6) + 1 as y;
  x | y 

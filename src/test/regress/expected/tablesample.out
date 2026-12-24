@@ -22,16 +22,16 @@ SELECT t.id FROM test_tablesample AS t TABLESAMPLE SYSTEM (50) REPEATABLE (0);
   6
   7
   8
- 21
- 22
- 24
- 28
- 29
  11
  12
  14
  18
  19
+ 21
+ 22
+ 24
+ 28
+ 29
 (16 rows)
 
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (100.0/11) REPEATABLE (0);
@@ -42,6 +42,11 @@ SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (100.0/11) REPEATABLE (0);
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (50) REPEATABLE (0);
  id 
 ----
+ 21
+ 22
+ 24
+ 28
+ 29
  11
  12
  14
@@ -53,16 +58,16 @@ SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (50) REPEATABLE (0);
   6
   7
   8
- 21
- 22
- 24
- 28
- 29
 (16 rows)
 
 SELECT id FROM test_tablesample TABLESAMPLE BERNOULLI (50) REPEATABLE (0);
  id 
 ----
+ 22
+ 26
+ 27
+ 28
+ 29
  12
  16
  17
@@ -73,19 +78,14 @@ SELECT id FROM test_tablesample TABLESAMPLE BERNOULLI (50) REPEATABLE (0);
   6
   7
   8
- 22
- 26
- 27
- 28
- 29
 (15 rows)
 
 SELECT id FROM test_tablesample TABLESAMPLE BERNOULLI (5.5) REPEATABLE (0);
  id 
 ----
- 18
-  7
  28
+  7
+ 18
 (3 rows)
 
 -- 100% should give repeatable count results (ie, all rows) in any case
@@ -159,17 +159,17 @@ SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (50) REPEATABLE (0);
  14
  18
  19
+ 21
+ 22
+ 24
+ 28
+ 29
   3
   4
   5
   6
   7
   8
- 21
- 22
- 24
- 28
- 29
 (16 rows)
 
 FETCH NEXT FROM tablesample_cur;
@@ -240,7 +240,7 @@ EXPLAIN (COSTS OFF)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sample Scan on test_tablesample
          Sampling: system ('50'::real) REPEATABLE ('2'::double precision)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 EXPLAIN (COSTS OFF)
@@ -250,7 +250,7 @@ EXPLAIN (COSTS OFF)
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Sample Scan on test_tablesample
          Sampling: system ('20'::real) REPEATABLE ('2'::double precision)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (4 rows)
 
 -- check inheritance behavior
@@ -270,7 +270,7 @@ explain (costs off)
                            Sampling: bernoulli ('100'::real)
                      ->  Sample Scan on stud_emp
                            Sampling: bernoulli ('100'::real)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (13 rows)
 
 select count(*) from person tablesample bernoulli (100);
@@ -312,7 +312,7 @@ EXPLAIN (COSTS OFF) SELECT * FROM ttr1 TABLESAMPLE BERNOULLI (50) REPEATABLE (1)
                Sampling: bernoulli ('50'::real) REPEATABLE ('1'::double precision)
          ->  Sample Scan on ttr2
                Sampling: bernoulli ('50'::real) REPEATABLE ('1'::double precision)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 SELECT * FROM ttr1 TABLESAMPLE BERNOULLI (50) REPEATABLE (1), ttr2 TABLESAMPLE BERNOULLI (50) REPEATABLE (1) WHERE ttr1.a = ttr2.a;
@@ -332,7 +332,7 @@ EXPLAIN (COSTS OFF) SELECT * FROM ttr1 TABLESAMPLE SYSTEM (50) REPEATABLE (1), t
                Sampling: system ('50'::real) REPEATABLE ('1'::double precision)
          ->  Sample Scan on ttr2
                Sampling: system ('50'::real) REPEATABLE ('1'::double precision)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (8 rows)
 
 SELECT * FROM ttr1 TABLESAMPLE SYSTEM (50) REPEATABLE (1), ttr2 TABLESAMPLE SYSTEM (50) REPEATABLE (1) WHERE ttr1.a = ttr2.a;
@@ -350,11 +350,11 @@ RESET enable_nestloop;
 select * from
   (values (0),(100)) v(pct),
   lateral (select count(*) from tenk1 tablesample bernoulli (pct)) ss;
-ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2033)
+ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2066)
 select * from
   (values (0),(100)) v(pct),
   lateral (select count(*) from tenk1 tablesample system (pct)) ss;
-ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2033)
+ERROR:  Passing parameters across motion is not supported. (cdbmutate.c:2066)
 explain (costs off)
 select pct, count(unique1) from
   (values (0),(100)) v(pct),
@@ -438,17 +438,17 @@ ERROR:  tablesample method foobar does not exist
 LINE 1: SELECT id FROM test_tablesample TABLESAMPLE FOOBAR (1);
                                                     ^
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (NULL);
-ERROR:  TABLESAMPLE parameter cannot be null
+ERROR:  TABLESAMPLE parameter cannot be null  (seg0 slice1 172.17.0.2:7002 pid=19835)
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (50) REPEATABLE (NULL);
-ERROR:  TABLESAMPLE REPEATABLE parameter cannot be null
+ERROR:  TABLESAMPLE REPEATABLE parameter cannot be null  (seg0 slice1 172.17.0.2:7002 pid=19835)
 SELECT id FROM test_tablesample TABLESAMPLE BERNOULLI (-1);
-ERROR:  sample percentage must be between 0 and 100
+ERROR:  sample percentage must be between 0 and 100  (seg2 slice1 172.17.0.2:7004 pid=19833)
 SELECT id FROM test_tablesample TABLESAMPLE BERNOULLI (200);
-ERROR:  sample percentage must be between 0 and 100
+ERROR:  sample percentage must be between 0 and 100  (seg2 slice1 172.17.0.2:7004 pid=19833)
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (-1);
-ERROR:  sample percentage must be between 0 and 100
+ERROR:  sample percentage must be between 0 and 100  (seg0 slice1 172.17.0.2:7002 pid=19835)
 SELECT id FROM test_tablesample TABLESAMPLE SYSTEM (200);
-ERROR:  sample percentage must be between 0 and 100
+ERROR:  sample percentage must be between 0 and 100  (seg2 slice1 172.17.0.2:7004 pid=19833)
 SELECT id FROM test_tablesample_v1 TABLESAMPLE BERNOULLI (1);
 ERROR:  TABLESAMPLE clause can only be applied to tables and materialized views
 LINE 1: SELECT id FROM test_tablesample_v1 TABLESAMPLE BERNOULLI (1)...
@@ -468,8 +468,12 @@ LINE 1: ...CT q.* FROM (SELECT * FROM test_tablesample) as q TABLESAMPL...
                                                              ^
 -- check partitioned tables support tablesample
 create table parted_sample (a int) partition by list (a);
+NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause -- Using column named 'a' as the Greengage Database data distribution key for this table.
+HINT:  The 'DISTRIBUTED BY' clause determines the distribution of data. Make sure column(s) chosen are the optimal data distribution key to minimize skew.
 create table parted_sample_1 partition of parted_sample for values in (1);
+NOTICE:  table has parent, setting distribution columns to match parent table
 create table parted_sample_2 partition of parted_sample for values in (2);
+NOTICE:  table has parent, setting distribution columns to match parent table
 explain (costs off)
   select * from parted_sample tablesample bernoulli (100);
                    QUERY PLAN                    
@@ -480,7 +484,7 @@ explain (costs off)
                Sampling: bernoulli ('100'::real)
          ->  Sample Scan on parted_sample_2
                Sampling: bernoulli ('100'::real)
- Optimizer: Postgres query optimizer
+ Optimizer: Postgres-based planner
 (7 rows)
 
 drop table parted_sample, parted_sample_1, parted_sample_2;

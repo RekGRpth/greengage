@@ -167,6 +167,7 @@ select f3, array_sort(myaggp20a(f1)) from t group by f3 order by f3;
 
 -- start_ignore
 create language plpython3u;
+ERROR:  language "plpython3u" already exists
 -- end_ignore
 create or replace function count_operator(query text, operator text) returns int as
 $$
@@ -1597,17 +1598,17 @@ select array_agg(a order by b desc nulls last) from aggordertest;
 create temp table mpp14125 as select repeat('a', a) a, a % 10 b from generate_series(1, 100)a;
 NOTICE:  Table doesn't have 'DISTRIBUTED BY' clause. Creating a NULL policy entry.
 explain select string_agg(a, '') from mpp14125 group by b;
-                                               QUERY PLAN                                               
---------------------------------------------------------------------------------------------------------
- Gather Motion 3:1  (slice2; segments: 3)  (cost=0.00..431.07 rows=10 width=8)
-   ->  GroupAggregate  (cost=0.00..431.07 rows=4 width=8)
+                                              QUERY PLAN                                               
+-------------------------------------------------------------------------------------------------------
+ Gather Motion 3:1  (slice1; segments: 3)  (cost=0.00..431.00 rows=1 width=8)
+   ->  GroupAggregate  (cost=0.00..431.00 rows=1 width=8)
          Group Key: b
-         ->  Sort  (cost=0.00..431.06 rows=34 width=55)
+         ->  Sort  (cost=0.00..431.00 rows=1 width=12)
                Sort Key: b
-               ->  Redistribute Motion 3:3  (slice1; segments: 3)  (cost=0.00..431.01 rows=34 width=55)
+               ->  Redistribute Motion 3:3  (slice2; segments: 3)  (cost=0.00..431.00 rows=1 width=12)
                      Hash Key: b
-                     ->  Seq Scan on mpp14125  (cost=0.00..431.00 rows=34 width=55)
- Optimizer: Pivotal Optimizer (GPORCA) version 3.83.0
+                     ->  Seq Scan on mpp14125  (cost=0.00..431.00 rows=1 width=12)
+ Optimizer: GPORCA
 (9 rows)
 
 -- end MPP-14125
@@ -1634,9 +1635,9 @@ insert into int2vectortab values
 select distinct t from int2vectortab group by distkey, t;
    t   
 -------
- 1
  1 2
  1 2 3
+ 1
  22
 (4 rows)
 
@@ -1644,19 +1645,19 @@ select t from int2vectortab union select t from int2vectortab;
    t   
 -------
  1
+ 22
  1 2
  1 2 3
- 22
 (4 rows)
 
 select count(*) over (partition by t) from int2vectortab;
  count 
 -------
-     1
-     1
-     1
      2
      2
+     1
+     1
+     1
 (5 rows)
 
 select count(distinct t) from int2vectortab;
@@ -1685,8 +1686,8 @@ ANALYZE pagg_tab2;
 -- should have Redistribute Motion above the FULL JOIN
 EXPLAIN (COSTS OFF)
 SELECT a.x, sum(b.x) FROM pagg_tab1 a FULL OUTER JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x ORDER BY 1 NULLS LAST;
-                                        QUERY PLAN                                        
-------------------------------------------------------------------------------------------
+                                     QUERY PLAN                                     
+------------------------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    Merge Key: a.x
    ->  Finalize GroupAggregate
@@ -1750,26 +1751,26 @@ SELECT a.x, b.y, count(*) FROM pagg_tab1 a FULL JOIN pagg_tab2 b ON a.x = b.y GR
 SELECT a.x, b.y, count(*) FROM pagg_tab1 a FULL JOIN pagg_tab2 b ON a.x = b.y GROUP BY a.x, b.y;
  x  | y  | count 
 ----+----+-------
- 26 |    |    10
- 28 |    |    10
-  4 |    |    10
-    | 15 |    10
-  6 |  6 |   100
-  8 |    |    10
-  2 |    |    10
- 22 |    |    10
- 10 |    |    10
-    |  9 |    10
-    | 21 |    10
-  0 |  0 |   100
  14 |    |    10
- 12 | 12 |   100
-    |  3 |    10
+    |  9 |    10
+  0 |  0 |   100
+    | 21 |    10
+ 10 |    |    10
+ 22 |    |    10
+  2 |    |    10
  16 |    |    10
-    | 27 |    10
- 18 | 18 |   100
- 20 |    |    10
+ 12 | 12 |   100
  24 | 24 |   100
+ 20 |    |    10
+    |  3 |    10
+ 18 | 18 |   100
+    | 27 |    10
+  4 |    |    10
+  8 |    |    10
+    | 15 |    10
+ 28 |    |    10
+ 26 |    |    10
+  6 |  6 |   100
 (20 rows)
 
 --
@@ -1792,7 +1793,7 @@ select 1, sum(col1) from group_by_const group by 1;
                ->  Streaming Partial HashAggregate
                      Group Key: 1
                      ->  Seq Scan on group_by_const
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select 1, sum(col1) from group_by_const group by 1;
@@ -1815,7 +1816,7 @@ select 1, median(col1) from group_by_const group by 1;
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: (1)
                      ->  Seq Scan on group_by_const
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select 1, median(col1) from group_by_const group by 1;
@@ -1843,7 +1844,7 @@ SELECT MIN(tx.c1) FROM tx GROUP BY (tx.c1)::VARCHAR;
                Hash Key: ((c1)::character varying)
                ->  Seq Scan on bfv_aggregate.tx
                      Output: c1, c1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (11 rows)
 
 SELECT MIN(tx.c1) FROM tx GROUP BY (tx.c1)::VARCHAR;
@@ -1943,7 +1944,7 @@ explain select distinct b from t1_replicated;
          ->  Sort  (cost=0.00..431.00 rows=3 width=4)
                Sort Key: b
                ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain select sum(a), avg(b) from t1_replicated;
@@ -1953,7 +1954,7 @@ explain select sum(a), avg(b) from t1_replicated;
    ->  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..431.00 rows=1 width=16)
          ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=16)
                ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (5 rows)
 
 explain select count(distinct b)  from t1_replicated group by a;
@@ -1965,7 +1966,7 @@ explain select count(distinct b)  from t1_replicated group by a;
          ->  Sort  (cost=0.00..431.00 rows=3 width=8)
                Sort Key: a
                ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=8)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain select a, sum(mc) from (select a, b, max(c) mc from t1_replicated group by a,b) t group by a;
@@ -1979,12 +1980,12 @@ explain select a, sum(mc) from (select a, b, max(c) mc from t1_replicated group 
                ->  Sort  (cost=0.00..431.00 rows=3 width=16)
                      Sort Key: a, b
                      ->  Seq Scan on t1_replicated  (cost=0.00..431.00 rows=3 width=16)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 explain SELECT t1.a, sum(c) from t1_replicated as t1 join t2_replicated as t2 on t1.a = t2.a group by t1.a;
-                                      QUERY PLAN                                       
----------------------------------------------------------------------------------------
+                                        QUERY PLAN                                        
+------------------------------------------------------------------------------------------
  Gather Motion 1:1  (slice1; segments: 1)  (cost=0.00..862.00 rows=1 width=12)
    ->  HashAggregate  (cost=0.00..862.00 rows=3 width=12)
          Group Key: t1.a
@@ -1993,7 +1994,7 @@ explain SELECT t1.a, sum(c) from t1_replicated as t1 join t2_replicated as t2 on
                ->  Seq Scan on t1_replicated t1  (cost=0.00..431.00 rows=3 width=12)
                ->  Hash  (cost=431.00..431.00 rows=3 width=4)
                      ->  Seq Scan on t2_replicated t2  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 explain select count(a) from t1_replicated where c < (select sum(b) from t2_replicated);
@@ -2011,7 +2012,7 @@ explain select count(a) from t1_replicated where c < (select sum(b) from t2_repl
                                        ->  Gather Motion 1:1  (slice3; segments: 1)  (cost=0.00..431.00 rows=1 width=8)
                                              ->  Partial Aggregate  (cost=0.00..431.00 rows=3 width=8)
                                                    ->  Seq Scan on t2_replicated  (cost=0.00..431.00 rows=3 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (13 rows)
 
 explain SELECT DISTINCT g%10 FROM generate_series(0, 100) g;
@@ -2020,7 +2021,7 @@ explain SELECT DISTINCT g%10 FROM generate_series(0, 100) g;
  HashAggregate  (cost=0.00..0.13 rows=1000 width=4)
    Group Key: (generate_series % 10)
    ->  Function Scan on generate_series  (cost=0.00..0.00 rows=1000 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 explain select count(*) from generate_series(0, 100) g;
@@ -2028,7 +2029,7 @@ explain select count(*) from generate_series(0, 100) g;
 -----------------------------------------------------------------------------
  Aggregate  (cost=0.00..0.00 rows=1 width=8)
    ->  Function Scan on generate_series  (cost=0.00..0.00 rows=1000 width=1)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (3 rows)
 
 explain select g%10 as c1, sum(g::numeric)as c2, count(*) as c3 from generate_series(1, 99) g group by g%10;
@@ -2037,7 +2038,7 @@ explain select g%10 as c1, sum(g::numeric)as c2, count(*) as c3 from generate_se
  HashAggregate  (cost=0.00..0.15 rows=1000 width=20)
    Group Key: (generate_series % 10)
    ->  Function Scan on generate_series  (cost=0.00..0.00 rows=1000 width=4)
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (4 rows)
 
 reset optimizer_force_multistage_agg;
@@ -2050,8 +2051,8 @@ insert into t select 1, i, i from generate_series(1, 10)i;
 insert into t select 1, i, i from generate_series(1, 10)i;
 analyze t;
 explain (costs off) select count(distinct(b)), gp_segment_id from t group by gp_segment_id;
-                                     QUERY PLAN                                     
-------------------------------------------------------------------------------------
+                            QUERY PLAN                            
+------------------------------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  GroupAggregate
          Group Key: gp_segment_id
@@ -2060,7 +2061,7 @@ explain (costs off) select count(distinct(b)), gp_segment_id from t group by gp_
                ->  Redistribute Motion 3:3  (slice2; segments: 3)
                      Hash Key: gp_segment_id
                      ->  Seq Scan on t
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (9 rows)
 
 select count(distinct(b)), gp_segment_id from t group by gp_segment_id;
@@ -2091,7 +2092,7 @@ explain (costs off) select * from t1 group by a, b, c;
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t1
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (3 rows)
 
 explain (costs off) select * from t2 group by a, b, c;
@@ -2103,7 +2104,7 @@ explain (costs off) select * from t2 group by a, b, c;
          ->  Sort
                Sort Key: a, b, c
                ->  Seq Scan on t2
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain (costs off) select * from t3 group by a, b, c;
@@ -2115,7 +2116,7 @@ explain (costs off) select * from t3 group by a, b, c;
          ->  Sort
                Sort Key: a, b, c
                ->  Seq Scan on t3
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain (costs off) select * from t4 group by a, b, c;
@@ -2123,7 +2124,7 @@ explain (costs off) select * from t4 group by a, b, c;
 ------------------------------------------
  Gather Motion 3:1  (slice1; segments: 3)
    ->  Seq Scan on t4
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (3 rows)
 
 explain (costs off) select * from t5 group by a, b, c;
@@ -2135,7 +2136,7 @@ explain (costs off) select * from t5 group by a, b, c;
          ->  Sort
                Sort Key: a, b, c
                ->  Seq Scan on t5
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain (costs off) select * from t6 group by a, b, c;
@@ -2147,7 +2148,7 @@ explain (costs off) select * from t6 group by a, b, c;
          ->  Sort
                Sort Key: a, b, c
                ->  Seq Scan on t6
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 explain (costs off) with cte1 as (select * from t3 group by a, b, c) select * from cte1;
@@ -2159,7 +2160,7 @@ explain (costs off) with cte1 as (select * from t3 group by a, b, c) select * fr
          ->  Sort
                Sort Key: a, b, c
                ->  Seq Scan on t3
- Optimizer: Pivotal Optimizer (GPORCA)
+ Optimizer: GPORCA
 (7 rows)
 
 begin;
@@ -2173,7 +2174,7 @@ select * from t3 group by a, b, c;
 (3 rows)
 
 commit;
-ERROR:  duplicate key value violates unique constraint "t3_pkey"  (seg1 127.0.0.1:7003 pid=89310)
+ERROR:  duplicate key value violates unique constraint "t3_pkey"  (seg1 172.17.0.2:7003 pid=66734)
 DETAIL:  Key (a, b)=(1, 1) already exists.
 drop table  t1, t2, t3, t4, t5, t6;
 -- CLEANUP
