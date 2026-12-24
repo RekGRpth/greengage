@@ -3025,7 +3025,8 @@ VectorRegionRescan(CustomScanState *node)
 		}
 		state->motion_input->row.eof = false;
 	}
-	if (state->scan != NULL && state->input == NULL &&
+	if (state->scan != NULL &&
+		(state->input == NULL || state->vhj != NULL) &&
 		state->scan->ss.ss_currentScanDesc != NULL)
 	{
 		/*
